@@ -175,6 +175,7 @@ export function callExternal(s: InterpreterState, proto: PrototypeNode, argExprs
       : 'ajoutez son bouchon dans context/programs.json';
     throw new RpgError(STATUS_CALL_NOT_FOUND, `${what} ${target} introuvable : ${hint} (RNX0211)`);
   }
+  s.mockCalls.push({ program: target, args: proto.parameters.slice(0, args.length).map((p, i) => ({ name: p.name, value: args[i] })) });
   s.runtime.addOutput(`[APPEL] ${target}(${callText}) (bouchon)`);
 
   const paramIndex = (paramName: string) => {

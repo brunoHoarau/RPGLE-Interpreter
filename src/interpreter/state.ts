@@ -77,6 +77,7 @@ export class InterpreterState {
   fileFields = new Map<string, { type: DataTypeNode; file: string }>(); // Zones des fichiers, en minuscules
   lastIndicators = { eof: false, found: false, equal: false }; // %EOF, %FOUND, %EQUAL sans argument
   lastError = false;
+  mockCalls: { program: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de bouchons
   initialValues = new Map<string, Map<string, any>>(); // Valeurs de RESET : '' globales, sinon par procédure (reset.ts)
   initializing = false; // *INZSR en cours : RESET d'une globale interdit (00109) // %ERROR : dernière opération avec extenseur (E), indicateur global au programme
 

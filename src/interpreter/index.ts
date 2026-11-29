@@ -17,6 +17,21 @@ export class Interpreter {
     return this.state.runtime;
   }
 
+  // Journal des appels de bouchons, dans l'ordre chronologique
+  get mockCalls() {
+    return this.state.mockCalls;
+  }
+
+  // Tables du contexte, modifiées en place par les écritures
+  get tables(): ExecutionContext['tables'] {
+    return this.state.context.tables;
+  }
+
+  // Appelle un programme avec des paramètres ; renvoie leurs valeurs finales
+  call(ast: ProgramNode, args: any[]): any[] {
+    return runProgram(this.state, ast, args);
+  }
+
   execute(ast: ProgramNode): string[] {
     const parameters = ast.parameters ?? [];
     if (parameters.length > 0) {

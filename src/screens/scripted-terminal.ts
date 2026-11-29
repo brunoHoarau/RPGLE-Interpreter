@@ -16,6 +16,11 @@ export class ScriptedTerminal implements Terminal {
 
   constructor(private readonly script: ScriptedEntry[]) {}
 
+  // Étapes du scénario pas encore consommées
+  get remaining(): number {
+    return Math.max(0, this.script.length - this.reads);
+  }
+
   show(screen: Screen): void {
     this.shown.push(screen);
   }

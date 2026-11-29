@@ -27,7 +27,16 @@ if (tests.status !== 0) {
   fail(`tests : ${count('fail')} en échec sur ${count('tests')}`, at >= 0 ? out.slice(at) : out);
 }
 
+// Paquet rpgle-test (Vitest) : seulement pour le contrôle complet, pas pour un sous-ensemble de fichiers
+let lib = '';
+if (!files.length) {
+  const l = npm('test:lib');
+  const text = l.stdout + l.stderr;
+  if (l.status !== 0) fail('tests du paquet rpgle-test', text);
+  lib = `, ${(text.match(/Tests\s+(\d+) passed/) || [])[1] ?? '?'} tests du paquet`;
+}
+
 const size = sh(process.execPath, ['scripts/check-size.js']);
 if (size.status !== 0) fail('taille des fichiers', size.stdout + size.stderr);
 
-console.log(`✓ compilation, ${count('pass')}/${count('tests')} tests, taille des fichiers`);
+console.log(`✓ compilation, ${count('pass')}/${count('tests')} tests${lib}, taille des fichiers`);

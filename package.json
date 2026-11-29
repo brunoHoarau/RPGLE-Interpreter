@@ -40,6 +40,14 @@
         "title": "RPGLE: Exécuter le code"
       },
       {
+        "command": "rpgle.test",
+        "title": "RPGLE: Tester ce fichier"
+      },
+      {
+        "command": "rpgle.testSee",
+        "title": "RPGLE: Tester ce fichier (voir les écrans)"
+      },
+      {
         "command": "rpgle.stop",
         "title": "RPGLE: Arrêter l'exécution"
       },
@@ -73,6 +81,16 @@
           "when": "resourceLangId == rpgle",
           "command": "rpgle.validate",
           "group": "navigation"
+        },
+        {
+          "when": "resourceLangId == rpgle",
+          "command": "rpgle.test",
+          "group": "navigation"
+        },
+        {
+          "when": "resourceLangId == rpgle",
+          "command": "rpgle.testSee",
+          "group": "navigation"
         }
       ]
     },
@@ -95,16 +113,21 @@
     "check": "node scripts/check.js",
     "rpg": "node scripts/rpg.js",
     "ast": "node scripts/ast.js",
-    "test:panneau": "playwright test"
+    "test:panneau": "playwright test",
+    "test:lib": "vitest run --root packages/rpgle-test"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
-    "@types/node": "^16.18.126",
+    "@types/node": "^22.20.7",
     "@types/vscode": "^1.80.0",
-    "typescript": "^4.9.5"
+    "typescript": "^4.9.5",
+    "vitest": "^5.1.2"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs"
+  "type": "commonjs",
+  "workspaces": [
+    "packages/*"
+  ]
 }
