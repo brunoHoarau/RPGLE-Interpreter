@@ -20,6 +20,7 @@ import { splitSubroutines, executeSubroutine } from './subroutines';
 // Initialise un programme (déclarations, fichiers, *INZSR) sans exécuter son corps ; renvoie les instructions du corps.
 // À la fin : finishProgram. Si l'initialisation échoue, l'état est déjà libéré.
 export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]): ASTNode[] {
+  if (s.initialized) finishProgram(s, false);   // session callProc précédente non terminée : libérer ses verrous
   s.initialized = false;
   s.runtime.reset();
   s.runtime.clearOutput();
@@ -84,6 +85,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
   }
 
   let mainline: ASTNode[];
+  let returned = false;
   try {
     checkDisplayIndds(s);
     declareSubfileVariables(s);
@@ -96,10 +98,15 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
     try {
       if (split.subs.has('*inzsr')) {
         s.initializing = true;
-        executeSubroutine(s, '*inzsr');
+        try {
+          executeSubroutine(s, '*inzsr');
+        } catch (e) {
+          if (!(e instanceof ReturnSignal)) throw e;
+          returned = true;   // RETURN dans *INZSR : fin de l'initialisation, corps sauté
+        }
         s.initializing = false;
       }
-      rememberGlobals(s);
+      if (!returned) rememberGlobals(s);
     } catch (e) {
       s.subroutines.pop();
       for (const state of s.files.values()) state.file.release();
@@ -109,7 +116,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
     closeDisplayFiles(s, true);   // appel C des seuls fichiers écran ouverts, même en erreur
     throw e;
   }
-  return mainline;
+  return returned ? [] : mainline;
 }
 
 // Fin d'un programme : sous-routines, verrous, fichiers écran ouverts (failing : fin sur erreur)
@@ -157,15 +164,25 @@ export function callProcFromTest(s: InterpreterState, ast: ProgramNode, name: st
   // Arguments déjà évalués : variables globales temporaires passées comme identifiants,
   // pour réutiliser les contrôles et le retour par référence de callProcedure
   const params = s.procedures.get(name.toLowerCase())?.parameters ?? [];
-  const names = args.map((_, i) => `__proc_arg${i}`);
+  params.forEach((p, i) => {
+    if (i < args.length && p.dataType.typeName === 'ds') {
+      throw new NotSupportedError(`Paramètre structure de données ${p.name.toUpperCase()} (${p.dataType.like?.kind.toUpperCase()}) de la procédure ${name} : pas encore supporté par callProc`);
+    }
+  });
+  // Préfixe « * » : un nom que RPG ne peut pas écrire, donc sans collision avec une globale du programme
+  const names = args.map((_, i) => `*proc_arg${i}`);
   try {
-    args.forEach((v, i) => {
-      const type = params[i] && params[i].dataType.typeName !== 'ds' ? params[i].dataType : undefined;
-      s.runtime.declareVariable(names[i], v, type);
-    });
+    args.forEach((v, i) => s.runtime.declareVariable(names[i], v, params[i]?.dataType));
     const exprs = names.map(n => ({ type: 'Expression' as const, valueType: 'identifier' as const, value: n }));
     const value = callProcedure(s, name, exprs);
     return { value, params: params.map((_, i) => i < args.length ? s.runtime.lookup(names[i]) : undefined) };
+  } catch (e) {
+    // L'erreur nomme le paramètre de la procédure, pas la variable temporaire
+    if (e instanceof Error) {
+      const err = e;
+      names.forEach((n, i) => { err.message = err.message.split(n).join(params[i]?.name ?? n); });
+    }
+    throw e;
   } finally {
     names.forEach(n => s.runtime.removeGlobal(n));
   }

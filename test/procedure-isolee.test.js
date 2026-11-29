@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { parse } = require('./helpers');
+const { parse, run } = require('./helpers');
 const { Interpreter } = require(path.join(__dirname, '..', 'out', 'interpreter'));
 
 const DOUBLE = `
@@ -86,10 +86,10 @@ test('deux callProc sur la même instance conservent une globale modifiée', () 
 test('aucune trace des arguments temporaires', () => {
   const it = new Interpreter();
   it.callProc(parse(DOUBLE), 'double', [3]);
-  assert.equal(it.runtime.hasVariable('__proc_arg0'), false);
+  assert.equal(it.runtime.hasVariable('*proc_arg0'), false);
   assert.throws(() => it.callProc(parse(DOUBLE), 'double', [1, 2]), /Nombre de param/i);
-  assert.equal(it.runtime.hasVariable('__proc_arg0'), false);
-  assert.equal(it.runtime.hasVariable('__proc_arg1'), false);
+  assert.equal(it.runtime.hasVariable('*proc_arg0'), false);
+  assert.equal(it.runtime.hasVariable('*proc_arg1'), false);
 });
 
 test('procédure inconnue', () => {
@@ -99,22 +99,8 @@ test('procédure inconnue', () => {
 test('trop d\'arguments et argument requis manquant', () => {
   const it = new Interpreter();
   const ast = parse(DOUBLE);
-  assert.throws(() => it.callProc(ast, 'double', [1, 2]), /double/);
-  assert.throws(() => it.callProc(ast, 'double', []), /double/);
-});
-
-test('paramètre DS refusé', () => {
-  const ast = parse(`
-    dcl-ds pt qualified;
-      x int(10);
-    end-ds;
-    dcl-proc p;
-      dcl-pi *n;
-        d likeds(pt) options(*nopass);
-      end-pi;
-    end-proc;
-  `);
-  assert.throws(() => new Interpreter().callProc(ast, 'p', [{}]), /OPTIONS.*structure de donn/i);
+  assert.throws(() => it.callProc(ast, 'double', [1, 2]), /Nombre de paramètres incorrect pour double : 2 re.u\(s\), 1 attendu\(s\)/);
+  assert.throws(() => it.callProc(ast, 'double', []), /Nombre de paramètres incorrect pour double : 0 re.u\(s\), 1 attendu\(s\)/);
 });
 
 test('un chain dans la procédure lit une table du contexte', () => {
@@ -145,4 +131,55 @@ test('finish est idempotent', () => {
   it.finish();
   it.finish();
   new Interpreter().finish();
+});
+
+test('paramètre DS sans options : refus explicite de callProc', () => {
+  const ast = parse(`
+    dcl-ds pt qualified;
+      x int(10);
+    end-ds;
+    dcl-proc p;
+      dcl-pi *n;
+        d likeds(pt);
+      end-pi;
+    end-proc;
+  `);
+  assert.throws(() => new Interpreter().callProc(ast, 'p', [{ x: 1 }]),
+    /Paramètre structure de données D \(LIKEDS\) de la procédure p : pas encore supporté par callProc/);
+});
+
+test('une erreur de coercition nomme le paramètre de la procédure', () => {
+  const it = new Interpreter();
+  assert.throws(() => it.callProc(parse(DOUBLE), 'double', ['abc']), err => /affectée à n \(/.test(err.message) && !/proc_arg/.test(err.message));
+});
+
+const INZ_RETURN = `
+  dcl-s g int(10);
+  dsply 'corps';
+  begsr *inzsr;
+    g = 7;
+    dsply 'inz';
+    return;
+    g = 99;
+  endsr;
+  dcl-proc lire;
+    dcl-pi *n int(10);
+    end-pi;
+    return g;
+  end-proc;
+`;
+
+test('RETURN dans *INZSR termine le programme sans exécuter le corps', () => {
+  assert.deepEqual(run(INZ_RETURN), ['inz']);
+});
+
+test('RETURN dans *INZSR : l\'initialisation s\'arrête, la procédure voit les globales posées avant', () => {
+  assert.equal(new Interpreter().callProc(parse(INZ_RETURN), 'lire', []).value, 7);
+});
+
+test('callProc suivi de execute sur la même instance libère les verrous précédents', () => {
+  const ctx = { tables: { T: { format: 'TF', keys: ['ID'], columns: [{ name: 'ID', type: 'int(10)' }], data: [{ ID: 1 }] } }, programs: {} };
+  const it = new Interpreter(ctx);
+  it.callProc(parse(`dcl-f t keyed usage(*update);\ndcl-proc q;\n dcl-pi *n; end-pi;\n chain 1 tf;\nend-proc;`), 'q', []);
+  assert.deepEqual(it.execute(parse(`dsply 'ok';`)), ['[DSPLY] ok']);
 });
