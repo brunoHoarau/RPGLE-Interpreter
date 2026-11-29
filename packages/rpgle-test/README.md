@@ -14,8 +14,8 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 ## Dans VS Code
 
-- « RPGLE : tester ce fichier » lance les tests du fichier courant (les documents modifiés sont enregistrés avant). La commande n'affiche que le canal « RPGLE Tests » et un message : pour le Test Explorer, installez l'extension Vitest officielle.
-- « RPGLE : tester ce fichier (voir les écrans) » rejoue ensuite les écrans dans le panneau 5250.
+- « RPGLE: Tester ce fichier » lance les tests du fichier courant (les documents modifiés sont enregistrés avant). La commande n'affiche que le canal « RPGLE Tests » et un message : pour le Test Explorer, installez l'extension Vitest officielle.
+- « RPGLE: Tester ce fichier (voir les écrans) » rejoue ensuite les écrans dans le panneau 5250.
 
 ## API
 

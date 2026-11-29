@@ -45,7 +45,7 @@
       },
       {
         "command": "rpgle.testSee",
-        "title": "RPGLE : tester ce fichier (voir les écrans)"
+        "title": "RPGLE: Tester ce fichier (voir les écrans)"
       },
       {
         "command": "rpgle.stop",
