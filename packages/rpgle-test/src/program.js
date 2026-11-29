@@ -37,6 +37,11 @@ class Program {
     return this.screens ? [...this.screens.shown] : [];
   }
 
+  // Écrans à rejouer (mode « voir ») : un par EXFMT ou écran distinct, contrairement à shown
+  get replayScreens() {
+    return this.screens ? [...this.screens.replay] : [];
+  }
+
   // Lignes courantes d'une table après le dernier call
   table(name) {
     const table = this.interpreter && this.interpreter.tables[name.toUpperCase()];
@@ -68,7 +73,7 @@ class Program {
     try {
       finals = interpreter.call(ast, args);
     } finally {
-      writeTrace(path.basename(this.file), this.shown); // même en cas d'échec : on veut revoir les écrans
+      writeTrace(path.basename(this.file), this.replayScreens); // même en cas d'échec : on veut revoir les écrans
     }
     if (screens && screens.remaining() > 0) {
       throw new Error(`scénario d'écrans : ${screens.remaining()} étape(s) non consommée(s)`);

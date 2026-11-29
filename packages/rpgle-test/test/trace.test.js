@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rpg } from '../src/index.js';
-import { dedupeScreens } from '../src/trace.js';
+import { createScreens } from '../src/screens.js';
 
 const fixture = path.join(__dirname, 'fixtures', 'double.rpgle');
+const saisie = path.join(__dirname, 'fixtures', 'saisie.rpgle');
+const displays = {
+  ECRAN: { formats: { SAISIE: { fields: [{ name: 'CODE', usage: 'B', type: 'char(6)', row: 3, col: 10 }] } } },
+};
 const tmp = path.join(os.tmpdir(), `rpgle-trace-${process.pid}.jsonl`);
 
 afterEach(() => {
@@ -32,15 +36,43 @@ describe('trace des écrans (RPGLE_TRACE_FILE)', () => {
   });
 });
 
-describe('dedupeScreens', () => {
-  const a = { file: 'F', format: 'R1', fields: [{ name: 'X', value: '1' }], constants: [] };
-  const b = { ...a, fields: [{ name: 'X', value: '2' }] };
+describe('écrans de rejeu (un par EXFMT)', () => {
+  const pgm = (n) => rpg.load(saisie, { displays, screens: Array.from({ length: n }, () => ({ format: 'SAISIE', fields: { CODE: 'A1' } })) });
 
-  it('fusionne deux entrées consécutives identiques (show puis input d\'un EXFMT)', () => {
-    expect(dedupeScreens([a, structuredClone(a), b, b])).toEqual([a, b]);
+  it('un seul EXFMT : shown a 2 entrées, replayScreens 1', async () => {
+    const p = pgm(1);
+    await p.call();
+    expect(p.shown.length).toBe(2);
+    expect(p.replayScreens.length).toBe(1);
   });
 
-  it('garde un écran identique séparé par un autre', () => {
-    expect(dedupeScreens([a, b, a])).toEqual([a, b, a]);
+  it('deux EXFMT consécutifs à écran identique : 2 écrans rejoués', async () => {
+    const p = rpg.load(path.join(__dirname, 'fixtures', 'saisie2.rpgle'), { displays, screens: [{ format: 'SAISIE', fields: { CODE: 'A1' } }, { format: 'SAISIE', fields: { CODE: 'A1' } }] });
+    await p.call();
+    expect(p.shown.length).toBe(4);
+    expect(p.replayScreens.length).toBe(2);
+  });
+
+  it('la trace contient les écrans de rejeu', async () => {
+    process.env.RPGLE_TRACE_FILE = tmp;
+    await pgm(1).call();
+    const line = JSON.parse(fs.readFileSync(tmp, 'utf8').trim());
+    expect(line.screens.length).toBe(1);
+  });
+
+  it("une erreur d'écriture de trace ne masque pas le résultat du call", async () => {
+    process.env.RPGLE_TRACE_FILE = path.join(os.tmpdir(), 'rpgle-absent-dir-xyz', 't.jsonl');
+    const result = await rpg.load(fixture).call({ A: 1 });
+    expect(result.output).toEqual(['ok']);
+  });
+
+  it("le réaffichage (show) avec message d'erreur reste un écran distinct", () => {
+    const screens = createScreens([{ format: 'SAISIE' }, { format: 'SAISIE' }]);
+    const first = { file: 'F', format: 'SAISIE', fields: [], constants: [] };
+    const again = { ...first, message: 'Erreur' };
+    screens.record.show(first);
+    screens.record.input(first);
+    screens.record.show(again);
+    expect(screens.replay).toEqual([first, again]);
   });
 });

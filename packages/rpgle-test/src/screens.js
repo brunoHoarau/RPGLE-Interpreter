@@ -18,13 +18,22 @@ function addDisplays(context, options) {
 function createScreens(script) {
   const scripted = new ScriptedTerminal(script);
   const shown = [];
+  // Écrans de rejeu : un par écran distinct. Un EXFMT = show puis input du même écran, immédiatement
+  // à la suite : le show en attente est absorbé par l'input qui suit (repéré à l'enregistrement, pas par égalité de contenu).
+  const replay = [];
+  let pendingShow;
   const terminal = {
-    show(screen) { shown.push(screen); scripted.show(screen); },
-    // EXFMT = show (WRITE) puis input (READ) : deux entrées, dans l'ordre
-    input(screen) { shown.push(screen); return scripted.input(screen); },
+    show(screen) { shown.push(screen); replay.push(screen); pendingShow = screen; scripted.show(screen); },
+    // EXFMT = show (WRITE) puis input (READ) : deux entrées dans shown, une seule dans replay
+    input(screen) {
+      shown.push(screen);
+      if (pendingShow === undefined || JSON.stringify(pendingShow) !== JSON.stringify(screen)) replay.push(screen);
+      pendingShow = undefined;
+      return scripted.input(screen);
+    },
   };
   const factory = (file, definition) => new ScreenSimulator(file, definition, terminal);
-  return { factory, shown, remaining: () => scripted.remaining };
+  return { factory, shown, replay, record: terminal, remaining: () => scripted.remaining };
 }
 
 module.exports = { addDisplays, createScreens };

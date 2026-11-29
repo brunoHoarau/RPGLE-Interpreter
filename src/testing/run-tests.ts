@@ -11,9 +11,11 @@ export function registerTestCommand(vscodeContext: vscode.ExtensionContext): voi
   const channel = vscode.window.createOutputChannel('RPGLE Tests');
   let child: ChildProcess | undefined;
 
-  // onEnd : crochet du mode « voir » ; env : variables ajoutées au processus de test
-  const run = (extraEnv: NodeJS.ProcessEnv = {}, onEnd?: (code: number | null) => void) => {
-    if (child) {
+  let replaying = false; // vrai de la fin du processus jusqu'à la fin du rejeu (garde anti-concurrence)
+
+  // see : mode « voir » (trace temporaire puis rejeu des écrans dans le panneau 5250)
+  const run = (see = false) => {
+    if (child || replaying) {
       vscode.window.showWarningMessage('Des tests sont déjà en cours');
       return;
     }
@@ -23,16 +25,36 @@ export function registerTestCommand(vscodeContext: vscode.ExtensionContext): voi
       return;
     }
     let command;
+    let traceDir: string | undefined; // créé seulement une fois le lancement certain, supprimé dans tous les cas
+    const cleanup = () => {
+      if (traceDir) fs.rmSync(traceDir, { recursive: true, force: true });
+      traceDir = undefined;
+    };
     try {
-      command = buildTestCommand(findTestFile(editor.document.fileName), { ...process.env, ...extraEnv });
+      const testFile = findTestFile(editor.document.fileName);
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      if (see) {
+        traceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpgle-trace-'));
+        env.RPGLE_TRACE_FILE = path.join(traceDir, 'trace.jsonl');
+      }
+      command = buildTestCommand(testFile, env);
     } catch (e) {
+      cleanup();
       vscode.window.showErrorMessage((e as Error).message);
       return;
     }
+    const traceFile = traceDir && path.join(traceDir, 'trace.jsonl');
     channel.clear();
     channel.show(true);
     channel.appendLine(`> ${command.cmd} ${command.args.join(' ')}  (${command.cwd})`);
-    const proc = spawn(command.cmd, command.args, { cwd: command.cwd, env: command.env });
+    let proc: ChildProcess;
+    try {
+      proc = spawn(command.cmd, command.args, { cwd: command.cwd, env: command.env });
+    } catch (e) {
+      cleanup();
+      vscode.window.showErrorMessage(`Impossible de lancer les tests : ${(e as Error).message}`);
+      return;
+    }
     child = proc;
     let finished = false; // 'error' puis 'close' peuvent survenir tous les deux
     const finish = () => {
@@ -41,38 +63,39 @@ export function registerTestCommand(vscodeContext: vscode.ExtensionContext): voi
       child = undefined;
       return true;
     };
-    proc.stdout.on('data', d => channel.append(d.toString()));
-    proc.stderr.on('data', d => channel.append(d.toString()));
-    proc.on('error', err => {
-      if (finish()) {
-        vscode.window.showErrorMessage(`Impossible de lancer les tests : ${err.message}`);
-        onEnd?.(null);
+    // Rejeu seulement si le processus s'est terminé normalement ; libère le garde et le dossier sur tous les chemins
+    const replay = async () => {
+      replaying = true;
+      try {
+        await replayTrace(vscodeContext.extensionUri, readTrace(traceFile!));
+      } catch (e) {
+        vscode.window.showErrorMessage((e as Error).message);
+      } finally {
+        replaying = false;
+        cleanup();
       }
+    };
+    proc.stdout!.on('data', d => channel.append(d.toString()));
+    proc.stderr!.on('data', d => channel.append(d.toString()));
+    proc.on('error', err => {
+      if (!finish()) return;
+      cleanup();
+      vscode.window.showErrorMessage(`Impossible de lancer les tests : ${err.message}`);
     });
     proc.on('close', (code, signal) => {
       if (!finish()) return;
-      onEnd?.(code);
       if (code === 0) vscode.window.showInformationMessage('RPGLE : tests réussis');
       else if (code === null) vscode.window.showErrorMessage(`RPGLE : tests interrompus (signal ${signal})`);
       else vscode.window.showErrorMessage(`RPGLE : tests en échec (code ${code})`);
+      if (traceFile && code !== null) void replay();
+      else cleanup();
     });
   };
 
   vscodeContext.subscriptions.push(
     channel,
     vscode.commands.registerCommand('rpgle.test', () => run()),
-    vscode.commands.registerCommand('rpgle.testSee', () => {
-      const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rpgle-trace-')), 'trace.jsonl');
-      run({ RPGLE_TRACE_FILE: trace }, async () => {
-        try {
-          await replayTrace(vscodeContext.extensionUri, readTrace(trace));
-        } catch (e) {
-          vscode.window.showErrorMessage((e as Error).message);
-        } finally {
-          fs.rmSync(path.dirname(trace), { recursive: true, force: true });
-        }
-      });
-    }),
+    vscode.commands.registerCommand('rpgle.testSee', () => run(true)),
     { dispose: () => child?.kill() },
   );
 }
