@@ -24,7 +24,11 @@
       "properties": {
         "rpgle.rpgppopt": {
           "type": "string",
-          "enum": ["*NONE", "*LVL1", "*LVL2"],
+          "enum": [
+            "*NONE",
+            "*LVL1",
+            "*LVL2"
+          ],
           "default": "*NONE",
           "description": "RPGPPOPT de CRTSQLRPGI : sans *LVL2, le précompilateur SQL ne développe pas /INCLUDE et un EXEC SQL dans un membre /INCLUDE est refusé."
         }
@@ -86,9 +90,11 @@
     "check-size": "node scripts/check-size.js",
     "check": "node scripts/check.js",
     "rpg": "node scripts/rpg.js",
-    "ast": "node scripts/ast.js"
+    "ast": "node scripts/ast.js",
+    "test:panneau": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^16.18.126",
     "@types/vscode": "^1.80.0",
     "typescript": "^4.9.5"
