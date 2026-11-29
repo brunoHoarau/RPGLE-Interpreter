@@ -7,6 +7,7 @@ const { Parser } = require(path.join(OUT, 'parser'));
 const { Interpreter } = require(path.join(OUT, 'interpreter'));
 
 const { buildContext, callsOf } = require('./context');
+const { addDisplays, createScreens } = require('./screens');
 
 const TEXT_TYPES = ['char', 'varchar', 'ucs2', 'varucs2', 'graph', 'vargraph'];
 const defaultFor = dataType => (TEXT_TYPES.includes(dataType.typeName) ? '' : 0);
@@ -30,6 +31,11 @@ class Program {
     return callsOf(this.interpreter ? this.interpreter.mockCalls : [], name);
   }
 
+  // Écrans vus (affichés ou attendus) lors du dernier call
+  get shown() {
+    return this.screens ? [...this.screens.shown] : [];
+  }
+
   // Lignes courantes d'une table après le dernier call
   table(name) {
     const table = this.interpreter && this.interpreter.tables[name.toUpperCase()];
@@ -51,9 +57,16 @@ class Program {
       const value = params[key];
       return isNumeric(p.dataType) && typeof value === 'string' ? Number(value) : value;
     });
-    const interpreter = new Interpreter(buildContext(this.options), { readableDsply: true });
+    const context = buildContext(this.options);
+    addDisplays(context, this.options);
+    const screens = this.options.screens ? createScreens(this.options.screens) : undefined;
+    this.screens = screens;
+    const interpreter = new Interpreter(context, { readableDsply: true, screens: screens && screens.factory });
     this.interpreter = interpreter;
     const finals = interpreter.call(ast, args);
+    if (screens && screens.remaining() > 0) {
+      throw new Error(`scénario d'écrans : ${screens.remaining()} étape(s) non consommée(s)`);
+    }
     const output = interpreter.runtime.getOutput()
       .filter(line => line.startsWith('[DSPLY'))
       .map(line => line.replace(/^\[DSPLY[^\]]*\]+ /, ''));
