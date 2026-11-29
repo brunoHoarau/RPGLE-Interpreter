@@ -61,15 +61,19 @@ class Program {
     return new ProcedureHandle(this, name);
   }
 
+  // Un échec avant l'exécution (parse, paramètres) ne doit pas laisser l'état du call précédent
+  reset() {
+    this.interpreter = undefined;
+    this.screens = undefined;
+  }
+
   parse() {
     return new Parser(new Lexer(this.source).tokenize()).parse();
   }
 
   // Exécute invoke(interpreter) sur un interpréteur neuf ; renvoie son résultat et les DSPLY
   run(invoke) {
-    // Un échec de parse ou de contexte ne doit pas laisser l'état du call précédent
-    this.interpreter = undefined;
-    this.screens = undefined;
+    this.reset();
     const context = buildContext(this.options);
     addDisplays(context, this.options);
     const screens = this.options.screens ? createScreens(this.options.screens) : undefined;
@@ -92,8 +96,7 @@ class Program {
   }
 
   async call(params = {}) {
-    this.interpreter = undefined;
-    this.screens = undefined;
+    this.reset();
     const ast = this.parse();
     const declared = ast.parameters ?? [];
     const args = convertArgs(declared, params);

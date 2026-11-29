@@ -96,4 +96,35 @@ describe('pgm.proc', () => {
   it('refuse une valeur décimale invalide comme call()', async () => {
     await rejects(load().proc('ajoute').call({ montant: 'abc' }), 'paramètre MONTANT : valeur décimale invalide "abc"');
   });
+
+  it('un paramètre const revient inchangé', async () => {
+    const result = await load().proc('cherche').call({ num: 2 });
+    expect(result.params.NUM).toBe(2);
+  });
+
+  it('un argument requis omis est refusé', async () => {
+    await rejects(load().proc('ajoute').call(), 'Nombre de paramètres incorrect pour ajoute : 0 reçu(s)');
+  });
+
+  it('refuse un paramètre structure de données', async () => {
+    const ds = path.join(__dirname, 'fixtures', 'ds.rpgle');
+    await rejects(rpg.load(ds).proc('prend').call({ c: 'x' }), 'pas encore supporté par callProc');
+  });
+
+  it('programme sans procédure', async () => {
+    const vide = path.join(__dirname, 'fixtures', 'vide.rpgle');
+    await rejects(rpg.load(vide).proc('x').call(), 'aucune');
+  });
+
+  it('un appel qui échoue avant exécution efface l’état du précédent', async () => {
+    const pgm = load();
+    await pgm.proc('ajoute').call({ montant: 10 });
+    expect(pgm.variable('total')).toBe(10);
+    await rejects(pgm.proc('nope').call(), 'procédure NOPE inconnue');
+    expect(() => pgm.variable('total')).toThrow('lecture impossible avant le premier call');
+    expect(() => pgm.table('clients')).toThrow('table clients inconnue');
+    expect(pgm.calls('calctax')).toEqual([]);
+    expect(pgm.shown).toEqual([]);
+    expect(pgm.replayScreens).toEqual([]);
+  });
 });

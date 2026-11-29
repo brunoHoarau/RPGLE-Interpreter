@@ -8,6 +8,7 @@ class ProcedureHandle {
   }
 
   async call(params = {}) {
+    this.program.reset();
     const ast = this.program.parse();
     const procedures = ast.body.filter(node => node.type === 'Procedure');
     const proc = procedures.find(p => p.name.toUpperCase() === this.name.toUpperCase());

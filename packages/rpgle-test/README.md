@@ -21,7 +21,7 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 `rpg.load(fichier, options)` puis `await pgm.call({ PARAM: valeur })` renvoie `{ params, output }`. Un paramètre omis reçoit le défaut de son type (et n'est pas compté par `%PARMS`). Les paramètres DATE/TIME/TIMESTAMP acceptent une chaîne *ISO. `pgm.variable('nom')` lit une variable après le dernier `call`.
 
-`await pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure isolée, sans exécuter le corps du programme : déclarations, fichiers et `*INZSR` sont initialisés, puis la procédure est appelée. Renvoie `{ value, params, output }` (`value` : valeur de retour, `undefined` sans `RETURNS`). Chaque appel repart d'un état neuf (globales, tables, écritures). Un paramètre structure de données est refusé.
+`await pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure isolée, sans exécuter le corps du programme : déclarations, fichiers et `*INZSR` sont initialisés, puis la procédure est appelée. Renvoie `{ value, params, output }` (`value` : valeur de retour, `undefined` sans `RETURNS`). Chaque appel repart d'un état neuf (globales, tables, écritures). Un paramètre structure de données est refusé. `variable()`, `table()` et `calls()` lisent l'état du dernier `proc().call` (effacé au début de chaque appel, même s'il échoue).
 
 ## Limites assumées
 
