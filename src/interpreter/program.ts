@@ -2,7 +2,7 @@ import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
 import { ASTNode, ProgramNode, FileOperationNode } from '../types';
-import { describeValue } from '../datatypes';
+import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
 import { executeVariableDeclaration, executeConstantDeclaration, executeDataStructure } from './declarations';
@@ -56,7 +56,7 @@ export function runProgram(s: InterpreterState, ast: ProgramNode, args: any[]): 
       throw new Error(`Paramètre ${p.name} : passage d'une valeur ${describeValue(args[i])} à un paramètre ${type.toUpperCase()} : `
         + `pas encore supporté par l'interpréteur`);
     }
-    s.runtime.declareVariable(p.name, args[i], p.dataType);
+    s.runtime.declareVariable(p.name, args[i] === undefined ? defaultValue(p.dataType) : args[i], p.dataType); // paramètre omis : défaut du type
     if (p.isConst) s.runtime.markReadOnly(p.name);
     rememberParameter(s, p.name);
   });
