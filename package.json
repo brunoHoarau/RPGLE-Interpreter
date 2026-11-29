@@ -44,6 +44,10 @@
         "title": "RPGLE: Tester ce fichier"
       },
       {
+        "command": "rpgle.testSee",
+        "title": "RPGLE : tester ce fichier (voir les écrans)"
+      },
+      {
         "command": "rpgle.stop",
         "title": "RPGLE: Arrêter l'exécution"
       },
@@ -81,6 +85,11 @@
         {
           "when": "resourceLangId == rpgle",
           "command": "rpgle.test",
+          "group": "navigation"
+        },
+        {
+          "when": "resourceLangId == rpgle",
+          "command": "rpgle.testSee",
           "group": "navigation"
         }
       ]

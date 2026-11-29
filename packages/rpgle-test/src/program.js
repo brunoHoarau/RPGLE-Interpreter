@@ -8,6 +8,7 @@ const { Interpreter } = require(path.join(OUT, 'interpreter'));
 
 const { buildContext, callsOf } = require('./context');
 const { addDisplays, createScreens } = require('./screens');
+const { writeTrace } = require('./trace');
 
 const TEXT_TYPES = ['char', 'varchar', 'ucs2', 'varucs2', 'graph', 'vargraph'];
 const defaultFor = dataType => (TEXT_TYPES.includes(dataType.typeName) ? '' : 0);
@@ -63,7 +64,12 @@ class Program {
     this.screens = screens;
     const interpreter = new Interpreter(context, { readableDsply: true, screens: screens && screens.factory });
     this.interpreter = interpreter;
-    const finals = interpreter.call(ast, args);
+    let finals;
+    try {
+      finals = interpreter.call(ast, args);
+    } finally {
+      writeTrace(path.basename(this.file), this.shown); // même en cas d'échec : on veut revoir les écrans
+    }
     if (screens && screens.remaining() > 0) {
       throw new Error(`scénario d'écrans : ${screens.remaining()} étape(s) non consommée(s)`);
     }

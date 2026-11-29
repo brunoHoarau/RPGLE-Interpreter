@@ -1,0 +1,25 @@
+// Partie vscode du mode « voir » : rejoue dans le panneau 5250 les écrans relevés pendant les tests
+import * as vscode from 'vscode';
+import { PanelHost } from '../interactive/panel-host';
+import { TraceEntry } from './trace-read';
+
+export async function replayTrace(extensionUri: vscode.Uri, entries: TraceEntry[]): Promise<void> {
+  const total = entries.reduce((n, e) => n + e.screens.length, 0);
+  if (total === 0) {
+    vscode.window.showInformationMessage('Aucun écran affiché pendant ce test');
+    return;
+  }
+  let closed = false;
+  const panel = new PanelHost(extensionUri, { onInput() {}, onStop() { closed = true; }, onClosed() { closed = true; } });
+  try {
+    for (const entry of entries) {
+      for (let i = 0; i < entry.screens.length; i++) {
+        panel.send({ type: 'show', screen: entry.screens[i] });
+        const choice = await vscode.window.showInformationMessage(`${entry.program} — écran ${i + 1}/${entry.screens.length}`, 'Suivant', 'Arrêter');
+        if (choice !== 'Suivant' || closed) return;   // « Arrêter », message fermé ou panneau fermé
+      }
+    }
+  } finally {
+    panel.dispose();
+  }
+}
