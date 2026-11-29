@@ -4,7 +4,7 @@ import { failCall } from './protocol';
 import type { Screen, ScreenInput, SpecialCall, SpecialRoutine, Terminal } from './protocol';
 import { AreaValue, decodeArea, encodeArea, indicatorsString, parseIndicators } from './area';
 import { parseInput } from './input-values';
-import { active, blank, ownRows, pageOfRrn, pageRows, perPage, sharesRow, shownConstants, shownFields, subfileScreen } from './composition';
+import { active, blank, display, ownRows, pageOfRrn, pageRows, perPage, sharesRow, shownConstants, shownFields, subfileScreen } from './composition';
 import { Subfile } from './subfile';
 import type { SubfileState } from './subfile';
 import { subfileCall } from './subfile-calls';
@@ -21,6 +21,9 @@ interface Displayed {
   lines: Set<number>;                  // lignes d'écran occupées (overlay)
   subfile?: { state: SubfileState; endActive: boolean };   // contrôle : page du sous-fichier montrée
 }
+
+// Saisies du READ en cours : valeurs du format lu et lignes du sous-fichier
+interface Pending { shown: Displayed; values: Map<string, AreaValue>; lines: PendingLines }
 
 type Accepted = { key?: string } | { message: string } | { continue: true };
 
@@ -121,14 +124,16 @@ export class ScreenSimulator implements SpecialRoutine {
   }
 
   // Composition des formats affichés ; format = dernier écrit
-  private compose(): Screen {
+  // pending : saisies en attente du READ en cours, visibles au réaffichage (pagination interne, message d'erreur)
+  private compose(pending?: Pending): Screen {
     const last = this.displayed[this.displayed.length - 1];
     const screen: Screen = {
       file: this.file, format: last.format, formats: this.displayed.map(d => d.format),
-      fields: this.displayed.flatMap(d => d.fields), constants: this.displayed.flatMap(d => d.constants),
+      fields: this.displayed.flatMap(d => (pending && d === pending.shown ? typedFields(d, pending.values) : d.fields)),
+      constants: this.displayed.flatMap(d => d.constants),
     };
     const shown = this.displayed.find(d => d.subfile)?.subfile;
-    if (shown) screen.subfile = subfileScreen(shown.state, shown.endActive);
+    if (shown) screen.subfile = subfileScreen(shown.state, shown.endActive, pending?.lines);
     return screen;
   }
 
@@ -141,17 +146,17 @@ export class ScreenSimulator implements SpecialRoutine {
     const control = shown.definition.control;
     const state = control ? this.subfiles.get(control.subfile)! : undefined;
     state?.sf.resetPosition();   // READC repart avant le rang 1
-    const pending = { values: new Map(shown.values), lines: new Map() as PendingLines };
-    let screen = this.compose();
+    const pending: Pending = { shown, values: new Map(shown.values), lines: new Map() as PendingLines };
+    let screen = this.compose(pending);
     for (;;) {
       const step = this.accept(shown, state, this.terminal.input(screen), pending);
       if ('message' in step) {   // refus : réaffichage avec message, puis nouvelle saisie
-        screen = { ...this.compose(), message: step.message };
+        screen = { ...this.compose(pending), message: step.message };
         this.terminal.show(screen);
         continue;
       }
       if ('continue' in step) {  // pagination ou touche drop : le simulateur répond seul, saisies conservées
-        screen = this.compose();
+        screen = this.compose(pending);
         this.terminal.show(screen);
         continue;
       }
@@ -166,7 +171,7 @@ export class ScreenSimulator implements SpecialRoutine {
 
   // Une saisie : refus, réponse du simulateur (continue) ou retour au programme (key = touche déclarée, undefined = ENTER)
   private accept(shown: Displayed, state: SubfileState | undefined, input: ScreenInput,
-                 pending: { values: Map<string, AreaValue>; lines: PendingLines }): Accepted {
+                 pending: Pending): Accepted {
     const written = input.key.toUpperCase();
     const key = this.declaredKey(shown.definition, state, written);
     const paging = shown.subfile !== undefined && (written === 'PAGEDOWN' || written === 'PAGEUP');
@@ -187,7 +192,7 @@ export class ScreenSimulator implements SpecialRoutine {
       for (const { rrn } of input.lines) {
         if (state && pageOfRrn(state, rrn) !== state.page) {
           state.page = pageOfRrn(state, rrn);
-          this.terminal.show(this.compose());
+          this.terminal.show(this.compose(pending));
         }
       }
     }
@@ -230,4 +235,12 @@ export class ScreenSimulator implements SpecialRoutine {
     if (typeof pressed === 'number') flags[pressed] = true;
     return indicatorsString(n => flags[n]);
   }
+}
+
+// Zones du format lu avec les valeurs saisies à la place des valeurs écrites
+function typedFields(shown: Displayed, values: Map<string, AreaValue>): Screen['fields'] {
+  return shown.fields.map(f => {
+    const definition = shown.definition.fields.find(d => d.name === f.name)!;
+    return { ...f, value: display(definition, values.get(f.name)!) };
+  });
 }

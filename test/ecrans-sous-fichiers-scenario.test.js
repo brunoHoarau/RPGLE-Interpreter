@@ -140,3 +140,30 @@ test('Saisie sur une ligne d\'une autre page : la page affichée au retour est c
   assert.deepEqual(pages(s).slice(before), [[7, 8, 9], [1, 2, 3]]);
   assert.deepEqual(changed(s), [2, 8]);
 });
+
+test('Réaffichage sans retour : les saisies en attente apparaissent (pagination interne)', () => {
+  const s = setup([
+    { format: 'CTL1', key: 'PAGEDOWN', fields: { POSIT: 'ab' }, lines: [line('C1', { OPT: '1' })] },
+    { format: 'CTL1', key: 'PAGEUP' },
+    { format: 'CTL1' },
+  ]);
+  show(s);
+  const before = s.terminal.shown.length;
+  read(s);
+  const shown = s.terminal.shown;
+  assert.equal(shown[before].fields.find(f => f.name === 'POSIT').value, 'AB');      // page 2 : saisie du contrôle déjà visible
+  const back = shown[shown.length - 1];                                                // retour page 1
+  assert.equal(back.fields.find(f => f.name === 'POSIT').value, 'AB');
+  assert.equal(back.subfile.rows[0].fields.find(f => f.name === 'OPT').value, '1');
+  assert.equal(back.subfile.rows[1].fields.find(f => f.name === 'OPT').value, ' ');
+});
+
+test('Réaffichage avec message : la saisie valide est conservée ; sans saisie, valeurs inchangées', () => {
+  const s = setup([{ format: 'CTL1', fields: { POSIT: 'zz', NOPE: 'x' } }]);
+  show(s);
+  assert.equal(s.terminal.shown[0].fields.find(f => f.name === 'POSIT').value, '  ');
+  assert.throws(() => read(s), /saisie refusée/);
+  const last = s.terminal.shown[s.terminal.shown.length - 1];
+  assert.match(last.message, /NOPE/);
+  assert.equal(last.fields.find(f => f.name === 'POSIT').value, 'ZZ');
+});

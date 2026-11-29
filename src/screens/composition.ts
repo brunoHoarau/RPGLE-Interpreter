@@ -69,7 +69,7 @@ export const perPage = (state: SubfileState): number =>
 export const pageOfRrn = (state: SubfileState, rrn: number): number => Math.ceil(rrn / perPage(state));
 
 // Page affichée du sous-fichier (rangs, zones décalées par ligne, texte de SFLEND)
-export function subfileScreen(state: SubfileState, endActive: boolean): ScreenSubfile {
+export function subfileScreen(state: SubfileState, endActive: boolean, typed?: Map<number, Map<string, AreaValue>>): ScreenSubfile {
   const height = recordHeight(state.format);
   const top = firstRow(state.format);
   const size = perPage(state);
@@ -78,9 +78,10 @@ export function subfileScreen(state: SubfileState, endActive: boolean): ScreenSu
   const rows = rrns.map((rrn, k) => {
     const record = state.sf.chain(rrn)!;
     const flags = parseIndicators(record.indicators);
+    const values = typed?.has(rrn) ? new Map([...record.values, ...typed.get(rrn)!]) : record.values;
     const fields = state.folded
-      ? shownFields(state.format, record.values, flags, () => top + k, f => f.fold)
-      : shownFields(state.format, record.values, flags, f => f.row! + k * height);
+      ? shownFields(state.format, values, flags, () => top + k, f => f.fold)
+      : shownFields(state.format, values, flags, f => f.row! + k * height);
     return { rrn, fields };
   });
   const loaded = [...Array(state.sf.count)].map((_, i) => {
