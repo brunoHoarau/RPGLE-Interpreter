@@ -34,17 +34,36 @@ test('findTestFile : test absent, le message nomme le fichier attendu', () => {
   assert.throws(() => findTestFile(path.join(racine, 'QRPGLE', 'x.rpgle')), /x\.test\.js/);
 });
 
-test('buildTestCommand : npx vitest run depuis la racine du projet', () => {
+function avecVitest(racine, bin) {
+  const dir = path.join(racine, 'node_modules', 'vitest');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'vitest', bin }));
+  fs.writeFileSync(path.join(dir, 'vitest.mjs'), '');
+  return path.join(dir, 'vitest.mjs');
+}
+
+test('buildTestCommand : node + binaire vitest du projet, depuis la racine', () => {
   const racine = projet('QRPGLE', true);
+  const vitestBin = avecVitest(racine, { vitest: './vitest.mjs' });
   const testFile = path.join(racine, 'JSTEST', 'x.test.js');
-  const c = buildTestCommand(testFile, { A: '1' }, 'linux');
-  assert.strictEqual(c.cmd, 'npx');
-  assert.deepStrictEqual(c.args, ['vitest', 'run', testFile]);
+  const c = buildTestCommand(testFile, { A: '1' });
+  assert.strictEqual(c.cmd, process.execPath);
+  assert.deepStrictEqual(c.args, [vitestBin, 'run', testFile]);
   assert.strictEqual(c.cwd, racine);
   assert.strictEqual(c.env.A, '1');
 });
 
-test('buildTestCommand : npx.cmd sous Windows', () => {
-  const c = buildTestCommand(path.join('r', 'JSTEST', 'x.test.js'), {}, 'win32');
-  assert.strictEqual(c.cmd, 'npx.cmd');
+test('buildTestCommand : bin déclaré comme chaîne', () => {
+  const racine = projet('QRPGLE', true);
+  const vitestBin = avecVitest(racine, './vitest.mjs');
+  const c = buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), {});
+  assert.strictEqual(c.args[0], vitestBin);
+});
+
+test('buildTestCommand : vitest absent du projet, message d installation', () => {
+  const racine = projet('QRPGLE', true);
+  assert.throws(
+    () => buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), {}),
+    /vitest n'est pas installé dans le projet : lancez npm install vitest rpgle-test/,
+  );
 });

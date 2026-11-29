@@ -22,16 +22,23 @@ export interface TestCommand {
   env: NodeJS.ProcessEnv;
 }
 
-// Lance vitest depuis la racine du projet (parent de JSTEST) ; sous Windows, npx est npx.cmd
-export function buildTestCommand(
-  testFile: string,
-  env: NodeJS.ProcessEnv = process.env,
-  platform: string = process.platform,
-): TestCommand {
-  return {
-    cmd: platform === 'win32' ? 'npx.cmd' : 'npx',
-    args: ['vitest', 'run', testFile],
-    cwd: path.dirname(path.dirname(testFile)),
-    env,
-  };
+// Cherche node_modules/vitest en remontant depuis la racine du projet et renvoie son binaire
+function resolveVitestBin(racine: string): string {
+  for (let dir = racine; ; dir = path.dirname(dir)) {
+    const pkgFile = path.join(dir, 'node_modules', 'vitest', 'package.json');
+    if (fs.existsSync(pkgFile)) {
+      const bin = JSON.parse(fs.readFileSync(pkgFile, 'utf8')).bin;
+      const rel = typeof bin === 'string' ? bin : bin?.vitest;
+      if (rel) return path.join(path.dirname(pkgFile), rel);
+      break;
+    }
+    if (path.dirname(dir) === dir) break;
+  }
+  throw new Error("vitest n'est pas installé dans le projet : lancez npm install vitest rpgle-test");
+}
+
+// Lance vitest via node (sans shell) depuis la racine du projet (parent de JSTEST)
+export function buildTestCommand(testFile: string, env: NodeJS.ProcessEnv = process.env): TestCommand {
+  const cwd = path.dirname(path.dirname(testFile));
+  return { cmd: process.execPath, args: [resolveVitestBin(cwd), 'run', testFile], cwd, env };
 }
