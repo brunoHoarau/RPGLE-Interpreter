@@ -40,6 +40,10 @@
         "title": "RPGLE: Exécuter le code"
       },
       {
+        "command": "rpgle.test",
+        "title": "RPGLE: Tester ce fichier"
+      },
+      {
         "command": "rpgle.stop",
         "title": "RPGLE: Arrêter l'exécution"
       },
@@ -72,6 +76,11 @@
         {
           "when": "resourceLangId == rpgle",
           "command": "rpgle.validate",
+          "group": "navigation"
+        },
+        {
+          "when": "resourceLangId == rpgle",
+          "command": "rpgle.test",
           "group": "navigation"
         }
       ]

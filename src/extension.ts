@@ -5,11 +5,13 @@ import { Parser } from './parser';
 import { loadContextFromFolder } from './context';
 import { PanelHost, PanelEvents } from './interactive/panel-host';
 import { Session, startSession } from './interactive/session';
+import { registerTestCommand } from './testing/run-tests';
 
 export function activate(vscodeContext: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel('RPGLE Output');
   const diagnostics = vscode.languages.createDiagnosticCollection('rpgle');
   vscodeContext.subscriptions.push(output, diagnostics);
+  registerTestCommand(vscodeContext);
 
   // ==========================================
   // 1. COMMANDE : Exécuter le code RPGLE (dans un worker ; les écrans s'affichent dans le panneau 5250)
