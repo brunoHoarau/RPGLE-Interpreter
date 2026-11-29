@@ -1,0 +1,84 @@
+// Panneau 5250 : cœur de la page, sans DOM (modèle de grille, navigation Tab, touches, saisies).
+// Chargé tel quel par le webview (window.PanelCore) et par les tests Node (require).
+(function () {
+  const COLS = 80;
+
+  // Écran reçu du simulateur -> cellules de texte fixes + zones de saisie triées (ligne, colonne)
+  function buildModel(screen) {
+    const cells = screen.constants.map(c => ({ row: c.row, col: c.col, text: c.text }));
+    const inputs = [];
+    const place = (field, rrn) => {
+      if (field.usage === 'O') {
+        cells.push({ row: field.row, col: field.col, text: field.value });
+        return;
+      }
+      const input = { id: rrn === undefined ? field.name : `${rrn}:${field.name}`, name: field.name };
+      if (rrn !== undefined) input.rrn = rrn;
+      inputs.push({ ...input, row: field.row, col: field.col, length: field.length, numeric: field.numeric, value: field.value });
+    };
+    for (const field of screen.fields) place(field);
+    let lastRow = 0;
+    for (const row of screen.subfile ? screen.subfile.rows : []) {
+      for (const field of row.fields) {
+        place(field, row.rrn);
+        lastRow = Math.max(lastRow, field.row);
+      }
+    }
+    const end = screen.subfile && screen.subfile.end;
+    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: COLS - end.length, text: end });
+    inputs.sort((a, b) => a.row - b.row || a.col - b.col);
+    return { cells, inputs, message: screen.message, formats: screen.formats };
+  }
+
+  // Tab / Maj+Tab : zone suivante ou précédente, cyclique ; id inconnu -> première (ou dernière) zone
+  function nextInput(model, id, backwards) {
+    const n = model.inputs.length;
+    if (n === 0) return undefined;
+    const at = model.inputs.findIndex(i => i.id === id);
+    if (at < 0) return model.inputs[backwards ? n - 1 : 0].id;
+    return model.inputs[(at + (backwards ? n - 1 : 1)) % n].id;
+  }
+
+  // Touche du navigateur -> touche 5250 ; undefined si elle n'en est pas une
+  function keyFor({ key, shiftKey }) {
+    if (key === 'Enter') return 'ENTER';
+    if (key === 'PageUp') return 'PAGEUP';
+    if (key === 'PageDown') return 'PAGEDOWN';
+    const m = /^F(\d+)$/.exec(key);
+    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 12) return `F${Number(m[1]) + (shiftKey ? 12 : 0)}`;
+    return undefined;
+  }
+
+  // Zone numérique : chiffres, un signe en tête, un seul séparateur décimal (, ou .)
+  function filterNumeric(text) {
+    let out = '';
+    let separator = false;
+    for (const ch of text) {
+      if (/\d/.test(ch)) out += ch;
+      else if ((ch === '-' || ch === '+') && out === '') out += ch;
+      else if ((ch === ',' || ch === '.') && !separator) {
+        separator = true;
+        out += ch;
+      }
+    }
+    return out;
+  }
+
+  // typed : Map id -> texte des zones touchées. fields : zones du contrôle ; lines : lignes touchées, par rang croissant
+  function collectInput(model, typed, key) {
+    const fields = {};
+    const rows = new Map();
+    for (const input of model.inputs) {
+      if (!typed.has(input.id)) continue;
+      if (input.rrn === undefined) fields[input.name] = typed.get(input.id);
+      else rows.set(input.rrn, { ...(rows.get(input.rrn) || {}), [input.name]: typed.get(input.id) });
+    }
+    const input = { key, fields };
+    if (rows.size > 0) input.lines = [...rows.keys()].sort((a, b) => a - b).map(rrn => ({ rrn, fields: rows.get(rrn) }));
+    return input;
+  }
+
+  const api = { buildModel, nextInput, keyFor, filterNumeric, collectInput };
+  if (typeof module !== 'undefined') module.exports = api;
+  else window.PanelCore = api;
+})();
