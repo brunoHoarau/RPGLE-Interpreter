@@ -20,6 +20,8 @@ export interface InterpreterOptions {
   rpgppopt?: string;
   // DSPLY numérique : valeur lisible (100.5) au lieu de la présentation IBM i (10050) ; pour les tests
   readableDsply?: boolean;
+  // Appelé à chaque ligne de sortie (DSPLY...), au fil de l'exécution
+  onOutput?: (line: string) => void;
   // Horloge de *SYS, *JOB, %DATE()... ; les tests la figent
   clock?: () => Date;
   // Fabrique de la routine SPECIAL d'un fichier écran (un simulateur par fichier) ; absente : écrans refusés
@@ -81,7 +83,7 @@ export class InterpreterState {
   constructor(context?: ExecutionContext, options: InterpreterOptions = {}) {
     this.context = context ?? emptyContext();
     this.options = options;
-    this.runtime = new Runtime(this.context, options.clock);
+    this.runtime = new Runtime(this.context, options.clock, options.onOutput);
     this.maxIterations = options.maxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.maxCallDepth = options.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH;
   }

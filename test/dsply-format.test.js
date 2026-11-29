@@ -130,3 +130,29 @@ dcl-s p packed(7:2) inz(1);
 dsply %scan('b':'abc');
 `), /DSPLY.*expression numérique.*%CHAR/);
 });
+
+test('onOutput : chaque ligne arrive au fil de l\'eau, avant la fin ou l\'échec du programme', () => {
+  const got = [];
+  const onOutput = line => got.push(line.replace(/^\[DSPLY[^\]]*\]+ /, ''));
+  assert.throws(() => runRaw(`
+    dcl-s zero int(10) inz(0);
+    dsply 'a';
+    dsply 'b';
+    dsply 1 / zero;
+  `, undefined, { onOutput }), /z[ée]ro|division/i);
+  assert.deepEqual(got, ['a', 'b']);
+  const lines = runRaw(`dsply 'x';`, undefined, { onOutput });
+  assert.deepEqual(got.slice(2), ['x']);
+  assert.equal(lines.length, 1);   // le tableau retourné contient toujours la ligne
+});
+
+test('onOutput : un programme appelé (EXTPGM) y contribue aussi', () => {
+  const got = [];
+  const resolveProgram = name => (name === 'FILS' ? { source: `dsply 'fils'; *inlr = *on; return;`, path: 'FILS.rpgle' } : undefined);
+  runRaw(`
+    dcl-pr fils extpgm('FILS'); end-pr;
+    dsply 'pere';
+    fils();
+  `, undefined, { onOutput: l => got.push(l.replace(/^\[DSPLY[^\]]*\]+ /, '')), resolveProgram });
+  assert.deepEqual(got, ['pere', '[APPEL] FILS() (source FILS.rpgle)', 'fils']);
+});
