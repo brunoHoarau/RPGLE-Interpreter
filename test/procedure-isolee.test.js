@@ -1,0 +1,148 @@
+// Interpreter.callProc : appel d'une procédure sans exécuter le corps du programme
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const { parse } = require('./helpers');
+const { Interpreter } = require(path.join(__dirname, '..', 'out', 'interpreter'));
+
+const DOUBLE = `
+  dcl-proc double;
+    dcl-pi *n int(10);
+      n int(10) const;
+    end-pi;
+    return n * 2;
+  end-proc;
+`;
+
+test('callProc renvoie la valeur de retour', () => {
+  const r = new Interpreter().callProc(parse(DOUBLE), 'double', [7]);
+  assert.equal(r.value, 14);
+  assert.deepEqual(r.params, [7]);
+});
+
+test('le corps du programme n\'est pas exécuté', () => {
+  const it = new Interpreter();
+  it.callProc(parse(`dsply 'corps';\n${DOUBLE}`), 'double', [1]);
+  assert.deepEqual(it.runtime.getOutput(), []);
+});
+
+test('*INZSR est exécuté et ses globales sont visibles', () => {
+  const ast = parse(`
+    dcl-s g int(10);
+    begsr *inzsr;
+      g = 42;
+    endsr;
+    dcl-proc lire;
+      dcl-pi *n int(10);
+      end-pi;
+      return g;
+    end-proc;
+  `);
+  assert.equal(new Interpreter().callProc(ast, 'lire', []).value, 42);
+});
+
+test('une valeur inz globale est visible', () => {
+  const ast = parse(`
+    dcl-s g int(10) inz(5);
+    dcl-proc lire;
+      dcl-pi *n int(10);
+      end-pi;
+      return g;
+    end-proc;
+  `);
+  assert.equal(new Interpreter().callProc(ast, 'lire', []).value, 5);
+});
+
+test('paramètre par référence rendu modifié, const inchangé', () => {
+  const ast = parse(`
+    dcl-proc incr;
+      dcl-pi *n;
+        a int(10);
+        b int(10) const;
+      end-pi;
+      a = a + b;
+    end-proc;
+  `);
+  const r = new Interpreter().callProc(ast, 'incr', [1, 10]);
+  assert.deepEqual(r.params, [11, 10]);
+  assert.equal(r.value, undefined);
+});
+
+test('deux callProc sur la même instance conservent une globale modifiée', () => {
+  const ast = parse(`
+    dcl-s cpt int(10);
+    dcl-proc next;
+      dcl-pi *n int(10);
+      end-pi;
+      cpt += 1;
+      return cpt;
+    end-proc;
+  `);
+  const it = new Interpreter();
+  assert.equal(it.callProc(ast, 'next', []).value, 1);
+  assert.equal(it.callProc(ast, 'next', []).value, 2);
+});
+
+test('aucune trace des arguments temporaires', () => {
+  const it = new Interpreter();
+  it.callProc(parse(DOUBLE), 'double', [3]);
+  assert.equal(it.runtime.hasVariable('__proc_arg0'), false);
+  assert.throws(() => it.callProc(parse(DOUBLE), 'double', [1, 2]), /Nombre de param/i);
+  assert.equal(it.runtime.hasVariable('__proc_arg0'), false);
+  assert.equal(it.runtime.hasVariable('__proc_arg1'), false);
+});
+
+test('procédure inconnue', () => {
+  assert.throws(() => new Interpreter().callProc(parse(DOUBLE), 'inconnue', []), /Procédure non trouvée: inconnue/);
+});
+
+test('trop d\'arguments et argument requis manquant', () => {
+  const it = new Interpreter();
+  const ast = parse(DOUBLE);
+  assert.throws(() => it.callProc(ast, 'double', [1, 2]), /double/);
+  assert.throws(() => it.callProc(ast, 'double', []), /double/);
+});
+
+test('paramètre DS refusé', () => {
+  const ast = parse(`
+    dcl-ds pt qualified;
+      x int(10);
+    end-ds;
+    dcl-proc p;
+      dcl-pi *n;
+        d likeds(pt) options(*nopass);
+      end-pi;
+    end-proc;
+  `);
+  assert.throws(() => new Interpreter().callProc(ast, 'p', [{}]), /OPTIONS.*structure de donn/i);
+});
+
+test('un chain dans la procédure lit une table du contexte', () => {
+  const ctx = {
+    tables: {
+      CLIENT: { format: 'CLIENTF', keys: ['NUMCLI'], columns: [{ name: 'NUMCLI', type: 'int(10)' }, { name: 'NOM', type: 'char(10)' }], data: [{ NUMCLI: 5, NOM: 'DUPONT' }] },
+    },
+    programs: {},
+  };
+  const ast = parse(`
+    dcl-f client keyed;
+    dcl-proc nom;
+      dcl-pi *n char(10);
+        k int(10) const;
+      end-pi;
+      chain k clientf;
+      return nom;
+    end-proc;
+  `);
+  const it = new Interpreter(ctx);
+  assert.equal(it.callProc(ast, 'nom', [5]).value.trim(), 'DUPONT');
+  it.finish();
+});
+
+test('finish est idempotent', () => {
+  const it = new Interpreter();
+  it.callProc(parse(DOUBLE), 'double', [1]);
+  it.finish();
+  it.finish();
+  new Interpreter().finish();
+});

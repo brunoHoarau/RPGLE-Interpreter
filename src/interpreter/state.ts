@@ -79,6 +79,7 @@ export class InterpreterState {
   lastError = false;
   mockCalls: { program: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de bouchons
   initialValues = new Map<string, Map<string, any>>(); // Valeurs de RESET : '' globales, sinon par procédure (reset.ts)
+  initialized = false; // programme initialisé par initProgram, en attente de finishProgram (callProc)
   initializing = false; // *INZSR en cours : RESET d'une globale interdit (00109) // %ERROR : dernière opération avec extenseur (E), indicateur global au programme
 
   constructor(context?: ExecutionContext, options: InterpreterOptions = {}) {
