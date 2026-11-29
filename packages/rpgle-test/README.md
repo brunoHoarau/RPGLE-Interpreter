@@ -21,7 +21,36 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 `rpg.load(fichier, options)` puis `await pgm.call({ PARAM: valeur })` renvoie `{ params, output }`. Un paramètre omis reçoit le défaut de son type (et n'est pas compté par `%PARMS`). Les paramètres DATE/TIME/TIMESTAMP acceptent une chaîne *ISO. `pgm.variable('nom')` lit une variable après le dernier `call`.
 
-`await pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure isolée, sans exécuter le corps du programme : déclarations, fichiers et `*INZSR` sont initialisés, puis la procédure est appelée. Renvoie `{ value, params, output }` (`value` : valeur de retour, `undefined` sans `RETURNS`). Chaque appel repart d'un état neuf (globales, tables, écritures). Un paramètre structure de données est refusé. `variable()`, `table()` et `calls()` lisent l'état du dernier `proc().call` (effacé au début de chaque appel, même s'il échoue).
+## Tester une procédure isolée
+
+```js
+const pgm = rpg.load('service.rpgle', { tables: { CLIENTS: clients }, programs: { CALCTAX: { set: { taxe: 7 } } } });
+
+// Un appel, état neuf à chaque fois
+const { value, params, output } = await pgm.proc('ajoute').call({ montant: 10 });
+
+// Plusieurs appels sur un état partagé
+const session = pgm.session();
+await session.proc('ajoute').call({ montant: 10 });
+await session.proc('ajoute').call({ montant: 5 });
+expect(session.variable('total')).toBe(15);
+session.close();
+```
+
+`pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure sans exécuter le corps du programme. Sont initialisés : les déclarations (valeurs `inz` comprises), les fichiers ouverts avec les tables du test, puis `*INZSR` ; le corps du programme (le code hors procédure) n'est jamais exécuté. `call` renvoie `{ value, params, output }` : `value` est la valeur de retour (`undefined` sans `RETURNS`), `params` la valeur finale de chaque paramètre, `output` les DSPLY de l'appel. Les noms de procédure et de paramètre sont insensibles à la casse ; un paramètre omis reçoit le défaut de son type.
+
+**Isolation par défaut.** Chaque `proc().call` repart d'un état neuf : globales, tables (copie profonde du contexte du test) et écritures. `variable()`, `table()` et `calls()` lisent l'état du dernier `proc().call` (effacé au début de chaque appel, même s'il échoue).
+
+**Session.** `pgm.session()` garde un seul état pour plusieurs appels : les globales et les lignes de table écrites par un appel sont vues par les suivants. Deux sessions d'un même programme sont indépendantes. Elle offre :
+
+- `session.proc(nom).call(params)` : comme `pgm.proc`, `output` ne contient que les DSPLY de cet appel ;
+- `session.output` : les DSPLY de tous les appels, cumulés ;
+- `session.variable(nom)`, `session.table(nom)`, `session.calls(nom)` : l'état cumulé de la session ;
+- `session.close()` : libère verrous et fichiers écran ; sans effet s'il est rappelé. Tout `proc().call` après `close` est refusé (`session fermée`). Pensez à l'appeler en fin de test (`finally` ou `afterEach`).
+
+Une erreur levée pendant un appel de session (erreur RPG, paramètre inconnu, procédure inconnue) n'invalide pas la session : l'appel suivant est possible. L'état n'est pas annulé : les modifications faites avant l'erreur (globales, écritures) restent visibles.
+
+Un module `ctl-opt nomain` se teste de la même façon. Limites : une procédure du même programme ne peut pas être bouchonnée (`programs` ne remplace que les appels `EXTPGM`) ; un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
 
 ## Limites assumées
 
