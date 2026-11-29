@@ -64,6 +64,6 @@ test('buildTestCommand : vitest absent du projet, message d installation', () =>
   const racine = projet('QRPGLE', true);
   assert.throws(
     () => buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), {}),
-    /vitest n'est pas installé dans le projet : lancez npm install vitest rpgle-test/,
+    /vitest n'est pas installé dans le projet : lancez npm install vitest \(et installez rpgle-test en lien local : voir packages\/rpgle-test\/README\.md\)/,
   );
 });

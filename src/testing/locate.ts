@@ -34,7 +34,7 @@ function resolveVitestBin(racine: string): string {
     }
     if (path.dirname(dir) === dir) break;
   }
-  throw new Error("vitest n'est pas installé dans le projet : lancez npm install vitest rpgle-test");
+  throw new Error("vitest n'est pas installé dans le projet : lancez npm install vitest (et installez rpgle-test en lien local : voir packages/rpgle-test/README.md)");
 }
 
 // Lance vitest via node (sans shell) depuis la racine du projet (parent de JSTEST)

@@ -14,8 +14,9 @@ export function registerTestCommand(vscodeContext: vscode.ExtensionContext): voi
   let replaying = false; // vrai de la fin du processus jusqu'à la fin du rejeu (garde anti-concurrence)
 
   // see : mode « voir » (trace temporaire puis rejeu des écrans dans le panneau 5250)
-  const run = (see = false) => {
-    if (child || replaying) {
+  let saving = false; // vrai pendant l'enregistrement préalable (évite un second lancement)
+  const run = async (see = false) => {
+    if (child || replaying || saving) {
       vscode.window.showWarningMessage('Des tests sont déjà en cours');
       return;
     }
@@ -23,6 +24,20 @@ export function registerTestCommand(vscodeContext: vscode.ExtensionContext): voi
     if (!editor) {
       vscode.window.showErrorMessage('Aucun fichier ouvert');
       return;
+    }
+    if (editor.document.isUntitled) {
+      vscode.window.showErrorMessage('Enregistrez le fichier avant de lancer les tests');
+      return;
+    }
+    // Les tests lisent les fichiers sur disque : on enregistre d'abord les documents modifiés (source et test)
+    saving = true;
+    try {
+      if (!(await vscode.workspace.saveAll(false))) {
+        vscode.window.showErrorMessage("Enregistrement impossible : tests non lancés");
+        return;
+      }
+    } finally {
+      saving = false;
     }
     let command;
     let traceDir: string | undefined; // créé seulement une fois le lancement certain, supprimé dans tous les cas
