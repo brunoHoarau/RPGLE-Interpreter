@@ -1,3 +1,5 @@
 const { defineConfig } = require('vitest/config');
 
-module.exports = defineConfig({ test: { include: ['test/**/*.test.js'] } });
+module.exports = defineConfig({
+  test: { include: ['test/**/*.test.js'], setupFiles: ['./src/setup.js'] },
+});
