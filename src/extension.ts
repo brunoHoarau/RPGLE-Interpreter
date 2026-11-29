@@ -2,9 +2,9 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { Lexer, LexerOptions } from './lexer';
 import { Parser } from './parser';
-import { Interpreter } from './interpreter';
 import { loadContextFromFolder } from './context';
-import { folderProgramResolver } from './sources';
+import { PanelHost, PanelEvents } from './interactive/panel-host';
+import { Session, startSession } from './interactive/session';
 
 export function activate(vscodeContext: vscode.ExtensionContext) {
   const output = vscode.window.createOutputChannel('RPGLE Output');
@@ -12,14 +12,27 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
   vscodeContext.subscriptions.push(output, diagnostics);
 
   // ==========================================
-  // 1. COMMANDE : Exécuter le code RPGLE
+  // 1. COMMANDE : Exécuter le code RPGLE (dans un worker ; les écrans s'affichent dans le panneau 5250)
   // ==========================================
+  let panel: PanelHost | undefined;
+  let current: { session: Session; waiting: boolean } | undefined;
+
+  const stopCurrent = () => current?.session.stop();
+
+  vscodeContext.subscriptions.push(
+    vscode.commands.registerCommand('rpgle.stop', stopCurrent),
+    { dispose: () => { stopCurrent(); panel?.dispose(); } },
+  );
+
   vscodeContext.subscriptions.push(vscode.commands.registerCommand('rpgle.execute', () => {
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
       vscode.window.showErrorMessage('Aucun fichier ouvert');
       return;
     }
+    const previous = current;
+    current = undefined;   // l'ancienne session ne signale plus rien : elle est remplacée
+    previous?.session.stop();
 
     output.clear();
     output.appendLine('=== Exécution RPGLE ===');
@@ -27,22 +40,56 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
 
     try {
       const contextPath = findContextFolder(editor.document);
-      const execContext = loadContextFromFolder(contextPath);
+      const execContext = loadContextFromFolder(contextPath);   // aussi lu par le worker ; ici pour signaler un contexte invalide
       const tables = Object.keys(execContext.tables);
       const mocks = Object.keys(execContext.programs);
       output.appendLine(tables.length + mocks.length > 0
         ? `Contexte : ${contextPath} (tables : ${tables.join(', ') || 'aucune'} ; bouchons : ${mocks.join(', ') || 'aucun'})`
         : `Contexte : ni tables.json ni programs.json dans ${contextPath}`);
 
-      const ast = new Parser(new Lexer(editor.document.getText(), lexerOptions(editor.document)).tokenize()).parse();
-      // Les programmes appelés par EXTPGM sont cherchés à côté du programme exécuté
-      const resolveProgram = editor.document.uri.scheme === 'file'
-        ? folderProgramResolver(path.dirname(editor.document.uri.fsPath))
-        : undefined;
-      const lines = new Interpreter(execContext, { resolveProgram, rpgppopt: rpgppoptSetting() }).execute(ast);
-
-      lines.forEach(line => output.appendLine(line));
-      vscode.window.showInformationMessage('Exécution terminée avec succès');
+      const run = { waiting: false } as { session: Session; waiting: boolean };
+      const live = () => current === run;
+      const events: PanelEvents = {
+        onInput: input => { if (live()) { run.waiting = false; run.session.answer(input); } },
+        onStop: () => { if (live()) run.session.stop(); },
+        onClosed: () => { if (live() && run.waiting) run.session.close(); },   // panneau fermé pendant une attente : arrêt en erreur
+      };
+      const finish = (kind: 'done' | 'error', text: string) => {
+        if (live()) current = undefined;
+        panel?.send({ type: 'status', kind, text });
+      };
+      run.session = startSession({
+        source: editor.document.getText(),
+        documentPath: editor.document.uri.scheme === 'file' ? editor.document.uri.fsPath : undefined,
+        contextPath,
+        rpgppopt: rpgppoptSetting(),
+      }, {
+        onOutput: line => { if (live()) output.appendLine(line); },
+        onScreen: ({ kind, screen }) => {
+          if (!live()) return;
+          panel = panel ?? new PanelHost(vscodeContext.extensionUri, events);
+          panel.bind(events);
+          if (kind === 'input') run.waiting = true;
+          panel.send({ type: kind, screen });
+        },
+        onDone: () => {
+          if (!live()) return;
+          finish('done', 'Programme terminé');
+          vscode.window.showInformationMessage('Exécution terminée avec succès');
+        },
+        onError: message => {
+          if (!live()) return;
+          output.appendLine(`Erreur : ${message}`);
+          finish('error', `Erreur : ${message}`);
+          vscode.window.showErrorMessage(`Erreur d'exécution: ${message}`);
+        },
+        onStopped: () => {
+          if (!live()) return;
+          output.appendLine('Exécution arrêtée');
+          finish('done', 'Exécution arrêtée');
+        },
+      });
+      current = run;
     } catch (error: any) {
       output.appendLine(`Erreur : ${error.message}`);
       vscode.window.showErrorMessage(`Erreur d'exécution: ${error.message}`);

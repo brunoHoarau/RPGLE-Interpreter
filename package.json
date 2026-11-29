@@ -40,6 +40,10 @@
         "title": "RPGLE: Exécuter le code"
       },
       {
+        "command": "rpgle.stop",
+        "title": "RPGLE: Arrêter l'exécution"
+      },
+      {
         "command": "rpgle.validate",
         "title": "RPGLE: Valider la syntaxe"
       }
