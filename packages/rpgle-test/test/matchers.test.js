@@ -4,10 +4,12 @@ import { createRequire } from 'node:module';
 const { RpgError } = createRequire(import.meta.url)('../../../out/errors');
 
 function fails(fn, fragment) {
+  if (!fragment) throw new Error('fails() exige un fragment de message');
   let error;
   try { fn(); } catch (e) { error = e; }
   expect(error, 'une assertion aurait dû échouer').toBeDefined();
-  if (fragment) expect(error.message).toContain(fragment);
+  expect(error, 'erreur inattendue : ' + error).not.toBeInstanceOf(TypeError);
+  expect(error.message).toContain(fragment);
 }
 
 describe('toEqualRpg', () => {
@@ -20,11 +22,11 @@ describe('toEqualRpg', () => {
     expect(11).toEqualRpg(11);
   });
   it('refuse 0.1 + 0.2 pour 0.30', () => {
-    fails(() => expect(0.1 + 0.2).toEqualRpg('0.30'));
+    fails(() => expect(0.1 + 0.2).toEqualRpg('0.30'), 'obtenue "0.30000000000000004"');
   });
   it('compare les chaînes strictement', () => {
     expect('AB').toEqualRpg('AB');
-    fails(() => expect('AB  ').toEqualRpg('AB'), '"AB"');
+    fails(() => expect('AB  ').toEqualRpg('AB'), 'obtenue "AB  "');
   });
   it('refuse un attendu de plus de 15 chiffres significatifs', () => {
     fails(() => expect(1).toEqualRpg('1.2345678901234567'), 'précision non garantie');
@@ -45,6 +47,6 @@ describe('toThrowRpg', () => {
     fails(() => expect(() => { throw new Error('x'); }).toThrowRpg('00102'), 'sans code');
   });
   it('échoue si rien n\'est levé', () => {
-    fails(() => expect(() => {}).toThrowRpg('00102'));
+    fails(() => expect(() => {}).toThrowRpg('00102'), "mais rien n'a été levé");
   });
 });
