@@ -18,10 +18,15 @@ class Program {
     this.file = path.resolve(process.cwd(), file);
     this.options = options;
     this.source = fs.readFileSync(this.file, 'utf8');
+    // Valide les bouchons dès le load et retient leurs noms
+    this.mockNames = Object.keys(buildContext(options).programs);
   }
 
   // Paramètres de chaque appel du bouchon lors du dernier call
   calls(name) {
+    if (!this.mockNames.includes(name.toUpperCase())) {
+      throw new Error(`bouchon ${name} inconnu : déclarez-le dans programs`);
+    }
     return callsOf(this.interpreter ? this.interpreter.mockCalls : [], name);
   }
 

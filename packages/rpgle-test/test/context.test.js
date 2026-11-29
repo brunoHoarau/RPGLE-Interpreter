@@ -16,7 +16,7 @@ describe('tables et bouchons', () => {
     const pgm = rpg.load(remise, { tables: { CLIENTS: clients() }, programs: { CALCTAX: { returns: undefined, set: { taxe: 20 } } } });
     const result = await pgm.call({ montant: 100, idcli: 5 });
     expect(pgm.calls('calctax')).toHaveLength(1);
-    expect(pgm.calls('CALCTAX')[0].base).toBe(100);
+    expect(pgm.calls('CALCTAX')[0].BASE).toBe(100);
     expect(result.params.MONTANT).toBe(120);
   });
 
@@ -50,7 +50,7 @@ describe('tables et bouchons', () => {
     await pgm.call({ montant: 1 });
     await pgm.call({ montant: 2 });
     expect(pgm.calls('CALCTAX')).toHaveLength(1);
-    expect(pgm.calls('CALCTAX')[0].base).toBe(2);
+    expect(pgm.calls('CALCTAX')[0].BASE).toBe(2);
     expect(pgm.table('CLIENTS')).toHaveLength(2);
   });
 
@@ -82,5 +82,39 @@ describe('tables et bouchons', () => {
     await pgm.call({ montant: 1 });
     expect(pgm.table('AUTRE')).toEqual([{ ID: 1 }]);
     expect(pgm.table('CLIENTS')).toHaveLength(2);
+  });
+});
+
+describe('espion et validation des bouchons', () => {
+  const tables = { CLIENTS: clients() };
+
+  it('les clés de calls() sont en majuscules, quelle que soit la casse déclarée', async () => {
+    const pgm = rpg.load(remise, { tables, programs: { CALCTAX: { set: { taxe: 0 } } } });
+    await pgm.call({ montant: 3 });
+    const call = pgm.calls('CALCTAX')[0];
+    expect(call.BASE).toBe(3);
+    expect(call.base).toBeUndefined();
+  });
+
+  it('calls() sur un bouchon non déclaré échoue clairement', async () => {
+    const pgm = rpg.load(remise, { tables, programs: { CALCTAX: { set: { taxe: 0 } } } });
+    await pgm.call({ montant: 1 });
+    expect(() => pgm.calls('CALCTAXE')).toThrow('bouchon CALCTAXE inconnu : déclarez-le dans programs');
+  });
+
+  it('calls() d\'un bouchon déclaré mais jamais appelé renvoie [], même avant tout call', async () => {
+    const pgm = rpg.load(remise, { tables, programs: { CALCTAX: { set: { taxe: 0 } }, JAMAIS: { returns: 1 } } });
+    expect(pgm.calls('jamais')).toEqual([]);
+    await pgm.call({ montant: 1 });
+    expect(pgm.calls('JAMAIS')).toEqual([]);
+  });
+
+  it.each([
+    [{ return: 5 }, 'bouchon CALCTAX : clé inconnue "return"'],
+    [{ retruns: 5 }, 'bouchon CALCTAX : clé inconnue "retruns"'],
+    [{}, 'bouchon CALCTAX : vide'],
+  ])('refuse le bouchon %j', (mock, fragment) => {
+    expect(() => rpg.load(remise, { programs: { CALCTAX: mock } })).toThrow(fragment);
+    expect(() => rpg.load(remise, { programs: { CALCTAX: mock } })).toThrow('returns, set, calls');
   });
 });
