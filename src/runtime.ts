@@ -49,8 +49,7 @@ export class Runtime {
   private sqlEngine: SQLEngine;
   public lastSQLResult: SQLResult = { rows: [], rowCount: 0, sqlCode: 0, sqlState: '00000' };
 
-  constructor(context?: ExecutionContext, private clock: () => Date = () => new Date()) {
-    // ✅ UTILISATION DE this.context
+  constructor(context?: ExecutionContext, private clock: () => Date = () => new Date(), public onOutput?: (line: string) => void) {
     this.context = context || emptyContext();
     this.sqlEngine = new SQLEngine(this.context);
   }
@@ -375,6 +374,7 @@ export class Runtime {
 
   addOutput(message: string): void {
     this.output.push(message);
+    this.onOutput?.(message);
   }
 
   getOutput(): string[] {

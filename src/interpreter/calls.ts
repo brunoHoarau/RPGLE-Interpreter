@@ -229,17 +229,16 @@ export function callSourceProgram(s: InterpreterState, proto: PrototypeNode, tar
 
   const callee = new InterpreterState(s.context, s.options);
   callee.programDepth = s.programDepth + 1;
+  callee.runtime.onOutput = line => s.runtime.addOutput(line);   // sortie du programme appelé : directement dans celle de l'appelant, au fil de l'eau
   let finalValues: any[];
   try {
     finalValues = runProgram(callee, ast, args);
   } catch (e) {
-    callee.runtime.getOutput().forEach((line: string) => s.runtime.addOutput(line));
     if (e instanceof RpgError) {
       throw new RpgError(STATUS_CALL_FAILED, `Programme ${target} en échec : ${e.message} (RNX0202)`);
     }
     throw e;
   }
-  callee.runtime.getOutput().forEach((line: string) => s.runtime.addOutput(line));
 
   proto.parameters.forEach((param, i) => {
     const arg = argExprs[i];
