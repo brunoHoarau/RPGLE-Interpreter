@@ -34,7 +34,7 @@ class Program {
     });
     const interpreter = new Interpreter(undefined, { readableDsply: true });
     const finals = interpreter.call(ast, args);
-    const output = interpreter.state.runtime.getOutput()
+    const output = interpreter.runtime.getOutput()
       .filter(line => line.startsWith('[DSPLY'))
       .map(line => line.replace(/^\[DSPLY[^\]]*\]+ /, ''));
     const resultParams = {};
