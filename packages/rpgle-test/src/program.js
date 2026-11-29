@@ -6,6 +6,8 @@ const { Lexer } = require(path.join(OUT, 'lexer'));
 const { Parser } = require(path.join(OUT, 'parser'));
 const { Interpreter } = require(path.join(OUT, 'interpreter'));
 
+const { buildContext, callsOf } = require('./context');
+
 const TEXT_TYPES = ['char', 'varchar', 'ucs2', 'varucs2', 'graph', 'vargraph'];
 const defaultFor = dataType => (TEXT_TYPES.includes(dataType.typeName) ? '' : 0);
 const isNumeric = dataType => !TEXT_TYPES.includes(dataType.typeName)
@@ -16,6 +18,18 @@ class Program {
     this.file = path.resolve(process.cwd(), file);
     this.options = options;
     this.source = fs.readFileSync(this.file, 'utf8');
+  }
+
+  // Paramètres de chaque appel du bouchon lors du dernier call
+  calls(name) {
+    return callsOf(this.interpreter ? this.interpreter.mockCalls : [], name);
+  }
+
+  // Lignes courantes d'une table après le dernier call
+  table(name) {
+    const table = this.interpreter && this.interpreter.tables[name.toUpperCase()];
+    if (!table) throw new Error('table ' + name + ' inconnue');
+    return table.data;
   }
 
   async call(params = {}) {
@@ -32,7 +46,8 @@ class Program {
       const value = params[key];
       return isNumeric(p.dataType) && typeof value === 'string' ? Number(value) : value;
     });
-    const interpreter = new Interpreter(undefined, { readableDsply: true });
+    const interpreter = new Interpreter(buildContext(this.options), { readableDsply: true });
+    this.interpreter = interpreter;
     const finals = interpreter.call(ast, args);
     const output = interpreter.runtime.getOutput()
       .filter(line => line.startsWith('[DSPLY'))

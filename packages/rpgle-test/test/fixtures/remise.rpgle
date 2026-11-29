@@ -1,0 +1,15 @@
+dcl-pi *n;
+  montant packed(7:2);
+  idcli int(10);
+end-pi;
+dcl-f clients usage(*output);
+dcl-pr calctax extpgm('CALCTAX');
+  base packed(7:2) const;
+  taxe packed(7:2);
+end-pr;
+dcl-s taxe packed(7:2);
+calctax(montant : taxe);
+montant = montant + taxe;
+nom = 'REMISE';
+write clientsf;
+dsply montant;
