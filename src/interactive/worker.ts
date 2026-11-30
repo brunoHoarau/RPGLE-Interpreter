@@ -24,7 +24,7 @@ function run(start: SessionStart): void {
       resolveProgram: start.documentPath ? folderProgramResolver(path.dirname(start.documentPath)) : undefined,
       rpgppopt: start.rpgppopt,
       onOutput: line => post({ type: 'output', line }),
-      screens: (file, definition) => new ScreenSimulator(file, definition, terminal),
+      screens: (file, definition, clock) => new ScreenSimulator(file, definition, terminal, clock),
     }).execute(ast);
     post({ type: 'done' });
   } catch (error: any) {

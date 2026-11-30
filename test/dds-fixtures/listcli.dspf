@@ -1,0 +1,18 @@
+     A* Liste de clients (source d'essai)
+     A                                      DSPSIZ(24 80 *DS3)
+     A                                      INDARA
+     A                                      CA03(03 'F3=Quitter')
+     A          R ECRAN1
+     A                                      OVERLAY
+     A                                  1  2'Annuaire'
+     A                                      COLOR(WHT)
+     A                                  3  2'Ceci est un libelle long qui se -
+     A                                        poursuit'
+     A            CODE      R        B  5 10REFFLD(CLIENT/CODE *LIBL/CLIREF)
+     A  40                                  DSPATR(RI PC)
+     A            NOM           30A  O  6 10
+     A N40                                  DSPATR(UL) COLOR(BLU)
+     A            MONTANT        9S 2I  7 10DSPATR(RI +
+     A                                      PC)
+     A N40 41                           9  2'Ligne''conditionnee'
+     A            CACHE          5P 0H

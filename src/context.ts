@@ -1,5 +1,6 @@
 // Définit la structure du contexte fourni par l'utilisateur
 import { DisplayFileDefinition, normalizeDisplays } from './screens/definition';
+import { loadDdsFiles } from './dds/load';
 
 export interface ColumnDefinition {
   name: string;
@@ -33,7 +34,8 @@ export interface ProgramMock {
 export interface ExecutionContext {
   tables: { [tableName: string]: TableDefinition };
   programs: { [programName: string]: ProgramMock };
-  displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json)
+  displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
+  warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
 }
 
 // Charge le contexte d'exécution (données simulées) depuis un dossier : tables.json, programs.json, displays.json.
@@ -49,6 +51,10 @@ export function loadContextFromFolder(folderPath: string): ExecutionContext {
 
   const displays = readJson(folderPath, 'displays.json');
   if (displays !== undefined) context.displays = normalizeDisplays(displays.content, displays.path);
+
+  const dds = loadDdsFiles(folderPath, context.tables, context.displays);
+  context.displays = { ...dds.displays, ...context.displays };
+  if (dds.warnings.length > 0) context.warnings = dds.warnings;
 
   return context;
 }

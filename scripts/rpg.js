@@ -26,6 +26,7 @@ const full = path.resolve(file);
 const dir = contextDir ? path.resolve(contextDir) : path.join(path.dirname(path.dirname(full)), 'context');
 try {
   const context = fs.existsSync(dir) ? loadContextFromFolder(dir) : emptyContext();
+  for (const warning of context.warnings ?? []) console.warn(`Avertissement : ${warning}`);
   const ast = new Parser(new Lexer(fs.readFileSync(full, 'utf8'), { path: full, rpgppopt }).tokenize()).parse();
   const lines = new Interpreter(context, { resolveProgram: folderProgramResolver(path.dirname(full)), rpgppopt }).execute(ast);
   lines.forEach(l => console.log(l));

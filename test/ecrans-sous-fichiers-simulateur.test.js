@@ -145,6 +145,15 @@ test('Ecran composé : page de SFLRCDNBR', () => {
   assert.deepEqual(last(s).subfile.rows.map(r => r.rrn), [10]);
 });
 
+test('SFLEND(*SCRBAR) conditionné : jamais de texte, ni condition fausse ni vraie', () => {
+  const bar = setup([], ctl({}, { if: '90', text: 'scrbar' }));
+  for (let n = 1; n <= 5; n++) sw(bar, n, {});
+  writeCtl(bar, withInd(32, 90));
+  assert.equal(last(bar).subfile.end, undefined);
+  writeCtl(bar, withInd(32));
+  assert.equal(last(bar).subfile.end, undefined);
+});
+
 test('SFLEND : *MORE (A suivre... / Fin), *PLUS, absent si l\'indicateur est faux', () => {
   const s = setup();
   for (let n = 1; n <= 5; n++) sw(s, n, {});

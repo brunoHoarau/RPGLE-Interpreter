@@ -1,0 +1,11 @@
+     A          R SFL1
+     A                                      SFL
+     A            SCODE          6A  O  7  3
+     A            SNOM          30A  O  7 12
+     A          R CTL1
+     A                                      SFLCTL(SFL1)
+     A                                      SFLSIZ(0050) SFLPAG(0010)
+     A  30                                  SFLDSP
+     A  31                                  SFLDSPCTL
+     A            POS            4S 0H
+     A                                  6  3'Code'

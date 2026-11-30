@@ -44,7 +44,11 @@ export class ScriptedTerminal implements Terminal {
   // where -> rang, cherché dans toutes les lignes chargées ; une et une seule ligne, visée une seule fois
   private resolveLines(screen: Screen, lines: NonNullable<ScriptedEntry['lines']>): NonNullable<ScreenInput['lines']> {
     const subfile = screen.subfile;
-    if (!subfile) throw new Error(`saisie n° ${this.reads} : "lines" sans sous-fichier affiché (SFLDSP) sur le format ${screen.format}`);
+    if (!subfile) {
+      const below = screen.window ? belowSubfile(screen.underlying) : undefined;
+      const hint = below ? ` ; le sous-fichier du dessous (${below}) n'est pas saisissable depuis la fenêtre` : '';
+      throw new Error(`saisie n° ${this.reads} : "lines" sans sous-fichier affiché (SFLDSP) sur le format ${screen.format}${hint}`);
+    }
     const seen = new Set<number>();
     return lines.map(({ where, fields }) => {
       const names = Object.keys(where);
@@ -66,4 +70,9 @@ export class ScriptedTerminal implements Terminal {
       return { rrn, fields: { ...fields } };
     });
   }
+}
+
+// Sous-fichier affiché par l'écran dessous une fenêtre (le plus proche)
+function belowSubfile(screen: Screen | undefined): string | undefined {
+  return screen === undefined ? undefined : screen.subfile?.format ?? belowSubfile(screen.underlying);
 }

@@ -52,6 +52,7 @@ export function ownRows(definition: DisplayFormat): Set<number> {
   const rows = new Set<number>();
   for (const f of definition.fields) if (f.usage !== 'H') rows.add(f.row!);
   for (const c of definition.constants) rows.add(c.row);
+  for (const x of definition.system ?? []) rows.add(x.row);
   return rows;
 }
 
@@ -92,7 +93,7 @@ export function subfileScreen(state: SubfileState, endActive: boolean, typed?: M
   const result: ScreenSubfile = { format: state.name, rows, folded: state.folded, loaded };
   const more = (rrns[rrns.length - 1] ?? 0) < state.sf.count;
   if (endActive && state.control.end) {
-    const text = state.control.end.text === '*MORE' ? (more ? 'A suivre...' : 'Fin') : more ? '+' : undefined;
+    const text = state.control.end.text === 'scrbar' ? undefined : state.control.end.text === '*MORE' ? (more ? 'A suivre...' : 'Fin') : more ? '+' : undefined;
     if (text !== undefined) result.end = text;
   }
   return result;

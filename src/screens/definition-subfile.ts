@@ -2,6 +2,7 @@
 import type { Condition } from './conditions';
 import { condition, isObject } from './conditions';
 import type { DisplayField, DisplayFormat } from './definition';
+import { windowLayoutError } from './definition-window';
 
 export interface SubfileSpec { nextChanged?: Condition }
 
@@ -10,12 +11,12 @@ export interface ControlSpec {
   subfile: string; size: number; page: number;
   display?: Condition | null; displayControl?: Condition | null; clear?: Condition | null;
   delete?: Condition | null; initialize?: Condition | null;
-  end?: { condition: Condition | null; text: '*MORE' | '*PLUS' };
-  recordNumber?: string; drop?: string;
+  end?: { condition: Condition | null; text: '*MORE' | '*PLUS' | 'scrbar' };   // scrbar : SFLEND(*SCRBAR), pas de texte
+  recordNumber?: string; drop?: string; cursorRrn?: string;
 }
 
 const SCREEN_ROWS = 24;
-const CONTROL_KEYS = ['subfile', 'size', 'page', 'display', 'displayControl', 'clear', 'delete', 'initialize', 'end', 'recordNumber', 'drop'];
+const CONTROL_KEYS = ['subfile', 'size', 'page', 'display', 'displayControl', 'clear', 'delete', 'initialize', 'end', 'recordNumber', 'drop', 'cursorRrn'];
 const CONDITION_KEYS = ['display', 'displayControl', 'clear', 'delete', 'initialize'] as const;
 
 function rejectUnknown(raw: any, allowed: string[], where: string): void {
@@ -44,11 +45,12 @@ export function normalizeControl(raw: any, where: string, fields: DisplayField[]
     spec[key] = raw[key] === null ? null : condition(raw[key], `${here} "${key}"`)!;
   }
   if (raw.end !== undefined) {
-    const text = isObject(raw.end) ? raw.end.text ?? '*MORE' : undefined;
-    if (text !== '*MORE' && text !== '*PLUS') {
-      throw new Error(`${here} : "end" doit être { "if": condition, "text": "*MORE" ou "*PLUS" }`);
+    const scrbar = raw.end === 'scrbar';
+    const text = scrbar ? 'scrbar' : isObject(raw.end) ? raw.end.text ?? '*MORE' : undefined;
+    if (text !== '*MORE' && text !== '*PLUS' && text !== 'scrbar') {
+      throw new Error(`${here} : "end" doit être "scrbar" ou { "if": condition, "text": "*MORE", "*PLUS" ou "scrbar" }`);
     }
-    const when = raw.end.if === undefined || raw.end.if === null ? null : condition(raw.end.if, `${here} "end"`)!;
+    const when = scrbar || raw.end.if === undefined || raw.end.if === null ? null : condition(raw.end.if, `${here} "end"`)!;
     spec.end = { condition: when, text };
   }
   if (raw.recordNumber !== undefined) {
@@ -57,6 +59,13 @@ export function normalizeControl(raw: any, where: string, fields: DisplayField[]
       throw new Error(`${here} : "recordNumber" doit nommer une zone numérique du contrôle sans décimales ('${raw.recordNumber}')`);
     }
     spec.recordNumber = raw.recordNumber;
+  }
+  if (raw.cursorRrn !== undefined) {
+    const field = fields.find(f => f.name === raw.cursorRrn);
+    if (!field || field.usage !== 'H' || field.type.typeName !== 'zoned' || (field.type.decimals ?? 0) !== 0) {
+      throw new Error(`${here} : "cursorRrn" doit nommer une zone cachée (H) numérique du contrôle sans décimales ('${raw.cursorRrn}')`);
+    }
+    spec.cursorRrn = raw.cursorRrn;
   }
   if (raw.drop !== undefined) {
     if (typeof raw.drop !== 'string' || !/^(CA|CF)(0[1-9]|1\d|2[0-4])$/.test(raw.drop)) {
@@ -73,7 +82,7 @@ export function recordHeight(format: DisplayFormat): number {
   return rows.length === 0 ? 1 : Math.max(...rows) - Math.min(...rows) + 1;
 }
 
-// Contrôles entre formats : liaison contrôle -> sous-fichier, un seul contrôle, page dans l'écran
+// Contrôles entre formats : liaison contrôle -> sous-fichier, un seul contrôle, page dans l'écran (ou dans la fenêtre du contrôle)
 export function validateSubfiles(formats: { [name: string]: DisplayFormat }, where: string): void {
   const owner = new Map<string, string>();
   for (const [name, format] of Object.entries(formats)) {
@@ -86,7 +95,9 @@ export function validateSubfiles(formats: { [name: string]: DisplayFormat }, whe
     if (other) throw new Error(`${here} : le sous-fichier '${format.control.subfile}' est déjà lié au contrôle '${other}'`);
     owner.set(format.control.subfile, name);
     const height = recordHeight(target);
-    if (format.control.page * height > SCREEN_ROWS) {
+    const inWindow = windowLayoutError(format, target, height);
+    if (inWindow) throw new Error(`${here} : ${inWindow}`);
+    if (!format.window && format.control.page * height > SCREEN_ROWS) {
       throw new Error(`${here} : la page (${format.control.page} enregistrements de ${height} ligne(s)) ne tient pas dans les ${SCREEN_ROWS} lignes de l'écran`);
     }
   }

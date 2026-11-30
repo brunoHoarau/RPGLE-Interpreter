@@ -1,0 +1,6 @@
+     A          R POPUP
+     A                                      WINDOW(5 10 8 40)
+     A                                      WDWTITLE((*TEXT ' Choix ') +
+     A                                      (*COLOR WHT))
+     A                                      WDWBORDER((*COLOR BLU) (*DSPATR RI))
+     A                                  2  3'Confirmer ?'

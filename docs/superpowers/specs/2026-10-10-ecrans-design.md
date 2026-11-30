@@ -111,6 +111,39 @@ interface ScreenInput { key: string; fields: { [name: string]: string }; } // ke
 - `if` (constantes et zones, facultatif) : indicateurs séparés par des blancs, `N` pour la négation, tous vrais (ET).
 - Noms en majuscules ; fichier, format ou zone invalides → erreur au chargement avec le chemin du fichier.
 
+### 2.1 Clés ajoutées par l'import DDS et les fenêtres
+
+Les mêmes clés sont produites par l'import d'un source DDS (`*.dspf`, voir `2026-11-30-import-dds-fenetres-design.md`) et acceptées à la main :
+
+```json
+{
+  "ECRAN02": {
+    "formats": {
+      "POPUP": {
+        "window": { "row": 5, "col": 10, "height": 8, "width": 40, "title": "Choix", "noMsgLine": true,
+                    "border": { "color": "BLU", "attributes": ["RI"] } },
+        "userRestore": true,
+        "constants": [ { "row": 1, "col": 3, "text": "Votre choix", "attributes": [ { "attributes": ["HI"], "color": "WHT", "if": "40" } ] } ],
+        "fields": [
+          { "name": "CHOIX", "type": "char(2)", "usage": "B", "row": 2, "col": 4, "values": ["01", "02"], "attributes": [ { "attributes": ["UL"] } ] },
+          { "system": "DATE", "usage": "O", "row": 1, "col": 30, "editCode": "Y", "if": "N41", "attributes": [ { "attributes": ["HI"] } ] }
+        ]
+      },
+      "BLANKFMT": { "window": { "row": 5, "col": 10, "height": 8, "width": 40 }, "assume": true },
+      "CTL": { "control": { "subfile": "SFL", "size": 50, "page": 10, "end": { "if": "40", "text": "scrbar" }, "cursorRrn": "CSRRN" } },
+      "CTL2": { "control": { "subfile": "SFL2", "size": 50, "page": 10, "end": "scrbar" } }
+    }
+  }
+}
+```
+
+- `window` : `row`, `col`, `height`, `width` (zone intérieure), `title`, `noMsgLine`, `border { color, attributes }` ; sur un format de sous-fichier, la fenêtre se déclare sur le contrôle. Coordonnées des zones et constantes relatives à la fenêtre.
+- `assume` : format ASSUME, n'altère pas l'écran ; `userRestore` : USRRSTDSP.
+- `attributes` (zones, constantes, zones système) : liste `[{ attributes, color, if }]`, cosmétique, conservée dans l'écran affiché ; `if` conditionne la ligne.
+- `values` (zone char) : liste des valeurs permises ; une saisie hors liste est refusée.
+- Zone système : `{ "system": "DATE"|"TIME", "usage": "O", row, col, editCode: "Y", if, attributes }`, sans nom ni zone RPG (`DATE` : JJMMAA, `editCode: "Y"` : JJ/MM/AA).
+- `control.cursorRrn` : zone cachée numérique du contrôle recevant le rang de la ligne ciblée (SFLCSRRRN) ; `control.end` : `"scrbar"` ou `{ "text": "*MORE"|"*PLUS"|"scrbar", "if": condition }`.
+
 ## 3. Comportement (5a)
 
 ### 3.1 Déclaration (interpréteur)
@@ -164,8 +197,10 @@ Sous-fichiers de messages (`SFLMSGRCD`…) et mots-clés de sous-fichier hors sp
 (les sous-fichiers « tels qu'écrits sur IBM i » sont faits : `2026-11-28-sous-fichiers-design.md`, avec `OVERLAY`) ;
 `INFDS` et octet AID ; `READ` sur le nom de
 fichier écran (sans format) ; extenseur `(E)` et `%ERROR` sur opérations écran ; `WRITE`/`READ` d'une DS
-résultat sur un écran ; source DDS ; attributs d'affichage (`DSPATR`, `COLOR`) et codes d'édition ;
+résultat sur un écran ; attributs d'affichage (`DSPATR`, `COLOR`) et codes d'édition ;
 `PRINTER` et `SPECIAL` restent refusés.
+
+Mise à jour : la « source DDS » n'est plus un non-objectif ; l'import des `*.dspf` et les fenêtres sont décrits dans `2026-11-30-import-dds-fenetres-design.md`.
 
 ## 6. Tests
 

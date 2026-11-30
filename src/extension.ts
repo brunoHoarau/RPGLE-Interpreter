@@ -49,6 +49,8 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
         ? `Contexte : ${contextPath} (tables : ${tables.join(', ') || 'aucune'} ; bouchons : ${mocks.join(', ') || 'aucun'})`
         : `Contexte : ni tables.json ni programs.json dans ${contextPath}`);
 
+      for (const warning of execContext.warnings ?? []) output.appendLine(`Avertissement : ${warning}`);
+
       const run = { waiting: false } as { session: Session; waiting: boolean };
       const live = () => current === run;
       const events: PanelEvents = {

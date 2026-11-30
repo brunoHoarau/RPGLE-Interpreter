@@ -10,19 +10,19 @@ const DISPLAYS = { ECRAN: { formats: { FMT01: { fields: [{ name: 'CODE', usage: 
 const HEAD = 'dcl-f ecran workstn;\n';
 const strip = line => line.replace(/^\[DSPLY[^\]]*\]+ /, '');
 
-function contextFolder() {
+function contextFolder(displays = DISPLAYS) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rpgle-5b-'));
-  fs.writeFileSync(path.join(dir, 'displays.json'), JSON.stringify(DISPLAYS));
+  fs.writeFileSync(path.join(dir, 'displays.json'), JSON.stringify(displays));
   return dir;
 }
 
 // Lance un programme ; onInput(session, screen) joue le panneau ; renvoie le journal des événements
-function play(source, { onInput = (s, screen) => s.answer({ key: 'ENTER', fields: {} }), bufferSize } = {}) {
+function play(source, { displays, onInput = (s, screen) => s.answer({ key: 'ENTER', fields: {} }), bufferSize } = {}) {
   const events = [];
   let session;
   const done = new Promise(resolve => {
     const end = what => () => resolve(what);
-    session = startSession({ source, contextPath: contextFolder(), rpgppopt: '*NONE' }, {
+    session = startSession({ source, contextPath: contextFolder(displays), rpgppopt: '*NONE' }, {
       onOutput: line => events.push(`out:${strip(line)}`),
       onScreen: ({ kind, screen }) => {
         events.push(`${kind}:${screen.format}`);
@@ -77,4 +77,11 @@ test('session : réponse trop grande pour le tampon -> erreur explicite, worker 
 test('session : source invalide -> erreur d\'analyse', { timeout: 20000 }, async () => {
   const events = await play('dcl-s ;');
   assert.match(events[0], /^error:/);
+});
+
+test('session : un format fenêtre échoue explicitement (rendu non pris en charge dans le panneau)', { timeout: 20000 }, async () => {
+  const displays = { ECRAN: { formats: { FWIN: { window: { row: 2, col: 3, height: 5, width: 20 }, fields: [{ name: 'CODE', usage: 'B', type: 'char(6)', row: 1, col: 1 }] } } } };
+  const events = await play(`${HEAD}exfmt fwin;`, { displays });
+  assert.ok(events.some(e => /^error:.*fenêtre 5250 : rendu dans le panneau non encore pris en charge \(format FWIN\)/.test(e)), events.join('|'));
+  assert.ok(!events.some(e => e.startsWith('input:')));
 });

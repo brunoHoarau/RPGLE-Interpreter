@@ -17,6 +17,10 @@ export async function replayTrace(extensionUri: vscode.Uri, entries: TraceEntry[
   try {
     for (const entry of entries) {
       for (let i = 0; i < entry.screens.length; i++) {
+        if (entry.screens[i].window) {   // rendu des fenêtres : incrément suivant
+          vscode.window.showInformationMessage('Écran fenêtre non rendu (rendu des fenêtres : incrément suivant)');
+          continue;
+        }
         panel.send({ type: 'show', screen: entry.screens[i] });
         const choice = await Promise.race([
           vscode.window.showInformationMessage(`${entry.program} — écran ${i + 1}/${entry.screens.length}`, 'Suivant', 'Arrêter'),

@@ -10,6 +10,10 @@ export function parseInput(field: DisplayField, text: string): ParsedInput {
     if (value.length > field.length) {
       return { message: `Zone ${field.name} : valeur trop longue (${field.length} caractères au plus)` };
     }
+    if (field.values && !field.values.includes(value)) {
+      const allowed = field.values.map(v => (v === '' ? 'blanc' : v)).join(', ');
+      return { message: `Zone ${field.name} : valeur '${value}' non autorisée (valeurs permises : ${allowed})` };
+    }
     return { value };
   }
   return parseNumeric(field, text);

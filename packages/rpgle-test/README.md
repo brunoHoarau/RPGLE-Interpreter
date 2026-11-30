@@ -19,7 +19,7 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 ## API
 
-`rpg.load(fichier, options)` puis `await pgm.call({ PARAM: valeur })` renvoie `{ params, output }`. Un paramètre omis reçoit le défaut de son type (et n'est pas compté par `%PARMS`). Les paramètres DATE/TIME/TIMESTAMP acceptent une chaîne *ISO. `pgm.variable('nom')` lit une variable après le dernier `call`.
+`rpg.load(fichier, options)` puis `await pgm.call({ PARAM: valeur })` renvoie `{ params, output }`. Un paramètre omis reçoit le défaut de son type (et n'est pas compté par `%PARMS`). Les paramètres DATE/TIME/TIMESTAMP acceptent une chaîne *ISO. `pgm.variable('nom')` lit une variable après le dernier `call`. L'option `clock: () => Date` fige l'horloge du programme et des zones système DATE/TIME des écrans.
 
 ## Tester une procédure isolée
 
@@ -51,6 +51,35 @@ session.close();
 Une erreur levée pendant un appel de session (erreur RPG, paramètre inconnu, procédure inconnue) n'invalide pas la session : l'appel suivant est possible. L'état n'est pas annulé : les modifications faites avant l'erreur (globales, écritures) restent visibles.
 
 Un module `ctl-opt nomain` se teste de la même façon. Limites : une procédure du même programme ne peut pas être bouchonnée (`programs` ne remplace que les appels `EXTPGM`) ; un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
+
+## Écrans DDS
+
+Un fichier écran peut être décrit directement par son source DDS : placez `liste.dspf` (le nom du fichier donne celui du fichier écran, ici `LISTE`) dans le dossier de contexte (`context: dossier`), à côté de `tables.json`. Les types des zones `REFFLD` sont lus dans les colonnes de `tables.json` (`CHAR`, `VARCHAR`, `DECIMAL`, `NUMERIC`, `SMALLINT`, `INT`, `BIGINT`) ; une zone dont la table ou la colonne est absente est refusée avec le chemin du fichier et le numéro de ligne. Si `displays.json` définit déjà le même fichier, il l'emporte (avertissement affiché par `console.warn`). Le fichier est converti vers le même modèle que `displays.json` : le test se comporte exactement comme avec un `displays.json` équivalent.
+
+**Pris en charge.** Niveau fichier : `DSPSIZ`, `INDARA`, `REF`, `CAnn`/`CFnn`. Niveau format : `OVERLAY`, `ASSUME`, `USRRSTDSP`, `WINDOW`, `WDWTITLE`, `WDWBORDER`, `SFL`, `SFLCTL`, `SFLSIZ`, `SFLPAG`, `SFLDSP`, `SFLDSPCTL`, `SFLCLR`, `SFLEND`, `SFLCSRRRN`. Zones : `REFFLD`, `CHECK`, `VALUES`, `DSPATR`, `COLOR`, zones système `DATE` (avec `EDTCDE(Y)`) et `TIME`. Les constantes sur plusieurs lignes (continuation `-`) sont jointes. La zone des mots-clés s'étend jusqu'à la fin de la ligne : un texte en colonnes 81 et suivantes est lu comme mots-clés. `SFLDSP`, `SFLDSPCTL`, `SFLCLR`, `SFLEND`, `DSPATR` et `COLOR` peuvent être conditionnés par indicateur.
+
+**Refus explicites.** Tout autre mot-clé, tout mot-clé conditionné qui ne peut pas l'être, un `REFFLD` sans type connu, un `EDTCDE` autre que `Y`, un `WINDOW` mal formé ou un sous-fichier sans `SFLSIZ`/`SFLPAG` arrête l'import avec un message en français indiquant le fichier, le format et la ligne : rien n'est ignoré en silence ni approximé.
+
+**Attributs cosmétiques.** `DSPATR(HI RI UL BL CS PC ND)`, `COLOR`, `WDWBORDER` et le titre de fenêtre sont conservés dans le modèle (visibles dans `pgm.shown`) mais n'ont aucun effet sur l'exécution du test. `DSPATR(PR)` (zone protégée) et `DSPATR(MDT)` (READC renvoie l'enregistrement) changent le comportement : ils sont refusés, comme toute valeur inconnue. `CHECK(LC)` (saisie en minuscules conservée) et `VALUES` ont un effet : une saisie hors des valeurs permises est refusée (« saisie refusée par l'écran »).
+
+**Points à vérifier sur IBM i.** Plusieurs choix sont des hypothèses, listées dans la section « Points à vérifier sur IBM i » de `docs/superpowers/specs/2026-11-30-import-dds-fenetres-design.md` ; en particulier les coordonnées de fenêtre (bordure, origine) sont provisoires.
+
+**Horloge.** `DATE` et `TIME` lisent l'horloge du test : `rpg.load(file, { context, clock: () => new Date(2026, 2, 4, 14, 5, 9) })` les fige (`*DATE` vaut alors `040326` sans `EDTCDE` et `04/03/26` avec `EDTCDE(Y)` ; format de date du job supposé *DMY, à vérifier IBM i).
+
+**Fenêtres.** Un format `WINDOW` est affiché au-dessus de l'écran courant. Dans `pgm.shown`, son entrée porte `window` (`{ row, col, height, width, title }`), ses zones et constantes en coordonnées d'écran (position relative à la fenêtre + origine de la fenêtre), et `underlying`, l'écran qui reste dessous (récursif si plusieurs fenêtres sont empilées). Une saisie de scénario ne peut viser que les zones de la fenêtre ; viser une zone de l'écran dessous est refusé. Une fenêtre peut porter son propre sous-fichier (`SFLCTL` avec `WINDOW`) ; le format `ASSUME` (souvent nommé `BLANKFMT`) ne change rien à l'écran affiché. **Panneau 5250 :** le rendu d'une fenêtre dans le panneau n'est pas encore pris en charge : une exécution interactive qui affiche un format fenêtre échoue avec « fenêtre 5250 : rendu dans le panneau non encore pris en charge », et la commande « voir les écrans » saute les écrans fenêtre avec un message d'information (incrément suivant : rendu des fenêtres dans le panneau).
+
+**Écrire le scénario.** Une étape par lecture de l'écran (`EXFMT`, `READ`), dans l'ordre, par nom de format ; `key` vaut `ENTER` par défaut (`F3`, `PAGEDOWN`…), `fields` fixe des zones, `lines: [{ where, fields }]` saisit des lignes du sous-fichier désignées par leur contenu :
+
+```js
+const pgm = rpg.load('liste.rpgle', { context: 'ctx', clock, screens: [
+  { format: 'CTLCLI', lines: [{ where: { CLIID: 'C002' }, fields: { OPT: '4' } }] }, // option 4 sur C002
+  { format: 'POPUP', fields: { CONF: 'O' } },                                         // fenêtre de confirmation
+  { format: 'CTLCLI', key: 'F3' },
+] });
+await pgm.call();
+```
+
+Une zone sortie seule (`O`) d'un sous-fichier n'est pas relue par `READC`/`CHAIN` (comme sur IBM i) : conservez la clé dans une zone cachée (`H`) du sous-fichier. Voir `test/dds.test.js` et `test/fixtures/ddsctx/`. Le script `node scripts/check-dds.js [dossier]` (défaut `local/dds`) importe chaque `*.dspf` d'un dossier avec son `tables.json` et affiche le nombre de formats ou l'erreur, n'affiche jamais le source ; les messages d'erreur de l'import peuvent toutefois citer des noms de zones ou des arguments de mots-clés du fichier : relire la sortie avant de la coller ailleurs.
 
 ## Limites assumées
 

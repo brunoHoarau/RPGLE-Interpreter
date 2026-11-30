@@ -25,7 +25,7 @@ export interface InterpreterOptions {
   // Horloge de *SYS, *JOB, %DATE()... ; les tests la figent
   clock?: () => Date;
   // Fabrique de la routine SPECIAL d'un fichier écran (un simulateur par fichier) ; absente : écrans refusés
-  screens?: (file: string, definition: DisplayFileDefinition) => SpecialRoutine;
+  screens?: (file: string, definition: DisplayFileDefinition, clock?: () => Date) => SpecialRoutine;
 }
 
 const DEFAULT_MAX_ITERATIONS = 1_000_000;

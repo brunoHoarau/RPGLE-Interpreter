@@ -4,7 +4,9 @@ import { failCall } from './protocol';
 import type { Screen, ScreenInput, SpecialCall, SpecialRoutine, Terminal } from './protocol';
 import { AreaValue, decodeArea, encodeArea, indicatorsString, parseIndicators } from './area';
 import { parseInput } from './input-values';
-import { active, blank, display, ownRows, pageOfRrn, pageRows, perPage, sharesRow, shownConstants, shownFields, subfileScreen } from './composition';
+import { systemFields } from './definition-special';
+import { active, blank, display, ownRows, pageOfRrn, pageRows, perPage, shownConstants, shownFields, subfileScreen } from './composition';
+import { missingFieldMessage, placeSubfile, stackWith, toScreenCoordinates, windowOf } from './window';
 import { Subfile } from './subfile';
 import type { SubfileState } from './subfile';
 import { subfileCall } from './subfile-calls';
@@ -32,7 +34,7 @@ export class ScreenSimulator implements SpecialRoutine {
   private readonly subfiles = new Map<string, SubfileState>();
 
   constructor(private readonly file: string, private readonly definition: DisplayFileDefinition,
-              private readonly terminal: Terminal) {
+              private readonly terminal: Terminal, private readonly clock: () => Date = () => new Date()) {
     for (const format of Object.values(definition.formats)) {
       const control = format.control;
       if (!control) continue;
@@ -82,15 +84,11 @@ export class ScreenSimulator implements SpecialRoutine {
     const flags = parseIndicators(p.indicators);
     const values = new Map<string, AreaValue>();
     for (const f of definition.fields) values.set(f.name, f.usage === 'I' ? blank(f) : sent.get(f.name)!);
-    const entry: Displayed = {
-      format, definition, values, indicators: p.indicators,
-      fields: shownFields(definition, values, flags), constants: shownConstants(definition, flags), lines: ownRows(definition),
-    };
+    const placed = toScreenCoordinates(definition, [...shownFields(definition, values, flags), ...systemFields(definition, flags, this.clock())], shownConstants(definition, flags));
+    const entry: Displayed = { format, definition, values, indicators: p.indicators, ...placed, lines: ownRows(definition) };
     if (definition.control && !this.writeControl(p, entry, flags)) return;
-    this.displayed = definition.overlay
-      ? this.displayed.filter(d => d.format !== format && !sharesRow(d.lines, entry.lines))
-      : [];
-    this.displayed.push(entry);
+    if (definition.assume) return;   // ASSUME : ne change rien à l'écran
+    this.displayed = stackWith(this.displayed, entry);
     this.terminal.show(this.compose());
   }
 
@@ -125,15 +123,23 @@ export class ScreenSimulator implements SpecialRoutine {
 
   // Composition des formats affichés ; format = dernier écrit
   // pending : saisies en attente du READ en cours, visibles au réaffichage (pagination interne, message d'erreur)
-  private compose(pending?: Pending): Screen {
-    const last = this.displayed[this.displayed.length - 1];
+  private compose(pending?: Pending, entries: Displayed[] = this.displayed): Screen {
+    const last = entries[entries.length - 1];
     const screen: Screen = {
-      file: this.file, format: last.format, formats: this.displayed.map(d => d.format),
-      fields: this.displayed.flatMap(d => (pending && d === pending.shown ? typedFields(d, pending.values) : d.fields)),
-      constants: this.displayed.flatMap(d => d.constants),
+      file: this.file, format: last.format, formats: entries.map(d => d.format),
+      fields: entries.flatMap(d => (pending && d === pending.shown ? typedFields(d, pending.values) : d.fields)),
+      constants: entries.flatMap(d => d.constants),
     };
-    const shown = this.displayed.find(d => d.subfile)?.subfile;
-    if (shown) screen.subfile = subfileScreen(shown.state, shown.endActive, pending?.lines);
+    if (last.definition.window) {   // fenêtre : ses seules zones, l'écran composé dessous à part
+      screen.fields = pending && last === pending.shown ? typedFields(last, pending.values) : last.fields;
+      screen.constants = last.constants;
+      screen.window = windowOf(last.definition);
+      if (last.subfile) screen.subfile = placeSubfile(last.definition, subfileScreen(last.subfile.state, last.subfile.endActive, pending?.shown === last ? pending.lines : undefined));
+      if (entries.length > 1) screen.underlying = this.compose(pending, entries.slice(0, -1));
+      return screen;
+    }
+    const entry = entries.find(d => d.subfile);
+    if (entry) screen.subfile = subfileScreen(entry.subfile!.state, entry.subfile!.endActive, pending?.shown === entry ? pending.lines : undefined);
     return screen;
   }
 
@@ -143,10 +149,15 @@ export class ScreenSimulator implements SpecialRoutine {
     if (!last) return failCall(p, `READ ${p.format} : aucun écran affiché`);
     const shown = this.displayed.find(d => d.format.toUpperCase() === p.format.toUpperCase());
     if (!shown) return failCall(p, `READ ${p.format} : le format affiché est ${this.displayed.map(d => d.format).join(', ')}`);
+    if (shown !== last && last.definition.window) {
+      return failCall(p, `READ ${p.format} : le format ${last.format} est une fenêtre affichée au-dessus ; le terminal voit la fenêtre, lisez ${last.format}`);
+    }
     const control = shown.definition.control;
     const state = control ? this.subfiles.get(control.subfile)! : undefined;
     state?.sf.resetPosition();   // READC repart avant le rang 1
     const pending: Pending = { shown, values: new Map(shown.values), lines: new Map() as PendingLines };
+    const cursor = control?.cursorRrn;
+    if (cursor) pending.values.set(cursor, 0);
     let screen = this.compose(pending);
     for (;;) {
       const step = this.accept(shown, state, this.terminal.input(screen), pending);
@@ -179,7 +190,7 @@ export class ScreenSimulator implements SpecialRoutine {
     if (key?.startsWith('CA')) return { key };   // CA : aucune saisie transmise, aucun contrôle de zone
     for (const name of Object.keys(input.fields)) {
       const field = shown.fields.find(f => f.name.toUpperCase() === name.toUpperCase());
-      if (!field) return { message: `Zone ${name} inconnue ou non affichée` };
+      if (!field) return { message: missingFieldMessage(name, this.displayed.filter(d => d !== shown), shown.definition.window !== undefined) };
       if (field.usage === 'O') return { message: `Zone ${field.name} non saisissable` };
       const parsed = parseInput(shown.definition.fields.find(f => f.name === field.name)!, input.fields[name]);
       if ('message' in parsed) return parsed;
@@ -188,6 +199,8 @@ export class ScreenSimulator implements SpecialRoutine {
     if (input.lines) {
       const message = collectLines(shown.subfile?.state, input.lines, pending.lines);
       if (message !== undefined) return { message };
+      const cursor = state?.control.cursorRrn;
+      if (cursor && input.lines.length > 0) pending.values.set(cursor, input.lines[input.lines.length - 1].rrn);
       // comme l'opérateur qui pagine jusqu'à chaque ligne : la page affichée à la fin est celle de la dernière ligne saisie
       for (const { rrn } of input.lines) {
         if (state && pageOfRrn(state, rrn) !== state.page) {
@@ -240,7 +253,7 @@ export class ScreenSimulator implements SpecialRoutine {
 // Zones du format lu avec les valeurs saisies à la place des valeurs écrites
 function typedFields(shown: Displayed, values: Map<string, AreaValue>): Screen['fields'] {
   return shown.fields.map(f => {
-    const definition = shown.definition.fields.find(d => d.name === f.name)!;
-    return { ...f, value: display(definition, values.get(f.name)!) };
+    const definition = shown.definition.fields.find(d => d.name === f.name);
+    return definition ? { ...f, value: display(definition, values.get(f.name)!) } : f;
   });
 }

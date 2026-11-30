@@ -60,3 +60,17 @@ describe('scénario d\'écrans', () => {
     }
   });
 });
+
+describe('horloge des écrans', () => {
+  it('option clock fige les zones système DATE', async () => {
+    const withDate = {
+      ECRAN: { formats: { SAISIE: { fields: [
+        { name: 'CODE', usage: 'B', type: 'char(6)', row: 3, col: 10 },
+        { system: 'DATE', usage: 'O', row: 1, col: 70, editCode: 'Y' },
+      ] } } },
+    };
+    const pgm = rpg.load(saisie, { displays: withDate, screens: [{ format: 'SAISIE', fields: { CODE: 'A1' } }], clock: () => new Date(2026, 2, 4, 14, 5, 9) });
+    await pgm.call();
+    expect(pgm.shown[0].fields.find(f => f.name === '*DATE').value).toBe('04/03/26');
+  });
+});

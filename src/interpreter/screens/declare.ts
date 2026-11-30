@@ -36,7 +36,7 @@ export function declareDisplayFile(s: InterpreterState, node: FileDeclarationNod
     for (const field of definition.formats[format].fields) declareFileField(s, field.name, field.type, name, parameters);
   }
   const sfile = declareSubfiles(s, node, definition, name);
-  const state: DisplayState = { file: name, definition, routine: s.options.screens(name, definition), indds: node.indds,
+  const state: DisplayState = { file: name, definition, routine: s.options.screens(name, definition, s.options.clock), indds: node.indds,
     usage: { input: node.usage.input, output: node.usage.output }, sfile };
   s.displays.set(name, state);
   for (const format of formats) s.displays.set(format, state);

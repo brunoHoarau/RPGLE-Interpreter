@@ -32,7 +32,7 @@ function createScreens(script) {
       return scripted.input(screen);
     },
   };
-  const factory = (file, definition) => new ScreenSimulator(file, definition, terminal);
+  const factory = (file, definition, clock) => new ScreenSimulator(file, definition, terminal, clock);
   return { factory, shown, replay, record: terminal, remaining: () => scripted.remaining };
 }
 

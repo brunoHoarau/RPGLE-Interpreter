@@ -70,7 +70,7 @@ function runScreens(code, displays, inputs, context) {
   const terminal = new ScriptedTerminal(inputs ?? []);
   const base = context ?? { tables: {}, programs: {} };
   const full = { ...base, displays: { ...(base.displays ?? {}), ...displays } };
-  const screens = (file, definition) => new ScreenSimulator(file, definition, terminal);
+  const screens = (file, definition, clock) => new ScreenSimulator(file, definition, terminal, clock);
   return { output: run(code, full, { screens }), shown: terminal.shown };
 }
 

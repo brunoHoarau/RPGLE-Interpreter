@@ -5,14 +5,18 @@ import { condition, indicator, isObject } from './conditions';
 import type { Condition } from './conditions';
 import { normalizeControl, normalizeSubfile, validateSubfiles } from './definition-subfile';
 import type { ControlSpec, SubfileSpec } from './definition-subfile';
+import { boundsOf, normalizeAttributes, normalizeFlag, normalizeWindow, SCREEN_BOUNDS } from './definition-window';
+import type { Bounds, DisplayAttribute, DisplayWindow } from './definition-window';
+import { normalizeSystemField, normalizeValues } from './definition-special';
+import type { SystemField } from './definition-special';
 
 export type { Condition };
-export type { ControlSpec, SubfileSpec };
+export type { ControlSpec, SubfileSpec, DisplayAttribute, DisplayWindow, SystemField };
 
 // Touche normalisée (CA03, CF05, PAGEUP, PAGEDOWN) -> indicateur de réponse, ou null (touche autorisée sans indicateur)
 export type KeyMap = Map<string, number | null>;
 
-export interface DisplayConstant { row: number; col: number; text: string; condition?: Condition }
+export interface DisplayConstant { row: number; col: number; text: string; condition?: Condition; attributes?: DisplayAttribute[] }
 
 export interface DisplayField {
   name: string;
@@ -23,20 +27,24 @@ export interface DisplayField {
   length: number;
   condition?: Condition;
   lc?: boolean;                    // saisie char conservée en minuscules (équivalent DDS CHECK(LC))
+  values?: string[];               // VALUES : valeurs char permises ('' = blanc)
+  attributes?: DisplayAttribute[];
   fold: boolean;                   // masquée en forme tronquée du sous-fichier (SFLDROP)
 }
 
 export interface DisplayFormat {
   keys: KeyMap; constants: DisplayConstant[]; fields: DisplayField[];
+  system?: SystemField[];           // zones système DATE/TIME : hors AREA
   subfile?: SubfileSpec;            // format sous-fichier (DDS SFL)
   control?: ControlSpec;            // format contrôle de sous-fichier (DDS SFLCTL)
   overlay: boolean;                 // OVERLAY : ne vide pas l'écran à l'écriture
+  window?: DisplayWindow;           // format fenêtre (DDS WINDOW) : coordonnées relatives à la fenêtre
+  assume: boolean;                  // ASSUME : le format n'efface pas l'écran dessous, sans zone de saisie
+  userRestore: boolean;             // USRRSTDSP : la restauration de l'écran dessous est à la charge du programme
 }
 
 export interface DisplayFileDefinition { indara: boolean; keys: KeyMap; formats: { [name: string]: DisplayFormat } }
 
-const ROWS = 24;
-const COLS = 80;
 const KEY_SYNONYMS = new Map([['ROLLDOWN', 'PAGEUP'], ['ROLLUP', 'PAGEDOWN']]);
 
 // Valide displays.json et le convertit ; les erreurs citent le chemin du fichier
@@ -79,10 +87,19 @@ function normalizeFormat(raw: any, where: string, fileKeys: KeyMap): DisplayForm
     if (!Array.isArray(value)) throw new Error(`${where} : "${what}" doit être une liste`);
     return value;
   };
-  const constants = list(raw.constants, 'constants').map(c => normalizeConstant(c, where));
+  rejectWindowOnSubfile(raw, where);
+  const window = raw.window === undefined ? undefined : normalizeWindow(raw.window, where);
+  const bounds = boundsOf(window);
+  const constants = list(raw.constants, 'constants').map(c => normalizeConstant(c, where, bounds));
   const fields: DisplayField[] = [];
+  const system: SystemField[] = [];
   for (const f of list(raw.fields, 'fields')) {
-    const field = normalizeField(f, where);
+    if (isObject(f) && f.system !== undefined) {
+      if (raw.subfile !== undefined) throw new Error(`${where}, zone système '${f.system}' : non permise dans un format sous-fichier`);
+      system.push(normalizeSystemField(f, where, bounds));
+      continue;
+    }
+    const field = normalizeField(f, where, bounds);
     if (fields.some(other => other.name === field.name)) {
       throw new Error(`${where}, zone '${field.name}' : zone en double dans le format`);
     }
@@ -90,7 +107,12 @@ function normalizeFormat(raw: any, where: string, fileKeys: KeyMap): DisplayForm
   }
   if (raw.overlay !== undefined && typeof raw.overlay !== 'boolean') throw new Error(`${where} : "overlay" doit être vrai ou faux`);
   if (raw.subfile !== undefined && raw.control !== undefined) throw new Error(`${where} : un format ne peut être à la fois sous-fichier et contrôle`);
-  const format: DisplayFormat = { keys, constants, fields, overlay: raw.overlay ?? false };
+  const assume = normalizeFlag(raw.assume, 'assume', where);
+  const input = fields.find(f => f.usage === 'I' || f.usage === 'B');
+  if (assume && input) throw new Error(`${where}, zone '${input.name}' : un format ASSUME n'a pas de zone de saisie (usage I ou B)`);
+  const format: DisplayFormat = { keys, constants, fields, overlay: raw.overlay ?? false, assume, userRestore: normalizeFlag(raw.userRestore, 'userRestore', where) };
+  if (window) format.window = window;
+  if (system.length > 0) format.system = system;
   if (raw.subfile !== undefined) format.subfile = normalizeSubfile(raw.subfile, where);
   if (raw.control !== undefined) format.control = normalizeControl(raw.control, where, fields);
   const folded = fields.find(f => f.fold);
@@ -98,6 +120,13 @@ function normalizeFormat(raw: any, where: string, fileKeys: KeyMap): DisplayForm
     throw new Error(`${where}, zone '${folded.name}' : "fold" n'est permis que dans un format sous-fichier`);
   }
   return format;
+}
+
+// En DDS, WINDOW se déclare sur le contrôle (SFLCTL) ; l'enregistrement (SFL) se positionne dans la fenêtre du contrôle
+function rejectWindowOnSubfile(raw: any, where: string): void {
+  if (raw.window !== undefined && raw.subfile !== undefined) {
+    throw new Error(`${where} : la fenêtre d'un sous-fichier se déclare sur le format contrôle, pas sur l'enregistrement`);
+  }
 }
 
 function normalizeKeys(raw: any, where: string): KeyMap {
@@ -134,16 +163,19 @@ function normalizeKey(written: string): string | undefined {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 24 ? written : undefined;
 }
 
-function normalizeConstant(raw: any, where: string): DisplayConstant {
+function normalizeConstant(raw: any, where: string, bounds: Bounds): DisplayConstant {
   const here = `${where}, constante`;
   if (!isObject(raw) || typeof raw.text !== 'string' || raw.text === '') {
     throw new Error(`${here} : "row", "col" et "text" sont attendus`);
   }
-  const { row, col } = position(raw, raw.text.length, here);
-  return { row, col, text: raw.text, condition: condition(raw.if, here) };
+  const { row, col } = position(raw, raw.text.length, here, bounds);
+  const constant: DisplayConstant = { row, col, text: raw.text, condition: condition(raw.if, here) };
+  const attributes = normalizeAttributes(raw.attributes, here);
+  if (attributes) constant.attributes = attributes;
+  return constant;
 }
 
-function normalizeField(raw: any, where: string): DisplayField {
+function normalizeField(raw: any, where: string, bounds: Bounds): DisplayField {
   if (!isObject(raw) || typeof raw.name !== 'string') throw new Error(`${where} : chaque zone doit avoir un "name"`);
   const here = `${where}, zone '${raw.name}'`;
   requireUpper(raw.name, `zone '${raw.name}'`, where);
@@ -167,19 +199,22 @@ function normalizeField(raw: any, where: string): DisplayField {
     if (type.typeName !== 'char') throw new Error(`${here} : "lc" n'est permis que sur une zone char`);
     if (raw.lc) field.lc = true;
   }
+  if (raw.values !== undefined) field.values = normalizeValues(raw.values, field, here);
   if (raw.usage !== 'H') {
     if (raw.row === undefined || raw.col === undefined) throw new Error(`${here} : "row" et "col" sont obligatoires (sauf usage H)`);
-    Object.assign(field, position(raw, length, here));
+    Object.assign(field, position(raw, length, here, bounds));
   }
+  const attributes = normalizeAttributes(raw.attributes, here);
+  if (attributes) field.attributes = attributes;
   return field;
 }
 
-// Position 1-based d'une zone ou d'une constante : doit tenir dans l'écran 24 x 80
-function position(raw: any, length: number, where: string): { row: number; col: number } {
+// Position 1-based d'une zone ou d'une constante : doit tenir dans l'écran 24 x 80 (ou dans la fenêtre du format)
+function position(raw: any, length: number, where: string, bounds: Bounds = SCREEN_BOUNDS): { row: number; col: number } {
   const { row, col } = raw;
   if (!Number.isInteger(row) || !Number.isInteger(col)) throw new Error(`${where} : "row" et "col" doivent être des entiers`);
-  if (row < 1 || row > ROWS || col < 1 || col + length - 1 > COLS) {
-    throw new Error(`${where} : la position (${row}, ${col}) sur ${length} colonnes sort de l'écran de ${ROWS} lignes sur ${COLS} colonnes`);
+  if (row < 1 || row > bounds.rows || col < 1 || col + length - 1 > bounds.cols) {
+    throw new Error(`${where} : la position (${row}, ${col}) sur ${length} colonnes sort de ${bounds.what} de ${bounds.rows} lignes sur ${bounds.cols} colonnes`);
   }
   return { row, col };
 }

@@ -22,6 +22,7 @@ function buildContext(options = {}) {
   const context = options.context
     ? loadContextFromFolder(path.resolve(process.cwd(), options.context))
     : { tables: {}, programs: {}, displays: {} };
+  for (const warning of context.warnings ?? []) console.warn(`Avertissement : ${warning}`);
   for (const [name, table] of Object.entries(structuredClone(options.tables ?? {}))) {
     context.tables[name.toUpperCase()] = table;
   }

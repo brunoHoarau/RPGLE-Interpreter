@@ -147,6 +147,8 @@ Format *ISO uniquement : date `2026-10-04`, heure `13.45.00`, timestamp `2026-10
 
 `exfmt`, `write` et `read` sur un format affichent l'écran et rendent la saisie ; une touche CA/CF déclarée positionne son indicateur. Les zones du format sont des variables du programme ; `"lc": true` sur une zone char conserve la saisie en minuscules (sinon elle est convertie en majuscules, comme un DDS sans `CHECK(LC)`). `read` ne rend que les zones I, B et H ; `usage(*update)` et `usage(*delete)` sont refusés sur un fichier écran, `write`/`exfmt` exigent `*output` et `read`/`exfmt` `*input`. Voir `fichiers_test/ecran_commande.rpgle`. L'exécution depuis VS Code d'un programme WORKSTN n'est pas encore possible (5b) : aujourd'hui seuls les tests, avec un terminal scripté, l'exécutent. Refusés : sous-fichiers, OVERLAY, INFDS, DSPATR/COLOR, DS résultat, `likerec` et `extname` d'un format ou fichier écran, `chain`/`update`/`delete`/`setll` sur un format écran, extenseurs, `dcl-f` SPECIAL.
 
+Le dossier de contexte accepte aussi des sources DDS `*.dspf` (le nom du fichier donne celui du fichier écran ; `displays.json` l'emporte en cas de conflit) : voir la section « Écrans DDS » du README de `packages/rpgle-test`.
+
 ## Fichiers natifs
 
 `dcl-f` lit et écrit les mêmes données simulées que le SQL : la table de `context/tables.json` portant le nom du fichier. Pour un fichier natif, décrivez la table avec `schema` (les zones, dans l'ordre), et au besoin `keys` et `format` :

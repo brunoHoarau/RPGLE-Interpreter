@@ -112,6 +112,7 @@
     "check-size": "node scripts/check-size.js",
     "check": "node scripts/check.js",
     "rpg": "node scripts/rpg.js",
+    "check-dds": "node scripts/check-dds.js",
     "ast": "node scripts/ast.js",
     "test:panneau": "playwright test",
     "test:lib": "vitest run --root packages/rpgle-test"
