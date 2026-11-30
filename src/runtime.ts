@@ -43,12 +43,9 @@ export class Runtime {
   private output: string[] = [];
   public status = 0; // Code de la dernière erreur interceptée par MONITOR (%STATUS)
   private callStack: string[] = [];
-
-  // 🆕 NOUVEAUX ÉLÉMENTS (avec 'private')
   private context: ExecutionContext;
   private sqlEngine: SQLEngine;
   public lastSQLResult: SQLResult = { rows: [], rowCount: 0, sqlCode: 0, sqlState: '00000' };
-
   constructor(context?: ExecutionContext, private clock: () => Date = () => new Date(), public onOutput?: (line: string) => void) {
     this.context = context || emptyContext();
     this.sqlEngine = new SQLEngine(this.context);
@@ -237,6 +234,9 @@ export class Runtime {
     const key = name.toLowerCase();
     this.globals.variables.set(key, coerce(value, this.globals.types.get(key), name));
   }
+
+  // Supprime une variable globale (arguments temporaires d'un appel isolé)
+  removeGlobal(name: string): void { const k = name.toLowerCase(); this.globals.variables.delete(k); this.globals.types.delete(k); }
 
   // Valeur d'une variable globale, même depuis une procédure qui a une variable locale de même nom (zones des fichiers)
   getGlobal(name: string): any {

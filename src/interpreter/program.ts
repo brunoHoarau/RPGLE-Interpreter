@@ -12,13 +12,16 @@ import { executeFileOperation } from './files/operations';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
-import { executeProcedureCall } from './calls';
+import { executeProcedureCall, callProcedure } from './calls';
 import { InterpreterState } from './state';
 import { LeaveSignal, IterSignal, ReturnSignal, LeaveSrSignal } from './signals';
 import { splitSubroutines, executeSubroutine } from './subroutines';
 
-// Exécute un programme avec ses paramètres d'entrée ; renvoie leurs valeurs finales
-export function runProgram(s: InterpreterState, ast: ProgramNode, args: any[]): any[] {
+// Initialise un programme (déclarations, fichiers, *INZSR) sans exécuter son corps ; renvoie les instructions du corps.
+// À la fin : finishProgram. Si l'initialisation échoue, l'état est déjà libéré.
+export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]): ASTNode[] {
+  if (s.initialized) finishProgram(s, false);   // session callProc précédente non terminée : libérer ses verrous
+  s.initialized = false;
   s.runtime.reset();
   s.runtime.clearOutput();
   s.iterations = 0;
@@ -81,22 +84,55 @@ export function runProgram(s: InterpreterState, ast: ProgramNode, args: any[]): 
     }
   }
 
-  let failing = false;
+  let mainline: ASTNode[];
+  let returned = false;
   try {
     checkDisplayIndds(s);
     declareSubfileVariables(s);
     openDisplayFiles(s);
 
-    // Deuxième passe : exécuter le code (les verrous de ce programme sont libérés à sa fin)
-    const { mainline, subs } = splitSubroutines(ast.body);
-    s.subroutines.push(subs);
+    // Les verrous de ce programme sont libérés par finishProgram
+    const split = splitSubroutines(ast.body);
+    mainline = split.mainline;
+    s.subroutines.push(split.subs);
     try {
-      if (subs.has('*inzsr')) {
+      if (split.subs.has('*inzsr')) {
         s.initializing = true;
-        executeSubroutine(s, '*inzsr');
+        try {
+          executeSubroutine(s, '*inzsr');
+        } catch (e) {
+          if (!(e instanceof ReturnSignal)) throw e;
+          returned = true;   // RETURN dans *INZSR : fin de l'initialisation, corps sauté
+        }
         s.initializing = false;
       }
-      rememberGlobals(s);
+      if (!returned) rememberGlobals(s);
+    } catch (e) {
+      s.subroutines.pop();
+      for (const state of s.files.values()) state.file.release();
+      throw e;
+    }
+  } catch (e) {
+    closeDisplayFiles(s, true);   // appel C des seuls fichiers écran ouverts, même en erreur
+    throw e;
+  }
+  return returned ? [] : mainline;
+}
+
+// Fin d'un programme : sous-routines, verrous, fichiers écran ouverts (failing : fin sur erreur)
+export function finishProgram(s: InterpreterState, failing: boolean): void {
+  s.subroutines.pop();
+  for (const state of s.files.values()) state.file.release();
+  closeDisplayFiles(s, failing);
+  s.initialized = false;
+}
+
+// Exécute un programme avec ses paramètres d'entrée ; renvoie leurs valeurs finales
+export function runProgram(s: InterpreterState, ast: ProgramNode, args: any[]): any[] {
+  const mainline = initProgram(s, ast, args);
+  let failing = false;
+  try {
+    try {
       for (const node of mainline) {
         if (node.type !== 'VariableDeclaration' &&
             node.type !== 'ConstantDeclaration' &&
@@ -109,17 +145,54 @@ export function runProgram(s: InterpreterState, ast: ProgramNode, args: any[]): 
       if (e instanceof LeaveSignal) throw new Error('LEAVE en dehors d\'une boucle');
       if (e instanceof IterSignal) throw new Error('ITER en dehors d\'une boucle');
       if (!(e instanceof ReturnSignal)) throw e;
-    } finally {
-      s.subroutines.pop();
-      for (const state of s.files.values()) state.file.release();
     }
   } catch (e) {
     failing = true;
     throw e;
   } finally {
-    closeDisplayFiles(s, failing);   // appel C des seuls fichiers écran ouverts, même en erreur
+    finishProgram(s, failing);
   }
-  return parameters.map(p => s.runtime.lookup(p.name));
+  return (ast.parameters ?? []).map(p => s.runtime.lookup(p.name));
+}
+
+// Appelle une procédure du programme sans exécuter son corps ; le programme est initialisé au premier appel
+export function callProcFromTest(s: InterpreterState, ast: ProgramNode, name: string, args: any[]): { value: any; params: any[] } {
+  if (!s.initialized) {
+    initProgram(s, ast, []);
+    s.initialized = true;
+  }
+  if (!s.procedures.has(name.toLowerCase())) throw new Error(`Procédure non trouvée: ${name}`);
+  // Arguments déjà évalués : variables globales temporaires passées comme identifiants,
+  // pour réutiliser les contrôles et le retour par référence de callProcedure
+  const params = s.procedures.get(name.toLowerCase())?.parameters ?? [];
+  params.forEach((p, i) => {
+    if (i < args.length && p.dataType.typeName === 'ds') {
+      throw new NotSupportedError(`Paramètre structure de données ${p.name.toUpperCase()} (${p.dataType.like?.kind.toUpperCase()}) de la procédure ${name} : pas encore supporté par callProc`);
+    }
+  });
+  // Un trou parmi les arguments passés : seul *OMIT le permettrait, non supporté
+  args.forEach((v, i) => {
+    if (v === undefined) {
+      throw new Error(`Paramètre ${(params[i]?.name ?? `#${i + 1}`).toUpperCase()} de la procédure ${name} non passé : seuls les derniers paramètres options(*nopass) peuvent être omis`);
+    }
+  });
+  // Préfixe « * » : un nom que RPG ne peut pas écrire, donc sans collision avec une globale du programme
+  const names = args.map((_, i) => `*proc_arg${i}`);
+  try {
+    args.forEach((v, i) => s.runtime.declareVariable(names[i], v, params[i]?.dataType));
+    const exprs = names.map(n => ({ type: 'Expression' as const, valueType: 'identifier' as const, value: n }));
+    const value = callProcedure(s, name, exprs);
+    return { value, params: params.map((_, i) => i < args.length ? s.runtime.lookup(names[i]) : undefined) };
+  } catch (e) {
+    // L'erreur nomme le paramètre de la procédure, pas la variable temporaire
+    if (e instanceof Error) {
+      const err = e;
+      err.message = err.message.replace(/\*proc_arg(\d+)/g, (m, i) => params[Number(i)]?.name ?? m);
+    }
+    throw e;
+  } finally {
+    names.forEach(n => s.runtime.removeGlobal(n));
+  }
 }
 
 export function executeBlock(s: InterpreterState, statements: ASTNode[]): void {
