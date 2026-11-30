@@ -97,3 +97,11 @@ describe('pgm.session', () => {
     session.close();
   });
 });
+
+describe('session.variable avant le premier call', () => {
+  it('dit que la lecture est impossible, pas que la variable est inconnue', () => {
+    const session = load().session();
+    expect(() => session.variable('total')).toThrow('lecture impossible avant le premier call');
+    session.close();
+  });
+});

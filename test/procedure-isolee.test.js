@@ -183,3 +183,48 @@ test('callProc suivi de execute sur la même instance libère les verrous préc�
   it.callProc(parse(`dcl-f t keyed usage(*update);\ndcl-proc q;\n dcl-pi *n; end-pi;\n chain 1 tf;\nend-proc;`), 'q', []);
   assert.deepEqual(it.execute(parse(`dsply 'ok';`)), ['[DSPLY] ok']);
 });
+
+const MILIEU = `
+  dcl-proc trois;
+    dcl-pi *n int(10);
+      a int(10) const;
+      b int(10) const;
+      c int(10) const options(*nopass);
+    end-pi;
+    return a + b;
+  end-proc;
+`;
+
+test('paramètre du milieu omis : message explicite', () => {
+  assert.throws(() => new Interpreter().callProc(parse(MILIEU), 'trois', [1, undefined, 3]),
+    /Paramètre B de la procédure trois non passé : seuls les derniers paramètres options\(\*nopass\) peuvent être omis/);
+});
+
+test('derniers paramètres *nopass omis : undefined dans params', () => {
+  const r = new Interpreter().callProc(parse(MILIEU), 'trois', [1, 2]);
+  assert.equal(r.value, 3);
+  assert.deepEqual(r.params, [1, 2, undefined]);
+});
+
+test('une erreur sur le 12e paramètre nomme p12, pas p1', () => {
+  const names = Array.from({ length: 12 }, (_, i) => `p${i + 1}`);
+  const ast = parse(`
+    dcl-proc douze;
+      dcl-pi *n int(10);
+        ${names.map((n, i) => `${n} ${'int(10)'}`).join(';\n        ')};
+      end-pi;
+      return 1;
+    end-proc;
+  `);
+  const args = [...Array(11).fill(1), 'abc'];
+  assert.throws(() => new Interpreter().callProc(ast, 'douze', args), err => /\bp12\b/.test(err.message) && !/proc_arg|\bp11\b/.test(err.message));
+});
+
+test('callProc refuse le nom d\'un prototype dcl-pr', () => {
+  const ast = parse(`
+    dcl-pr ext extpgm('EXT');
+      x int(10);
+    end-pr;
+  `);
+  assert.throws(() => new Interpreter().callProc(ast, 'ext', [1]), /Procédure non trouvée: ext/);
+});

@@ -33,11 +33,11 @@ const { value, params, output } = await pgm.proc('ajoute').call({ montant: 10 })
 const session = pgm.session();
 await session.proc('ajoute').call({ montant: 10 });
 await session.proc('ajoute').call({ montant: 5 });
-expect(session.variable('total')).toBe(15);
+expect(session.variable('total')).toEqualRpg('15');
 session.close();
 ```
 
-`pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure sans exécuter le corps du programme. Sont initialisés : les déclarations (valeurs `inz` comprises), les fichiers ouverts avec les tables du test, puis `*INZSR` ; le corps du programme (le code hors procédure) n'est jamais exécuté. `call` renvoie `{ value, params, output }` : `value` est la valeur de retour (`undefined` sans `RETURNS`), `params` la valeur finale de chaque paramètre, `output` les DSPLY de l'appel. Les noms de procédure et de paramètre sont insensibles à la casse ; un paramètre omis reçoit le défaut de son type.
+`pgm.proc('nom').call({ PARAM: valeur })` appelle une procédure sans exécuter le corps du programme. Sont initialisés : les déclarations (valeurs `inz` comprises), les fichiers ouverts avec les tables du test, puis `*INZSR` ; le corps du programme (le code hors procédure) n'est jamais exécuté. `call` renvoie `{ value, params, output }` : `value` est la valeur de retour (`undefined` sans `RETURNS`), `params` la valeur finale de chaque paramètre, `output` les DSPLY de l'appel. Les noms de procédure et de paramètre sont insensibles à la casse ; seuls les derniers paramètres `options(*nopass)` peuvent être omis, ils valent `undefined` dans `params` ; un paramètre requis omis est refusé.
 
 **Isolation par défaut.** Chaque `proc().call` repart d'un état neuf : globales, tables (copie profonde du contexte du test) et écritures. `variable()`, `table()` et `calls()` lisent l'état du dernier `proc().call` (effacé au début de chaque appel, même s'il échoue).
 

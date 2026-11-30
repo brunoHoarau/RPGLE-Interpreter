@@ -32,8 +32,14 @@ export class Interpreter {
     return runProgram(this.state, ast, args);
   }
 
+  // Vrai une fois le programme initialisé par un premier callProc
+  get initialized(): boolean {
+    return this.state.initialized;
+  }
+
   // Appelle une procédure sans exécuter le corps du programme (initialisé au premier appel) ;
   // params : valeur finale de chaque paramètre. Appeler finish après le dernier appel.
+
   callProc(ast: ProgramNode, name: string, args: any[]): { value: any; params: any[] } {
     return callProcFromTest(this.state, ast, name, args);
   }

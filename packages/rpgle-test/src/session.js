@@ -35,6 +35,13 @@ class Session extends Inspectable {
     return displayed(this.interpreter);
   }
 
+  variable(name) {
+    if (!this.interpreter.initialized) {
+      throw new Error(`variable ${name.toUpperCase()} : lecture impossible avant le premier call`);
+    }
+    return super.variable(name);
+  }
+
   invoke(name, params) {
     if (this.closed) throw new Error('session fermée : ouvrez-en une nouvelle avec pgm.session()');
     const before = this.output.length;

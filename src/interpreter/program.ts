@@ -161,12 +161,19 @@ export function callProcFromTest(s: InterpreterState, ast: ProgramNode, name: st
     initProgram(s, ast, []);
     s.initialized = true;
   }
+  if (!s.procedures.has(name.toLowerCase())) throw new Error(`Procédure non trouvée: ${name}`);
   // Arguments déjà évalués : variables globales temporaires passées comme identifiants,
   // pour réutiliser les contrôles et le retour par référence de callProcedure
   const params = s.procedures.get(name.toLowerCase())?.parameters ?? [];
   params.forEach((p, i) => {
     if (i < args.length && p.dataType.typeName === 'ds') {
       throw new NotSupportedError(`Paramètre structure de données ${p.name.toUpperCase()} (${p.dataType.like?.kind.toUpperCase()}) de la procédure ${name} : pas encore supporté par callProc`);
+    }
+  });
+  // Un trou parmi les arguments passés : seul *OMIT le permettrait, non supporté
+  args.forEach((v, i) => {
+    if (v === undefined) {
+      throw new Error(`Paramètre ${(params[i]?.name ?? `#${i + 1}`).toUpperCase()} de la procédure ${name} non passé : seuls les derniers paramètres options(*nopass) peuvent être omis`);
     }
   });
   // Préfixe « * » : un nom que RPG ne peut pas écrire, donc sans collision avec une globale du programme
@@ -180,7 +187,7 @@ export function callProcFromTest(s: InterpreterState, ast: ProgramNode, name: st
     // L'erreur nomme le paramètre de la procédure, pas la variable temporaire
     if (e instanceof Error) {
       const err = e;
-      names.forEach((n, i) => { err.message = err.message.split(n).join(params[i]?.name ?? n); });
+      err.message = err.message.replace(/\*proc_arg(\d+)/g, (m, i) => params[Number(i)]?.name ?? m);
     }
     throw e;
   } finally {

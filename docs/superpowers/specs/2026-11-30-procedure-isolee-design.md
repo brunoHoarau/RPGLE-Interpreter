@@ -12,12 +12,12 @@ ouverts avec les tables du test, `*INZSR`). Public : équipes mixtes RPG/Node, c
 
 - Même fidélité qu'un appel interne : paramètres par valeur, `const`, par référence (rendus modifiés), valeur de retour.
 - `call()` d'une procédure reconstruit tout l'état (isolation, comme `pgm.call()`). `pgm.session()` garde le même état entre
-  plusieurs appels (globales et `static` conservées) ; il expose `proc()`, `variable()`, `calls()`, `table()`.
+  plusieurs appels (globales et `static` conservées ; le mot-clé STATIC de DCL-S n'est pas supporté par le moteur) ; il expose `proc()`, `variable()`, `calls()`, `table()`.
 - Les mêmes matchers (`toEqualRpg`, `toThrowRpg`), les mêmes erreurs strictes (procédure inconnue, nombre d'arguments).
 
 ## Non-objectifs
 
-- Modules `NOMAIN` / `ctl-opt nomain` (non gérés par le moteur aujourd'hui) : incrément séparé.
+- Modules `NOMAIN` / `ctl-opt nomain` : supportés ; se testent de la même façon (`ctl-opt nomain` + procédures).
 - Bouchon d'une procédure définie dans le même programme (seuls les prototypes externes, `EXTPROC`, ont des bouchons, comme aujourd'hui).
 - Paramètres structure de données (déjà refusés au niveau programme : même refus, message explicite).
 
@@ -42,7 +42,9 @@ Globales initialisées comme au démarrage du programme ; état reconstruit à c
 - `*INZSR` est exécuté à l'initialisation (il fait partie du démarrage) ; `*INLR`/fin de programme et le corps ne le sont pas.
 - Sans `session()`, chaque `proc().call()` refait l'initialisation complète : deux appels successifs partent du même état.
 - Procédure inconnue ou paramètres en trop/en moins : erreur française précise, jamais de valeur par défaut silencieuse
-  pour un paramètre requis (omis `*nopass` : défaut du type, comme `pgm.call()`).
+  pour un paramètre requis. Seuls les derniers paramètres `options(*nopass)` peuvent être omis ; ils reviennent
+  `undefined` dans `params` (un paramètre requis omis au milieu est refusé).
+- `Session.close()` ne refuse que `proc().call` (`session fermée`) ; `variable`, `table`, `calls` et `output` restent lisibles après la fermeture.
 
 ## Laissé au constructeur
 

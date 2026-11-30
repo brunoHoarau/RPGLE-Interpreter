@@ -128,3 +128,16 @@ describe('pgm.proc', () => {
     expect(pgm.replayScreens).toEqual([]);
   });
 });
+
+describe('pgm.proc : paramètres omis', () => {
+  it('un paramètre requis du milieu omis est refusé explicitement', async () => {
+    await rejects(load().proc('calcremise').call({ code: 'A1', net: 0 }),
+      'Paramètre QTE de la procédure calcremise non passé : seuls les derniers paramètres options(*nopass) peuvent être omis');
+  });
+
+  it('le dernier paramètre *nopass omis vaut undefined dans params', async () => {
+    const r = await load().proc('calcremise').call({ code: 'A1', qte: 3 });
+    expect(r.value).toBe(3);
+    expect(r.params).toEqual({ CODE: 'A1', QTE: 3, NET: undefined });
+  });
+});

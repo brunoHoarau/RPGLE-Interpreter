@@ -69,3 +69,12 @@ dcl-proc echoue;
   b = 0;
   a = a / b;
 end-proc;
+
+dcl-proc calcremise;
+  dcl-pi *n int(10);
+    code char(2) const;
+    qte int(10) const;
+    net int(10) const options(*nopass);
+  end-pi;
+  return qte;
+end-proc;
