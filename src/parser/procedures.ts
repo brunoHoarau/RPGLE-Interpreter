@@ -1,4 +1,5 @@
-import { TokenType, ASTNode, DataTypeNode, ParameterNode } from '../types';
+import { TokenType, ASTNode, DataTypeNode, ParameterNode, FileDeclarationNode } from '../types';
+import { parseFileDeclaration } from './files';
 import { ParserState, newSubScope } from './state';
 import { unsupported } from './constants';
 import { parseVariableDeclaration, parseConstantDeclaration, rememberDateTime } from './declarations/variables';
@@ -16,6 +17,8 @@ export function parseProcedure(p: ParserState): ASTNode {
   let returnType: DataTypeNode | undefined;
   let parameters: ParameterNode[] = [];
   const body: ASTNode[] = [];
+  const files: FileDeclarationNode[] = [];
+  const outerFiles = { names: new Set(p.fileNames), usage: new Map(p.fileUsage), infds: new Map(p.infdsNames), workstn: new Set(p.infdsWorkstn) };
   const outerNames = new Set(p.dateTimeNames);
   const outerReadOnly = new Map(p.readOnlyNames);
   const outerArrays = new Map(p.arrayNames);
@@ -23,6 +26,7 @@ export function parseProcedure(p: ParserState): ASTNode {
   const outerDs = new Map(p.dsInfo);
   const outerSubScope = p.subScope;
   p.subScope = newSubScope(true);
+  p.inProcedure = true;
 
   while (!p.check(TokenType.END_PROC) && !p.isAtEnd()) {
     if (isOpcode(p, 'begsr')) {
@@ -41,7 +45,7 @@ export function parseProcedure(p: ParserState): ASTNode {
     } else if (p.check(TokenType.DCL_PR)) {
       body.push(parsePrototype(p));
     } else if (p.check(TokenType.DCL_F)) {
-      throw unsupported('DCL-F dans une procédure', p.peek());
+      files.push(parseFileDeclaration(p, true));
     } else {
       body.push(parseStatement(p));
     }
@@ -49,6 +53,12 @@ export function parseProcedure(p: ParserState): ASTNode {
 
   finishSubScope(p);
   p.subScope = outerSubScope;
+  p.inProcedure = false;
+  p.fileNames = outerFiles.names; // Les fichiers locaux disparaissent avec la procédure
+  p.fileUsage = outerFiles.usage;
+  p.infdsNames = outerFiles.infds;
+  p.infdsWorkstn = outerFiles.workstn;
+  p.localInfds.clear();
   p.expect(TokenType.END_PROC);
   p.dateTimeNames = outerNames; // Les noms locaux disparaissent avec la procédure
   p.readOnlyNames = outerReadOnly;
@@ -57,7 +67,7 @@ export function parseProcedure(p: ParserState): ASTNode {
   p.dsInfo = outerDs;
   p.skipToSemicolon(); // end-proc peut répéter le nom
 
-  return { type: 'Procedure', name, returnType, parameters, body };
+  return { type: 'Procedure', name, returnType, parameters, body, ...(files.length > 0 ? { files } : {}) };
 }
 
 // dcl-pi nom|*n [type-retour] [mots-clés]; paramètres... end-pi;

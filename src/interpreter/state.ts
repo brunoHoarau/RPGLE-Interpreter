@@ -42,6 +42,10 @@ export interface FileState {
   table: TableDefinition;     // Table des données : deletedRows après une suppression native
   variables: Map<string, string>; // Zone → variable du programme (PREFIX), en majuscules
   realFormat: string;         // Format de la table (avant RENAME)
+  name: string;               // nom du fichier en majuscules
+  status: number;             // statut de la dernière opération (%STATUS(fichier), *STATUS de l'INFDS)
+  infds?: string;             // INFDS(nom), en majuscules
+  local?: boolean;            // DCL-F d'une procédure : pas de zones, DS résultat obligatoire
 }
 
 // Fichier écran déclaré (DCL-F WORKSTN)
@@ -50,6 +54,9 @@ export interface DisplayState {
   definition: DisplayFileDefinition;
   routine: SpecialRoutine;
   indds?: string;                  // INDDS(nom), en majuscules
+  infds?: string;                  // INFDS(nom), en majuscules
+  status: number;                  // statut de la dernière opération (%STATUS(fichier), *STATUS)
+  aid: string;                     // octet AID de la dernière lecture (touche pressée)
   sfile: Map<string, string>;      // SFILE : format sous-fichier (majuscules) -> variable de rang (majuscules)
   usage: { input: boolean; output: boolean };
   opened?: boolean;                // appel O réussi, appel C encore dû
@@ -67,6 +74,8 @@ export class InterpreterState {
   returnTypes: (DataTypeNode | undefined)[] = [];
   procedures = new Map<string, ProcedureNode>();
   prototypes = new Map<string, PrototypeNode>();
+  routines: string[] = [];  // sous-routines et procédures en cours (INFDS *ROUTINE), la plus interne en dernier
+  infdsFields = new Map<string, { name: string; special: string }[]>(); // DS INFDS déclarées (nom en majuscules)
   subroutines: Map<string, SubroutineNode>[] = []; // Sous-routines de la portée en cours (programme ou procédure), au sommet
   context: ExecutionContext;
   options: InterpreterOptions;

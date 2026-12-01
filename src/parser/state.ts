@@ -33,6 +33,11 @@ export class ParserState {
   fileNames = new Set<string>();
   // Utilisation (USAGE) de chaque fichier déclaré (noms en majuscules)
   fileUsage = new Map<string, FileDeclarationNode['usage']>();
+  // INFDS des fichiers déclarés (nom de la DS en minuscules -> nom du fichier en majuscules)
+  infdsNames = new Map<string, string>();
+  infdsWorkstn = new Set<string>(); // parmi elles, celles d'un fichier écran (DS en minuscules)
+  inProcedure = false;
+  localInfds = new Set<string>(); // INFDS (DS en minuscules) de fichiers locaux à la procédure en cours
 
   subScope: SubScope = newSubScope(false);
   currentSub?: string; // Sous-routine en cours d'analyse (minuscules)

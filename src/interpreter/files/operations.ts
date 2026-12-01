@@ -6,6 +6,7 @@ import { checkIoDs, kdsKey, fieldsToUpdate } from './ds-io';
 import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState } from '../state';
 import { executeScreenOperation } from '../screens/operations';
+import { updateInfds, updateDisplayInfds } from './infds';
 
 // Statuts d'erreur de fichier (01000 à 01999) : les seuls interceptés par l'extenseur (E)
 export const isFileStatus = (status: number) => status >= 1000 && status <= 1999;
@@ -26,15 +27,32 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
     throw new Error(`READC n'est permis que sur un format sous-fichier d'un fichier écran, pas sur ${node.file.toUpperCase()}`);
   }
   if (s.displays.has(node.file.toUpperCase()) || node.operation === 'exfmt') {
-    executeScreenOperation(s, node);
+    const display = s.displays.get(node.file.toUpperCase());
+    try {
+      executeScreenOperation(s, node);
+    } catch (error) {
+      if (display && error instanceof RpgError) updateDisplayInfds(s, node, display, error.status);
+      throw error;
+    }
+    if (display) updateDisplayInfds(s, node, display);
     return;
   }
   // Contrôles du compilateur (DS, %FIELDS) : avant tout accès au fichier, jamais interceptés par (E)
   if (node.resultDs) checkIoDs(s, node, fileState(s, node.file));
   if (node.fields) fieldsToUpdate(s, node, fileState(s, node.file));
   const key = node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
+  const state = fileState(s, node.file);
+  if (state.local && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
+    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier local n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
+  }
   if (!node.extender?.error) {
-    performFileOperation(s, node, key);
+    try {
+      performFileOperation(s, node, key);
+    } catch (error) {
+      if (error instanceof RpgError) updateInfds(s, node, state, error.status);
+      throw error;
+    }
+    updateInfds(s, node, state);
     return;
   }
   // %STATUS est remis à 0 avant toute opération avec (E)
@@ -45,10 +63,12 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
     if (!(error instanceof RpgError) || !isFileStatus(error.status)) throw error;
     s.lastError = true;
     s.runtime.status = error.status;
+    updateInfds(s, node, state, error.status);
     s.runtime.addOutput(`[JOBLOG] ${error.message} - interceptée par l'extenseur (E)`);
     return;
   }
   s.lastError = false;
+  updateInfds(s, node, state);
 }
 
 export function performFileOperation(s: InterpreterState, node: FileOperationNode, key: any[]): void {

@@ -20,9 +20,14 @@ export function splitSubroutines(body: ASTNode[]): { mainline: ASTNode[]; subs: 
 export function executeSubroutine(s: InterpreterState, name: string): void {
   const sub = s.subroutines[s.subroutines.length - 1]?.get(name.toLowerCase());
   if (!sub) throw new Error(`Sous-routine ${name.toUpperCase()} non trouvée`);
+  // Une sous-routine n'a pas de nom propre dans *ROUTINE : elle garde la routine appelante ; *INZSR est l'étape *INIT du cycle
+  const pushed = name.toLowerCase() === '*inzsr';
+  if (pushed) s.routines.push('*INIT');
   try {
     executeBlock(s, sub.body);
   } catch (e) {
     if (!(e instanceof LeaveSrSignal)) throw e;
+  } finally {
+    if (pushed) s.routines.pop();
   }
 }

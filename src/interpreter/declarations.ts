@@ -82,6 +82,8 @@ export function executeConstantDeclaration(s: InterpreterState, node: any): void
 // DS : sa valeur de RESET, et celle de chaque sous-zone d'une DS non qualifiée (nommée seule)
 export function executeDataStructure(s: InterpreterState, node: any): void {
   declareDataStructure(s, node);
+  const special = node.fields.filter((f: any) => f.infds).map((f: any) => ({ name: f.name, special: f.infds }));
+  if (special.length > 0) s.infdsFields.set(node.name.toUpperCase(), special);
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
   rememberInitial(s, [node.name, ...fields]);
 }

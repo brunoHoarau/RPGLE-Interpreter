@@ -19,6 +19,7 @@ export function checkFileChanges(s: InterpreterState, node: any): void {
     return;
   }
   if (node === null || typeof node !== 'object') return;
+  if (node.type === 'Procedure' && node.files?.length) return; // fichiers locaux : contrôlés à chaque appel
   // Fichiers écran : opérations contrôlées à l'exécution (interpreter/screens/operations.ts)
   if (node.type === 'FileOperation' && s.displays.has(String(node.file).toUpperCase())) return;
   if (node.type === 'FileOperation') {

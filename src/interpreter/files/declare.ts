@@ -44,7 +44,20 @@ export function refuseSameNameAsField(s: InterpreterState, name: string, type: D
   throw new NotSupportedError(`${what} ${name} : ${name} porte le nom d'une zone du fichier ${file}`);
 }
 
-export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[]): void {
+// DCL-F local : ouvert à l'entrée de la procédure ; ses zones ne sont pas des variables (DS résultat obligatoire) ;
+// renvoie de quoi le fermer et l'oublier au retour
+export function declareLocalFile(s: InterpreterState, node: FileDeclarationNode): () => void {
+  const name = node.name.toUpperCase();
+  if (s.files.has(name)) throw new NotSupportedError(`Appel récursif d'une procédure avec le fichier local ${name}`);
+  declareFile(s, node, [], true);
+  const state = s.files.get(name)!;
+  return () => {
+    state.file.release();
+    for (const [key, value] of [...s.files]) if (value === state) s.files.delete(key);
+  };
+}
+
+export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
   if (node.device === 'workstn') return declareDisplayFile(s, node, parameters);
   const name = node.name.toUpperCase();
   // Table de description (EXTDESC, sinon le nom du fichier) : zones, types, format (compilation).
@@ -146,11 +159,11 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
     throw new Error(`Fichier ${name} : clé en double dans tables.json (${shown.join(', ')})`);
   }
-  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat };
+  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local };
   s.files.set(name, state);
   s.files.set(format, state);
 
-  for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
+  if (!local) for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
 }
 
 // Zone d'un fichier (base ou écran) : variable du programme, partagée avec les autres fichiers de même type

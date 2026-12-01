@@ -160,7 +160,8 @@ export class ScreenSimulator implements SpecialRoutine {
     if (cursor) pending.values.set(cursor, 0);
     let screen = this.compose(pending);
     for (;;) {
-      const step = this.accept(shown, state, this.terminal.input(screen), pending);
+      const input = this.terminal.input(screen);
+      const step = this.accept(shown, state, input, pending);
       if ('message' in step) {   // refus : réaffichage avec message, puis nouvelle saisie
         screen = { ...this.compose(pending), message: step.message };
         this.terminal.show(screen);
@@ -176,6 +177,7 @@ export class ScreenSimulator implements SpecialRoutine {
         if (state) commitLines(state, pending.lines);
       }
       p.indicators = this.responseIndicators(p.indicators, shown, step.key);
+      p.key = input.key.toUpperCase();
       return;
     }
   }

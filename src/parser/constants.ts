@@ -24,7 +24,7 @@ export const READ_OPERATIONS = new Set(['read', 'readp', 'reade', 'readpe', 'rea
 export const KEYED_OPERATIONS = new Set(['reade', 'readpe', 'chain', 'setll', 'setgt']);
 
 // Fonctions de fichier : l'argument facultatif est un nom de fichier, évalué par l'interpréteur
-export const FILE_BUILTINS = new Set(['%eof', '%found', '%equal', '%open']);
+export const FILE_BUILTINS = new Set(['%eof', '%found', '%equal', '%open', '%status']);
 
 // Codes opération RPG free form non supportés (reconnus quand ils ne sont pas
 // suivis de '=', '.' ou '(' : sinon ce sont des noms de variable ou de procédure)

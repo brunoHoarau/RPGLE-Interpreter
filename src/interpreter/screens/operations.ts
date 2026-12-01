@@ -2,6 +2,7 @@
 import { FileOperationNode } from '../../types';
 import { NotSupportedError } from '../../errors';
 import { decodeArea } from '../../screens/area';
+import { aidByte } from '../../screens/aid';
 import { InterpreterState } from '../state';
 import { call, currentArea, formatFields, writeIndicators } from './io';
 import { executeSubfileOperation } from './subfile-operations';
@@ -13,6 +14,7 @@ function write(s: InterpreterState, state: DisplayState, format: string): void {
 
 function read(s: InterpreterState, state: DisplayState, format: string): void {
   const result = call(s, state, 'R', format, currentArea(s, state, format));
+  if (result.key) state.aid = aidByte(result.key);
   // Seules les zones I, B et H reviennent du poste : les zones O ne font pas partie de l'enregistrement d'entrée
   const returned = new Set(formatFields(state, format).filter(f => f.usage !== 'O').map(f => f.name));
   for (const [name, value] of decodeArea(formatFields(state, format), result.area)) {

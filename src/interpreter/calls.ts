@@ -14,6 +14,8 @@ import { checkAliasedArguments } from './alias-check';
 import { DsArgument, checkDsParameters, copyBackDs, declareDsParameter, dsArgument } from './ds-params';
 import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 import { rememberParameter } from './reset';
+import { declareLocalFile } from './files/declare';
+import { checkFileChanges } from './files/changes';
 
 // Appelle une procédure utilisateur, sinon une procédure du runtime.
 // Les arguments restent des expressions : un paramètre passé par référence
@@ -53,8 +55,10 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   const { mainline, subs } = splitSubroutines(proc.body);
   s.subroutines.push(subs);
   s.runtime.pushFrame(proc.name);
+  s.routines.push(proc.name);
   s.parmCounts.push(argExprs.length);
   s.returnTypes.push(proc.returnType);
+  const closeLocal: (() => void)[] = [];
   try {
     params.forEach((p, i) => {
       if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
@@ -62,6 +66,8 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
       if (p.isConst) s.runtime.markReadOnly(p.name);
       rememberParameter(s, p.name);
     });
+    for (const declaration of proc.files ?? []) closeLocal.push(declareLocalFile(s, declaration));
+    if (closeLocal.length > 0) checkFileChanges(s, proc.body);
     try {
       executeBlock(s, mainline);
     } catch (e) {
@@ -74,9 +80,11 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
       if (byReference[i]) outValues[i] = dsArgs[i] ? { ...s.runtime.getVariable(p.name) } : s.runtime.getVariable(p.name);
     });
   } finally {
+    closeLocal.forEach(close => close());
     s.subroutines.pop();
     s.returnTypes.pop();
     s.runtime.popFrame();
+    s.routines.pop();
     s.parmCounts.pop();
   }
 

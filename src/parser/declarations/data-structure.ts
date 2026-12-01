@@ -5,6 +5,7 @@ import { unsupported } from '../constants';
 import { rememberDateTime } from './variables';
 import { parseDeclarationKeywords, parseDataType } from './keywords';
 import { parseDim } from './dim';
+import { isInfds, checkInfdsDeclaration, parseSpecialField, ordinaryInfdsField } from './infds';
 import { parseLikeDs, parseLikeRec, parseExtname, rememberDsLike } from './ds-like';
 
 export function parseDataStructure(p: ParserState): ASTNode {
@@ -14,12 +15,12 @@ export function parseDataStructure(p: ParserState): ASTNode {
   p.readOnlyNames.delete(name.toLowerCase());
   p.arrayNames.delete(name.toLowerCase()); // une DS locale masque le tableau global homonyme
   const dimOut: { dim?: DimNode } = {};
-  const node = parseDsBody(p, name, dimOut);
+  const node = parseDsBody(p, nameToken, name, dimOut);
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto, ds: true });
   return dimOut.dim ? { ...node, dim: dimOut.dim } as ASTNode : node;
 }
 
-function parseDsBody(p: ParserState, name: string, dimOut: { dim?: DimNode }): ASTNode {
+function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode }): ASTNode {
   let isQualified = false;
   let like: DsLike | undefined;
   let inlineEnd = false;
@@ -61,6 +62,7 @@ function parseDsBody(p: ParserState, name: string, dimOut: { dim?: DimNode }): A
   if (dimOut.dim && !isQualified && (!like || like.kind === 'extname')) {
     throw new Error(`La DS ${name.toUpperCase()} déclarée avec DIM doit porter le mot-clé QUALIFIED (ligne ${p.tokens[p.pos - 1].line})`);
   }
+  checkInfdsDeclaration(p, name, isQualified, nameToken);
   if (inzLike && like?.kind !== 'likeds') {
     throw new Error(`INZ(*LIKEDS) sans le mot-clé LIKEDS sur la DS ${name.toUpperCase()} (ligne ${inzLike.line})`);
   }
@@ -87,7 +89,8 @@ function parseDsBody(p: ParserState, name: string, dimOut: { dim?: DimNode }): A
   while (!p.check(TokenType.END_DS) && !p.isAtEnd()) {
     const fieldToken = p.peek();
     const fieldName = p.expectName().value;
-    const fieldType = parseDataType(p);
+    const special = parseSpecialField(p, name);
+    const fieldType = special ? special.type : parseDataType(p);
     rememberDateTime(p, `${name}.${fieldName}`, fieldType);
     if (!isQualified) rememberDateTime(p, fieldName, fieldType);
     const position: { pos?: number } = {};
@@ -95,14 +98,21 @@ function parseDsBody(p: ParserState, name: string, dimOut: { dim?: DimNode }): A
     p.expect(TokenType.SEMICOLON);
     layout.push({ name: fieldName, type: fieldType, pos: position.pos, token: fieldToken });
     // Position de début (1-based) : POS explicite, sinon l'octet qui suit le champ précédent
-    const start = position.pos ?? nextStart;
+    let start = position.pos ?? nextStart;
+    let infds: string | undefined;
+    if (special) {
+      if (position.pos !== undefined && position.pos !== special.start) throw unsupported(`POS(${position.pos}) sur un mot-clé spécial de l'INFDS`, fieldToken);
+      ({ start, special: infds } = { start: special.start, special: special.special });
+    } else if (isInfds(p, name)) {
+      ({ start, special: infds } = ordinaryInfdsField(fieldName, fieldType, position.pos, fieldToken, p.infdsWorkstn.has(name.toLowerCase())));
+    }
     nextStart = start + byteLength(fieldType);
-    fields.push({ name: fieldName, dataType: fieldType, initialValue, start });
+    fields.push({ name: fieldName, dataType: fieldType, initialValue, start, ...(infds ? { infds } : {}) });
   }
 
   p.expect(TokenType.END_DS);
   p.skipToSemicolon(); // end-ds peut répéter le nom
-  checkFieldLayout(p, layout);
+  if (!isInfds(p, name)) checkFieldLayout(p, layout);
 
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
   return { type: 'DataStructure', name, isQualified, fields };

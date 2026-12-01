@@ -90,6 +90,7 @@ export interface ProcedureNode {
   returnType?: DataTypeNode;
   parameters: ParameterNode[];
   body: ASTNode[];               // Déclarations locales et instructions, dans l'ordre
+  files?: FileDeclarationNode[]; // DCL-F locaux : ouverts à chaque appel, fermés au retour
 }
 
 // dcl-pr : interface d'un programme (EXTPGM) ou d'une procédure (EXTPROC, ou interne)
@@ -223,6 +224,7 @@ export interface FileDeclarationNode {
   prefix?: { text: string; count?: number };       // PREFIX(texte[:n]), texte en majuscules sans apostrophes
   extfile?: string;                                // EXTFILE : nom de table en majuscules, bibliothèque retirée, ou '*EXTDESC'
   extdesc?: string;                                // EXTDESC : idem
+  infds?: string;                                  // INFDS(nom) : DS d'information du fichier, en majuscules
   line: number;
 }
 

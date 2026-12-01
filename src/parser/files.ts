@@ -8,7 +8,7 @@ import { parseExpression } from './expressions/operators';
 const RESULT_DS_OPERATIONS = new Set(['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update']);
 
 // dcl-f nom [DISK] [USAGE(*INPUT)] [KEYED] [USROPN];
-export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
+export function parseFileDeclaration(p: ParserState, local = false): FileDeclarationNode {
   const start = p.expect(TokenType.DCL_F);
   const nameToken = p.expectName();
   const key = nameToken.value.toUpperCase();
@@ -22,6 +22,7 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
   let extdesc: string | undefined;
   let workstn = false;
   let indds: string | undefined;
+  let infds: string | undefined;
   let indddsToken: Token | undefined;
   const sfile: NonNullable<FileDeclarationNode['sfile']> = [];
   let sfileToken: Token | undefined;
@@ -29,7 +30,7 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const word = p.advance();
     const lower = word.value.toLowerCase();
-    if (given.has(lower) && (lower === 'workstn' || lower === 'indds')) {
+    if (given.has(lower) && (lower === 'workstn' || lower === 'indds' || lower === 'infds')) {
       throw new Error(`${lower.toUpperCase()} en double sur le fichier ${key} (ligne ${word.line})`);
     }
     if (lower === 'disk' && given.has('workstn') || lower === 'workstn' && given.has('disk')) {
@@ -104,6 +105,12 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
       indds = p.expectName().value.toUpperCase();
       indddsToken = word;
       p.expect(TokenType.RPAREN);
+    } else if (lower === 'infds') {
+      p.expect(TokenType.LPAREN);
+      infds = p.expectName().value.toUpperCase();
+      p.expect(TokenType.RPAREN);
+      const owner = p.infdsNames.get(infds.toLowerCase());
+      if (owner) throw unsupported(`INFDS ${infds} partagé entre les fichiers ${owner} et ${key}`, word);
     } else if (lower === 'sfile') {
       p.expect(TokenType.LPAREN);
       const format = p.expectName().value.toUpperCase();
@@ -120,6 +127,7 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
       throw unsupported(`Le mot-clé ${word.value.toUpperCase()} de DCL-F`, word);
     }
   }
+  if (local && workstn) throw unsupported('DCL-F WORKSTN dans une procédure', given.get('workstn')!);
   if (extfile === '*EXTDESC' && extdesc === undefined) {
     throw new Error(`EXTFILE(*EXTDESC) du fichier ${key} sans le mot-clé EXTDESC (ligne ${start.line})`);
   }
@@ -135,6 +143,9 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
     }
   }
   p.expect(TokenType.SEMICOLON);
+  if (infds !== undefined) p.infdsNames.set(infds.toLowerCase(), key);
+  if (infds !== undefined && local) p.localInfds.add(infds.toLowerCase());
+  if (infds !== undefined && workstn) p.infdsWorkstn.add(infds.toLowerCase());
   p.fileNames.add(key);
   const finalUsage = usage ?? (workstn ? { input: true, output: true, update: false, delete: false }
     : { input: true, output: false, update: false, delete: false });
@@ -142,6 +153,7 @@ export function parseFileDeclaration(p: ParserState): FileDeclarationNode {
   const node: FileDeclarationNode = { type: 'FileDeclaration', name: nameToken.value, keyed, usropn, usage: finalUsage, line: start.line };
   if (workstn) node.device = 'workstn';
   if (indds !== undefined) node.indds = indds;
+  if (infds !== undefined) node.infds = infds;
   if (sfile.length > 0) node.sfile = sfile;
   if (rename) node.rename = rename;
   if (prefix) node.prefix = prefix;

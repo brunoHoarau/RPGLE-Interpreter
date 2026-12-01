@@ -6,6 +6,7 @@ export interface SpecialCall {
   rrn?: number;                    // entrée/sortie : rang de la ligne (SW, SC, SU, SR)
   error: number;                   // sortie : code d'erreur si status = 2
   message?: string;                // sortie : message d'erreur lisible si status = 2
+  key?: string;                    // sortie de R : touche pressée (ENTER, F1…F24, PAGEUP, PAGEDOWN), pour l'octet AID de l'INFDS
   area: string;                    // entrée/sortie : image de l'enregistrement du format
   format: string;                  // paramètre supplémentaire : nom du format (W, R)
   indicators: string;              // paramètre supplémentaire : 99 caractères '0'/'1' (indicateur nn = position nn)
