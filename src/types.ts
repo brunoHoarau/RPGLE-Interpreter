@@ -21,6 +21,7 @@ export type ASTNode =
   | LoopStatementNode
   | SortaNode
   | ClearNode
+  | EvalCorrNode
   | ProcedureCallNode
   | ReturnNode
   | MonitorNode
@@ -161,6 +162,14 @@ export interface ClearNode {
   name: string;
   target?: ElementRef;
   range?: { start: ExpressionNode; count?: ExpressionNode }; // %SUBARR(name : début {: nombre})
+  line: number;
+}
+
+// EVAL-CORR cible = source : DS ou élément ds(i) de DS tableau
+export interface EvalCorrNode {
+  type: 'EvalCorr';
+  target: { name: string; element?: ElementRef };
+  source: { name: string; element?: ElementRef };
   line: number;
 }
 

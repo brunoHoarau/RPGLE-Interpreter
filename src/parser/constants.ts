@@ -30,7 +30,7 @@ export const FILE_BUILTINS = new Set(['%eof', '%found', '%equal', '%open', '%sta
 // suivis de '=', '.' ou '(' : sinon ce sont des noms de variable ou de procédure)
 export const UNSUPPORTED_OPCODES = new Set([
   'acq', 'commit', 'data-gen', 'data-into', 'dealloc', 'dump',
-  'eval-corr', 'except', 'feod', 'force', 'in', 'next',
+  'except', 'feod', 'force', 'in', 'next',
   'on-excp', 'on-exit', 'out', 'post', 'rel',
   'rolbk', 'snd-msg', 'test', 'xml-into', 'xml-sax',
 ]);
