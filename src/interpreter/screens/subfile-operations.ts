@@ -24,7 +24,8 @@ export function executeSubfileOperation(s: InterpreterState, node: FileOperation
   const rrnVariable = state.sfile.get(format)!;
   const currentRrn = () => Number(s.runtime.getVariable(rrnVariable));
   if (node.operation === 'write') {
-    call(s, state, 'SW', format, currentArea(s, state, format), currentRrn());
+    const result = call(s, state, 'SW', format, currentArea(s, state, format), currentRrn());
+    state.eof = s.lastIndicators.eof = result.status === '1';   // 1 : sous-fichier plein (fin de fichier)
   } else if (node.operation === 'update') {
     call(s, state, 'SU', format, currentArea(s, state, format), currentRrn());
   } else if (node.operation === 'chain') {

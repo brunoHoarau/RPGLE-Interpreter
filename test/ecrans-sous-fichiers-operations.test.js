@@ -104,6 +104,53 @@ test('UPDATE sans CHAIN ni READC : erreur ; WRITE d\'un rang en double : erreur'
   assert.throws(() => runScreens(HEAD + load(1) + 'rrn1 = 1;\nwrite sfl1;', ECRANS(), []), /déjà présent/);
 });
 
+test('WRITE sur un sous-fichier plein (SFLSIZ = SFLPAG) : fin de fichier (%EOF), pas d erreur ; compte la capacité', () => {
+  const { output } = runScreens(HEAD + `
+*in31 = *on;
+write ctl1;
+*in31 = *off;
+rrn1 = 0;
+dou %eof(ecran);
+  rrn1 += 1;
+  write sfl1;
+enddo;
+dsply %char(rrn1);
+`, ECRANS(7), []);
+  assert.deepEqual(output, ['8']);
+});
+
+test('WRITE : %EOF repasse à faux quand l écriture réussit', () => {
+  const { output } = runScreens(HEAD + `
+rrn1 = 1;
+write sfl1;
+dsply %char(%eof(ecran));
+`, ECRANS(7), []);
+  assert.deepEqual(output, ['0']);
+});
+
+test('WRITE sur un sous-fichier extensible (SFLSIZ > SFLPAG) : jamais fin de fichier', () => {
+  const { output } = runScreens(HEAD + load(10) + 'dsply %char(%eof(ecran));', ECRANS(14), []);
+  assert.deepEqual(output, ['0']);
+});
+
+test('WRITE d un rang déjà actif : statut 01021, interceptable par MONITOR', () => {
+  const { output } = runScreens(HEAD + load(2) + `
+monitor;
+  rrn1 = 2;
+  write sfl1;
+  dsply 'non intercepté';
+on-error 01021;
+  dsply 'doublon ' + %char(%status);
+endmon;
+dsply %char(rrn1);
+`, ECRANS(7), []);
+  assert.deepEqual(output, ['doublon 1021', '2']);
+});
+
+test('WRITE d un rang déjà actif non intercepté : l erreur porte le code 01021', () => {
+  assert.throws(() => runScreens(HEAD + load(1) + 'rrn1 = 1;\nwrite sfl1;', ECRANS(), []), /\(erreur 01021\)/);
+});
+
 test('READ, EXFMT, WRITE de contrôle mal utilisés : erreurs', () => {
   assert.throws(() => runScreens(HEAD + 'read sfl1;', ECRANS(), []), /SFL1.*sous-fichier/);
   assert.throws(() => runScreens(HEAD + 'exfmt sfl1;', ECRANS(), []), /SFL1.*sous-fichier/);

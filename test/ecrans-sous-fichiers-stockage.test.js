@@ -18,6 +18,21 @@ test('Subfile : write refuse rang hors 1-9999, doublon, trou, dépassement non e
   assert.equal(sf.count, 7);
 });
 
+test('Subfile : overflows signale le sous-fichier plein (fin de fichier), pas les autres refus', () => {
+  const sf = new Subfile(2, 2, false);
+  assert.equal(sf.overflows(1), false);
+  sf.write(1, rec('A'));
+  sf.write(2, rec('B'));
+  assert.equal(sf.overflows(3), true);
+  assert.equal(sf.overflows(2), false);
+  assert.equal(sf.overflows(5), false);
+  assert.equal(sf.count, 2);
+  const open = new Subfile(2, 1, true);
+  open.write(1, rec('A'));
+  open.write(2, rec('B'));
+  assert.equal(open.overflows(3), false);
+});
+
 test('Subfile : extensible, le rang dépasse la taille', () => {
   const sf = new Subfile(14, 7, true);
   for (let i = 1; i <= 20; i++) assert.equal(sf.write(i, rec(`R${i}`)), undefined);

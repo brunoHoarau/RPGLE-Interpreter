@@ -50,9 +50,11 @@ export interface Terminal {
 
 // 01299 : statut RPG « autre erreur d'E/S », code rendu par le simulateur pour tous ses statuts 2
 export const ERROR_CODE = 1299;
+// 01021 : WRITE d'un rang déjà actif du sous-fichier
+export const DUPLICATE_RRN = 1021;
 
-export function failCall(p: SpecialCall, message: string): void {
+export function failCall(p: SpecialCall, message: string, error = ERROR_CODE): void {
   p.status = '2';
-  p.error = ERROR_CODE;
+  p.error = error;
   p.message = message;
 }
