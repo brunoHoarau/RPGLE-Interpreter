@@ -133,6 +133,24 @@ test('WRITE sur un sous-fichier extensible (SFLSIZ > SFLPAG) : jamais fin de fic
   assert.deepEqual(output, ['0']);
 });
 
+test('WRITE d un rang déjà actif : statut 01021, interceptable par MONITOR', () => {
+  const { output } = runScreens(HEAD + load(2) + `
+monitor;
+  rrn1 = 2;
+  write sfl1;
+  dsply 'non intercepté';
+on-error 01021;
+  dsply 'doublon ' + %char(%status);
+endmon;
+dsply %char(rrn1);
+`, ECRANS(7), []);
+  assert.deepEqual(output, ['doublon 1021', '2']);
+});
+
+test('WRITE d un rang déjà actif non intercepté : l erreur porte le code 01021', () => {
+  assert.throws(() => runScreens(HEAD + load(1) + 'rrn1 = 1;\nwrite sfl1;', ECRANS(), []), /\(erreur 01021\)/);
+});
+
 test('READ, EXFMT, WRITE de contrôle mal utilisés : erreurs', () => {
   assert.throws(() => runScreens(HEAD + 'read sfl1;', ECRANS(), []), /SFL1.*sous-fichier/);
   assert.throws(() => runScreens(HEAD + 'exfmt sfl1;', ECRANS(), []), /SFL1.*sous-fichier/);

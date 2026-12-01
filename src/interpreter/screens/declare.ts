@@ -1,13 +1,15 @@
 // Déclaration des fichiers écran (DCL-F … WORKSTN) : variables des zones, routine SPECIAL, appels O et C
 import { FileDeclarationNode, ParameterNode } from '../../types';
-import { NotSupportedError } from '../../errors';
-import { SpecialCall } from '../../screens/protocol';
+import { NotSupportedError, RpgError } from '../../errors';
+import { DUPLICATE_RRN, SpecialCall } from '../../screens/protocol';
 import { declareFileField } from '../files/declare';
 import type { DisplayFileDefinition } from '../../screens/definition';
 import { DisplayState, InterpreterState } from '../state';
 
+// Statut de fichier interceptable (MONITOR) pour 01021 ; les autres statuts 2 restent des erreurs d'exécution
 export function displayError(file: string, call: SpecialCall): Error {
-  return new Error(`fichier écran ${file} : ${call.message ?? 'erreur'} (erreur ${String(call.error).padStart(5, '0')})`);
+  const message = `fichier écran ${file} : ${call.message ?? 'erreur'} (erreur ${String(call.error).padStart(5, '0')})`;
+  return call.error === DUPLICATE_RRN ? new RpgError(call.error, message) : new Error(message);
 }
 
 function callSpecial(s: InterpreterState, file: string, option: 'O' | 'C'): void {
