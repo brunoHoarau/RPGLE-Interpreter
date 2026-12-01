@@ -27,6 +27,7 @@ export function subfileCall(file: string, definition: DisplayFileDefinition, sub
     p.rrn = next.rrn;
     p.area = encodeArea(fields, next.record.values);
   } else if (p.option === 'SW') {
+    if (state.sf.overflows(p.rrn ?? 0)) return void (p.status = '1');   // sous-fichier plein : fin de fichier
     const message = state.sf.write(p.rrn ?? 0, recordOf(state, p));
     if (message !== undefined) failCall(p, `${op} ${name} : ${message}`);
   } else if (state.lastRrn === undefined) {

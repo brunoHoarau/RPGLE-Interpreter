@@ -25,6 +25,11 @@ export class Subfile {
     return undefined;
   }
 
+  // WRITE du rang suivant sur un sous-fichier plein non extensible : fin de fichier (%EOF), pas une erreur
+  overflows(rrn: number): boolean {
+    return !this.extensible && Number.isInteger(rrn) && rrn === this.count + 1 && rrn > this.size && rrn <= MAX_RRN;
+  }
+
   chain(rrn: number): SubfileRecord | undefined { return this.lines.get(rrn); }
 
   update(rrn: number, r: SubfileRecord): void { this.lines.set(rrn, r); }
