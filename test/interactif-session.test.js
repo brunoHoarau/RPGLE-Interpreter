@@ -79,9 +79,9 @@ test('session : source invalide -> erreur d\'analyse', { timeout: 20000 }, async
   assert.match(events[0], /^error:/);
 });
 
-test('session : un format fenêtre échoue explicitement (rendu non pris en charge dans le panneau)', { timeout: 20000 }, async () => {
+test('session : un format fenêtre est transmis au panneau avec sa géométrie', { timeout: 20000 }, async () => {
   const displays = { ECRAN: { formats: { FWIN: { window: { row: 2, col: 3, height: 5, width: 20 }, fields: [{ name: 'CODE', usage: 'B', type: 'char(6)', row: 1, col: 1 }] } } } };
   const events = await play(`${HEAD}exfmt fwin;`, { displays });
-  assert.ok(events.some(e => /^error:.*fenêtre 5250 : rendu dans le panneau non encore pris en charge \(format FWIN\)/.test(e)), events.join('|'));
-  assert.ok(!events.some(e => e.startsWith('input:')));
+  assert.ok(events.includes('input:FWIN'), events.join('|'));
+  assert.ok(!events.some(e => e.startsWith('error:')), events.join('|'));
 });

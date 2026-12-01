@@ -79,3 +79,16 @@ test('collectInput : zones modifiées seulement ; ligne tapée dans lines avec s
   const two = core.collectInput(m, new Map([['8:OPT', '4'], ['7:OPT', '1']]), 'ENTER');
   assert.deepEqual(two.lines.map(l => l.rrn), [7, 8]);
 });
+
+test('buildModel : fenêtre = positions décalées, cadre, écran dessous figé', () => {
+  const below = { file: 'E', format: 'LISTE', fields: [f('NOM', 3, 2, 4, 'B')], constants: [{ row: 1, col: 1, text: 'Liste' }] };
+  const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, title: 'Choix' }, underlying: below,
+    fields: [f('CONF', 2, 3, 1)], constants: [{ row: 1, col: 1, text: 'Ok ?' }] };
+  const m = core.buildModel(win);
+  assert.deepEqual(m.box, { row: 5, col: 10, height: 4, width: 20, title: 'Choix' });
+  assert.deepEqual(m.cells, [{ row: 5, col: 10, text: 'Ok ?' }]);
+  assert.deepEqual(m.inputs.map(i => [i.id, i.row, i.col]), [['CONF', 6, 12]]);
+  assert.deepEqual(m.under.cells, [{ row: 1, col: 1, text: 'Liste' }]);
+  assert.equal(m.under.inputs.length, 1);   // présent dans le modèle du dessous mais jamais rendu saisissable
+  assert.equal(core.buildModel(below).box, undefined);
+});

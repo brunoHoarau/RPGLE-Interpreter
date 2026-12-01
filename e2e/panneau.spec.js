@@ -58,3 +58,15 @@ test('message d\'erreur en ligne 24, bandeau de fin, bouton Arrêter', async ({ 
   await page.getByRole('button', { name: 'Arrêter' }).click();
   expect(await sent(page)).toEqual([{ type: 'stop' }]);
 });
+
+test('fenêtre : cadre, titre, écran dessous figé, seule la fenêtre est saisissable', async ({ page }) => {
+  const below = { file: 'E', format: 'LISTE', fields: [f('NOM', 3, 2, 4)], constants: [{ row: 1, col: 1, text: 'Liste' }] };
+  const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, title: 'Choix' }, underlying: below,
+    fields: [f('CONF', 2, 3, 1)], constants: [{ row: 1, col: 1, text: 'Ok ?' }] };
+  await post(page, { type: 'input', screen: win });
+  await expect(page.locator('input.field')).toHaveCount(1);
+  await expect(page.locator('[data-id="CONF"]')).toBeEnabled();
+  await expect(page.locator('.window')).toHaveCount(1);
+  await expect(page.locator('.window-title')).toHaveText(' Choix ');
+  await expect(page.locator('.cell.frozen', { hasText: 'Liste' })).toHaveCount(1);
+});

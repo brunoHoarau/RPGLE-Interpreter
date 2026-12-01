@@ -5,29 +5,39 @@
 
   // Écran reçu du simulateur -> cellules de texte fixes + zones de saisie triées (ligne, colonne)
   function buildModel(screen) {
-    const cells = screen.constants.map(c => ({ row: c.row, col: c.col, text: c.text }));
+    // Fenêtre : coordonnées relatives à la zone intérieure (origine = window.row/col) -> positions absolues
+    const w = screen.window;
+    const dr = w ? w.row - 1 : 0;
+    const dc = w ? w.col - 1 : 0;
+    const cells = screen.constants.map(c => ({ row: c.row + dr, col: c.col + dc, text: c.text }));
     const inputs = [];
     const place = (field, rrn) => {
       if (field.usage === 'O') {
-        cells.push({ row: field.row, col: field.col, text: field.value });
+        cells.push({ row: field.row + dr, col: field.col + dc, text: field.value });
         return;
       }
       const input = { id: rrn === undefined ? field.name : `${rrn}:${field.name}`, name: field.name };
       if (rrn !== undefined) input.rrn = rrn;
-      inputs.push({ ...input, row: field.row, col: field.col, length: field.length, numeric: field.numeric, value: field.value });
+      inputs.push({ ...input, row: field.row + dr, col: field.col + dc, length: field.length, numeric: field.numeric, value: field.value });
     };
     for (const field of screen.fields) place(field);
     let lastRow = 0;
     for (const row of screen.subfile ? screen.subfile.rows : []) {
       for (const field of row.fields) {
         place(field, row.rrn);
-        lastRow = Math.max(lastRow, field.row);
+        lastRow = Math.max(lastRow, field.row + dr);
       }
     }
     const end = screen.subfile && screen.subfile.end;
-    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: COLS - end.length, text: end });
+    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width : COLS) - end.length + dc, text: end });
     inputs.sort((a, b) => a.row - b.row || a.col - b.col);
-    return { cells, inputs, message: screen.message, formats: screen.formats };
+    const model = { cells, inputs, message: screen.message, formats: screen.formats };
+    if (w) {
+      // Cadre autour de la zone intérieure ; l'écran dessous reste affiché, figé (ses zones ne sont pas saisissables)
+      model.box = { row: w.row, col: w.col, height: w.height, width: w.width, title: w.title };
+      if (screen.underlying) model.under = buildModel(screen.underlying);
+    }
+    return model;
   }
 
   // Tab / Maj+Tab : zone suivante ou précédente, cyclique ; id inconnu -> première (ou dernière) zone

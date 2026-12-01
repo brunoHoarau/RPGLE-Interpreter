@@ -15,3 +15,7 @@ body { margin: 0; background: #000; color: var(--green); font-family: Consolas, 
 .key { background: #111; color: var(--green); border: 1px solid #1c5; font: inherit; padding: 2px 6px; cursor: pointer; }
 .key:hover { background: #052; }
 .key.stop { margin-left: auto; color: #ff6b6b; border-color: #a33; }
+.cell.frozen { opacity: 0.45; }
+.window { position: absolute; box-sizing: border-box; background: #000; border: 2px solid var(--green); }
+.window.frozen { opacity: 0.45; }
+.window-title { background: #000; }

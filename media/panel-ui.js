@@ -34,17 +34,46 @@
       send({ type: 'input', input: core.collectInput(model, typed, key) });
     }
 
+    function drawLayer(layer, frozen) {
+      if (layer.box) {
+        const b = layer.box;
+        const frame = el('div', frozen ? 'window frozen' : 'window');
+        frame.style.top = `calc(${b.row - 2} * var(--lh))`;
+        frame.style.left = `${b.col - 2}ch`;
+        frame.style.width = `${b.width + 2}ch`;
+        frame.style.height = `calc(${b.height + 2} * var(--lh))`;
+        screenBox.append(frame);
+        if (b.title) {
+          const title = el('span', 'cell window-title', ` ${b.title} `);
+          position(title, b.row - 1, b.col + Math.max(0, Math.floor((b.width - b.title.length - 2) / 2)));
+          screenBox.append(title);
+        }
+      }
+      for (const cell of layer.cells) {
+        const span = el('span', frozen ? 'cell frozen' : 'cell', cell.text);
+        position(span, cell.row, cell.col);
+        screenBox.append(span);
+      }
+      if (frozen) {
+        for (const field of layer.inputs) {
+          const span = el('span', 'cell frozen', field.value);
+          position(span, field.row, field.col);
+          screenBox.append(span);
+        }
+      }
+    }
+
     function render(screen, interactive) {
       model = core.buildModel(screen);
       typed = new Map();
       waiting = interactive;
       screenBox.textContent = '';
       screenBox.classList.remove('dimmed');
-      for (const cell of model.cells) {
-        const span = el('span', 'cell', cell.text);
-        position(span, cell.row, cell.col);
-        screenBox.append(span);
-      }
+      // Écrans dessous (fenêtre), du plus ancien au plus récent : figés et atténués
+      const layers = [];
+      for (let m = model.under; m; m = m.under) layers.unshift(m);
+      for (const layer of layers) drawLayer(layer, true);
+      drawLayer(model, false);
       for (const field of model.inputs) {
         const input = el('input', 'field');
         input.value = field.value;
