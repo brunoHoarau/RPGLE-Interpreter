@@ -1,5 +1,6 @@
 import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
+import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
 import { ASTNode, ProgramNode, FileOperationNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
@@ -211,6 +212,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeSelect(s, node as any);
     case 'LoopStatement':
       return executeLoop(s, node as any);
+    case 'EvalCorr':
+      return executeEvalCorr(s, node);
     case 'Clear':
       return executeClear(s, node as any);
     case 'Reset':
