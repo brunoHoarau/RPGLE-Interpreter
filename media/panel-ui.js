@@ -76,7 +76,7 @@
       drawLayer(model, false);
       for (const field of model.inputs) {
         const input = el('input', 'field');
-        input.value = field.value;
+        input.value = String(field.value).replace(/ +$/, "");
         input.maxLength = field.length;
         input.disabled = !interactive;
         input.dataset.id = field.id;
