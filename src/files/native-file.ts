@@ -71,6 +71,11 @@ export class NativeFile {
     return typeof this.source === 'function' ? this.source() : this.source;
   }
 
+  // Numéro relatif du dernier enregistrement rendu (INFDS POS(397)) ; 0 sans lecture ni après suppression
+  recordNumber(): number {
+    return this.last ? this.rows.indexOf(this.last.row) + 1 : 0;
+  }
+
   get keyed(): boolean {
     return this.keys.length > 0;
   }

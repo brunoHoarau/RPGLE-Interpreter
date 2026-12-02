@@ -59,6 +59,7 @@ test('INFDS : constructions refusées', () => {
     'dcl-f client infds(i); dcl-f client2 infds(i);',
     'dcl-f client infds(i); dcl-ds i; x *size; end-ds;',
     'dcl-f client infds(i); dcl-ds i; x char(8) pos(30); end-ds;',
+    'dcl-f client infds(i); dcl-ds i; x char(8) pos(397); end-ds;',
     'dcl-f client infds(i); dcl-ds i qualified; x *file; end-ds;',
     'dcl-ds i; x *file; end-ds;',
   ]) {
@@ -78,4 +79,11 @@ numcli = 1; clnom = 'x'; write(e) clientf; dsply %char(%status(client)); dsply %
 
 test('%STATUS(fichier) : fichier inconnu refusé, fichier écran non supporté', () => {
   assert.throws(() => parse('dsply %char(%status(nope));'), /nope/i);
+});
+
+test('INFDS : POS(397) numéro relatif de l\'enregistrement lu', () => {
+  const out = run(`dcl-f client usage(*input) infds(info);
+dcl-ds info; rrn int(10) pos(397); end-ds;
+read client; dsply %char(rrn); read client; dsply %char(rrn); chain 1 client; dsply %char(rrn);`, ctx());
+  assert.deepEqual(out, ['1', '2', '1']);
 });
