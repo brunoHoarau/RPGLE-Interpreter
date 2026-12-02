@@ -1,5 +1,5 @@
-import { ProgramNode, ExpressionNode, PrototypeNode, ParameterNode, DataTypeNode } from '../types';
-import { MockCase } from '../context';
+import { ProgramNode, ProcedureNode, ExpressionNode, PrototypeNode, ParameterNode, DataTypeNode } from '../types';
+import { MockCase, ProcedureStub } from '../context';
 import { coerce, describeType, sameDeclaredType } from '../datatypes';
 import { isDateTime } from '../datetime';
 import { Lexer } from '../lexer';
@@ -28,6 +28,50 @@ function refuseDsParameters(name: string, params: ParameterNode[]): void {
   if (param) throw new NotSupportedError(`Paramètre structure de données ${param.name.toUpperCase()} (${param.dataType.like?.kind.toUpperCase()}) de ${name}`);
 }
 
+function stubOf(s: InterpreterState, name: string): ProcedureStub | undefined {
+  const stubs = s.context.procedureStubs ?? {};
+  const key = Object.keys(stubs).find(k => k.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : stubs[key];
+}
+
+// Un bouchon doit viser une procédure du programme
+export function checkProcedureStubs(s: InterpreterState): void {
+  for (const name of Object.keys(s.context.procedureStubs ?? {})) {
+    if (!s.procedures.has(name.toLowerCase())) {
+      throw new Error(`Bouchon de procédure ${name.toUpperCase()} : aucune procédure de ce nom dans le programme`);
+    }
+  }
+}
+
+// Appel d'une procédure bouchonnée : mêmes contrôles d'arguments que la vraie, le bouchon remplace le corps.
+// Il reçoit { PARAMÈTRE: valeur } ; ce qu'il modifie d'un paramètre par référence revient à l'appelant.
+function callStub(s: InterpreterState, proc: ProcedureNode, stub: ProcedureStub, argExprs: ExpressionNode[]): any {
+  const params = proc.parameters;
+  const unsupported = params.find(p => p.dataType.typeName === 'ds' || p.likefile);
+  if (unsupported) throw new NotSupportedError(`Bouchon de ${proc.name} : paramètre ${unsupported.name.toUpperCase()} ${unsupported.likefile ? 'fichier' : 'structure de données'} non supporté`);
+  checkArgumentCount(s, proc.name, params, argExprs.length);
+  checkReferenceArguments(s, params, argExprs);
+  checkAliasedArguments(proc.name, params, argExprs);
+  const values = argExprs.map((arg, i) => coerce(valueFor(s, arg, params[i].dataType, params[i].name), params[i].dataType, params[i].name));
+  s.procedureCalls.push({ procedure: proc.name, args: values.map((value, i) => ({ name: params[i].name, value })) });
+  const given: { [name: string]: any } = {};
+  values.forEach((value, i) => { given[params[i].name.toUpperCase()] = value; });
+  const passed = { ...given };
+  const result = stub(passed);
+  argExprs.forEach((arg, i) => {
+    const p = params[i];
+    if (p.isConst || p.byValue || arg.valueType !== 'identifier') return;
+    const value = passed[p.name.toUpperCase()];
+    if (value !== given[p.name.toUpperCase()]) assignTo(s, arg.value, coerce(value, p.dataType, p.name));
+  });
+  if (!proc.returnType) {
+    if (result !== undefined) throw new Error(`Bouchon de ${proc.name} : la procédure ne renvoie pas de valeur, le bouchon ne doit rien renvoyer`);
+    return undefined;
+  }
+  if (result === undefined) throw new Error(`Bouchon de ${proc.name} : la procédure renvoie une valeur, le bouchon doit en renvoyer une`);
+  return coerce(result, proc.returnType, proc.name);
+}
+
 export function callProcedure(s: InterpreterState, name: string, argExprs: ExpressionNode[]): any {
   const proc = s.procedures.get(name.toLowerCase());
   if (!proc) {
@@ -38,6 +82,8 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   }
 
   const params = proc.parameters;
+  const stub = stubOf(s, proc.name);
+  if (stub) return callStub(s, proc, stub, argExprs);
   checkDsParameters(proc.name, params);
   checkArgumentCount(s, proc.name, params, argExprs.length);
   checkReferenceArguments(s, params, argExprs);

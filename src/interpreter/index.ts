@@ -22,6 +22,11 @@ export class Interpreter {
     return this.state.mockCalls;
   }
 
+  // Journal des appels de procédures bouchonnées (context.procedureStubs)
+  get procedureCalls() {
+    return this.state.procedureCalls;
+  }
+
   // Tables du contexte, modifiées en place par les écritures
   get tables(): ExecutionContext['tables'] {
     return this.state.context.tables;

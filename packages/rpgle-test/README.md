@@ -50,7 +50,24 @@ session.close();
 
 Une erreur levée pendant un appel de session (erreur RPG, paramètre inconnu, procédure inconnue) n'invalide pas la session : l'appel suivant est possible. L'état n'est pas annulé : les modifications faites avant l'erreur (globales, écritures) restent visibles.
 
-Un module `ctl-opt nomain` se teste de la même façon. Limites : une procédure du même programme ne peut pas être bouchonnée (`programs` ne remplace que les appels `EXTPGM`) ; un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
+Un module `ctl-opt nomain` se teste de la même façon. Limites : un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
+
+### Bouchonner une procédure du même programme
+
+`programs` ne remplace que les appels `EXTPGM` ; pour une procédure du même source, utilisez `procedures` : une fonction qui remplace le corps de la procédure, uniquement pour ce test.
+
+```js
+const pgm = rpg.load('facture.rpgle', {
+  procedures: {
+    taxe: ({ BASE }) => BASE / 2,                 // reçoit { NOM_DU_PARAMÈTRE: valeur }, renvoie la valeur de retour
+    majore: params => { params.TOTAL = 1000; },   // modifie un paramètre passé par référence
+  },
+});
+await pgm.proc('facture').call({ ht: 100 });
+expect(pgm.calls('taxe')).toEqual([{ BASE: 100 }]);   // appels reçus, dans l'ordre
+```
+
+Le bouchon ne reçoit que les paramètres passés (un `*NOPASS` omis est absent). Il doit renvoyer une valeur si la procédure en renvoie une, et rien sinon. Un paramètre `CONST` ou `VALUE` modifié n'a aucun effet chez l'appelant. Refusés : un nom qui n'est pas une procédure du programme, un paramètre structure de données ou fichier. Dans une session, les appels du bouchon s'accumulent.
 
 ## Écrans DDS
 

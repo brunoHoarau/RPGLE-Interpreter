@@ -1,11 +1,14 @@
-const { callsOf } = require('./context');
+const { callsOf, procedureCallsOf } = require('./context');
 
-// Lecture de l'état d'un interpréteur (this.interpreter, this.mockNames) : partagée par Program et Session
+// Lecture de l'état d'un interpréteur (this.interpreter, this.mockNames, this.stubNames) : partagée par Program et Session
 class Inspectable {
   // Paramètres de chaque appel du bouchon
   calls(name) {
+    if (this.stubNames.includes(name.toUpperCase())) {
+      return procedureCallsOf(this.interpreter ? this.interpreter.procedureCalls : [], name);
+    }
     if (!this.mockNames.includes(name.toUpperCase())) {
-      throw new Error(`bouchon ${name} inconnu : déclarez-le dans programs`);
+      throw new Error(`bouchon ${name} inconnu : déclarez-le dans programs (programme appelé) ou procedures (procédure du programme)`);
     }
     return callsOf(this.interpreter ? this.interpreter.mockCalls : [], name);
   }

@@ -21,7 +21,9 @@ class Program extends Inspectable {
     this.options = options;
     this.source = fs.readFileSync(this.file, 'utf8');
     // Valide les bouchons dès le load et retient leurs noms
-    this.mockNames = Object.keys(buildContext(options).programs);
+    const context = buildContext(options);
+    this.mockNames = Object.keys(context.programs);
+    this.stubNames = Object.keys(context.procedureStubs);
   }
 
   // Écrans vus (affichés ou attendus) lors du dernier call
