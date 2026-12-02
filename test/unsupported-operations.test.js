@@ -38,7 +38,7 @@ test('écriture : constructions non supportées refusées', () => {
 test('DCL-F : périphériques et mots-clés non supportés refusés', () => {
   for (const src of [
     'dcl-f etat printer;', 'dcl-f f special;',
-    'dcl-f client qualified;', 'dcl-f client alias;', 'dcl-f client block(*no);',
+    'dcl-f client alias;', 'dcl-f client block(*no);',
   ]) {
     assert.throws(() => parse(src), NOT_SUPPORTED, src);
   }

@@ -41,7 +41,11 @@ export function parseLikeDs(p: ParserState, keyword: Token): DsLike {
 // Après le mot LIKEREC : ( format {: *ALL | *INPUT | *OUTPUT | *KEY} )
 export function parseLikeRec(p: ParserState): DsLike {
   p.expect(TokenType.LPAREN);
-  const format = p.expectName().value.toUpperCase();
+  let format = p.expectName().value.toUpperCase();
+  if (p.check(TokenType.DOT)) {   // fichier.format (fichier QUALIFIED)
+    p.advance();
+    format += `.${p.expectName().value.toUpperCase()}`;
+  }
   let usage: DsLike['usage'] = 'input';
   if (p.check(TokenType.COLON)) {
     p.advance();

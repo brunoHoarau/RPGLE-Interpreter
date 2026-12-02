@@ -230,6 +230,7 @@ export interface FileDeclarationNode {
   indds?: string;                                  // INDDS(nom) : structure des indicateurs, en majuscules
   sfile?: { format: string; rrn: string }[];       // SFILE(format:variable de rang), en majuscules
   rename?: { from: string; to: string };           // RENAME(format:nouveau), majuscules
+  qualified?: boolean;                             // QUALIFIED : formats nommés fichier.format, pas de zones globales
   prefix?: { text: string; count?: number };       // PREFIX(texte[:n]), texte en majuscules sans apostrophes
   extfile?: string;                                // EXTFILE : nom de table en majuscules, bibliothèque retirée, ou '*EXTDESC'
   extdesc?: string;                                // EXTDESC : idem

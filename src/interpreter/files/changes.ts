@@ -54,8 +54,9 @@ export function checkFileChange(s: InterpreterState, node: FileOperationNode, st
   const file = state.file;
   const op = node.operation.toUpperCase();
   if (node.operation === 'write' || node.operation === 'update') {
-    if (node.file.toUpperCase() !== file.format) {
-      throw new Error(`${op} attend le nom du format ${file.format} du fichier ${file.name}`);
+    const expected = state.qualified ? `${state.name}.${file.format}` : file.format;
+    if (node.file.toUpperCase() !== expected) {
+      throw new Error(`${op} attend le nom du format ${expected} du fichier ${file.name}`);
     }
   }
   const needed = { write: 'output', update: 'update', delete: 'delete' } as { [op: string]: 'output' | 'update' | 'delete' | undefined };

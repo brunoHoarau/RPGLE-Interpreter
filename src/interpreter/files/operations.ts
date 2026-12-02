@@ -42,8 +42,8 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
   if (node.fields) fieldsToUpdate(s, node, fileState(s, node.file));
   const key = node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
   const state = fileState(s, node.file);
-  if (state.local && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
-    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier local n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
+  if ((state.local || state.qualified) && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
+    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier ${state.qualified ? 'QUALIFIED' : 'local'} n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
   }
   if (!node.extender?.error) {
     try {

@@ -21,6 +21,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let extfile: string | undefined;
   let extdesc: string | undefined;
   let workstn = false;
+  let qualified = false;
   let indds: string | undefined;
   let infds: string | undefined;
   let indddsToken: Token | undefined;
@@ -48,6 +49,8 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       }
     } else if (lower === 'keyed') {
       keyed = true;
+    } else if (lower === 'qualified') {
+      qualified = true;
     } else if (lower === 'usropn') {
       usropn = true;
     } else if (lower === 'usage') {
@@ -137,7 +140,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     if (usage?.update || usage?.delete) {
       throw new Error(`USAGE *UPDATE ou *DELETE impossible sur un fichier écran ${key} : *INPUT et *OUTPUT seulement (ligne ${given.get('usage')?.line ?? start.line})`);
     }
-    for (const word of ['keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn']) {
+    for (const word of ['keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified']) {
       const token = given.get(word);
       if (token) throw unsupported(`${word.toUpperCase()} sur un fichier écran`, token);
     }
@@ -155,6 +158,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   if (indds !== undefined) node.indds = indds;
   if (infds !== undefined) node.infds = infds;
   if (sfile.length > 0) node.sfile = sfile;
+  if (qualified) node.qualified = true;
   if (rename) node.rename = rename;
   if (prefix) node.prefix = prefix;
   if (extfile !== undefined) node.extfile = extfile;
@@ -287,6 +291,12 @@ export function parseFileOperation(p: ParserState): FileOperationNode {
   }
 
   const fileToken = p.expectName();
+  let qualifier: string | undefined;
+  if (p.check(TokenType.DOT)) {   // fichier.format (fichier QUALIFIED)
+    p.advance();
+    qualifier = fileToken.value;
+    fileToken.value = `${fileToken.value}.${p.expectName().value}`;
+  }
   let resultDs: string | undefined;
   let fields: string[] | undefined;
   if (!p.check(TokenType.SEMICOLON)) {
@@ -309,9 +319,9 @@ export function parseFileOperation(p: ParserState): FileOperationNode {
     }
   }
   p.advance();
-  requireFile(p, fileToken.value, fileToken.line, false);
+  requireFile(p, qualifier ?? fileToken.value, fileToken.line, false);
   if (READ_OPERATIONS.has(operation)) {
-    const usage = p.fileUsage.get(fileToken.value.toUpperCase());
+    const usage = p.fileUsage.get((qualifier ?? fileToken.value).toUpperCase());
     if (usage && !usage.input) {
       throw new Error(`Fichier ${fileToken.value.toUpperCase()} ouvert en sortie seule : ${opName} impossible (ligne ${opToken.line})`);
     }
