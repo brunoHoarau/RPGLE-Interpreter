@@ -13,7 +13,14 @@ export const isFileStatus = (status: number) => status >= 1000 && status <= 1999
 
 export function fileState(s: InterpreterState, name: string): FileState {
   const state = s.files.get(name.toUpperCase());
-  if (!state) throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu`);
+  if (!state) {
+    const [file] = name.toUpperCase().split('.');
+    // Notation qualifiée sur un fichier non qualifié (RNF7591), sinon nom inconnu, y compris un format non qualifié d'un fichier qualifié (RNF7030)
+    if (name.includes('.') && s.files.get(file) && !s.files.get(file)!.qualified) {
+      throw new Error(`${name.toUpperCase()} : le fichier ${file} n'est pas qualifié, la notation fichier.format est refusée (RNF7591)`);
+    }
+    throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu (RNF7030)`);
+  }
   return state;
 }
 
@@ -42,8 +49,9 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
   if (node.fields) fieldsToUpdate(s, node, fileState(s, node.file));
   const key = node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
   const state = fileState(s, node.file);
-  if (state.local && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
-    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier local n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
+  if (state.template) throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : le fichier ${state.name} est déclaré TEMPLATE, aucune entrée-sortie (modèle de LIKEFILE)`);
+  if ((state.local || state.qualified) && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
+    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier ${state.qualified ? 'QUALIFIED' : 'local'} n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
   }
   if (!node.extender?.error) {
     try {

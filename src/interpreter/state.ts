@@ -45,6 +45,8 @@ export interface FileState {
   name: string;               // nom du fichier en majuscules
   status: number;             // statut de la dernière opération (%STATUS(fichier), *STATUS de l'INFDS)
   infds?: string;             // INFDS(nom), en majuscules
+  template?: boolean;         // TEMPLATE : aucune entrée-sortie
+  qualified?: boolean;        // QUALIFIED : pas de zones, format nommé fichier.format
   local?: boolean;            // DCL-F d'une procédure : pas de zones, DS résultat obligatoire
 }
 

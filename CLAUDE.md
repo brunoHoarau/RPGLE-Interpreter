@@ -23,7 +23,7 @@ source → src/lexer.ts → src/parser/ (AST, types dans src/types.ts) → src/i
 | `src/parser/constants.ts` | Tables : opcodes refusés, `BUILTIN_ARITY`, BIF sans argument, valeurs spéciales |
 | `src/parser/declarations/` | dcl-s, dcl-c, dcl-ds, mots-clés de déclaration, types de données |
 | `src/parser/procedures.ts` | dcl-proc, dcl-pr, dcl-pi, paramètres |
-| `src/parser/files.ts` | dcl-f, USAGE, opérations fichier (CHAIN, READ…) |
+| `src/parser/files.ts`, `file-operations.ts` | dcl-f (USAGE, QUALIFIED, TEMPLATE, LIKEFILE) ; opérations fichier (CHAIN, READ…) |
 | `src/parser/statements/` | `statement.ts` = aiguillage des instructions ; `control.ts` (if/select/do/for/monitor) ; `assignment.ts` ; `io.ts` (dsply, SQL) |
 | `src/parser/expressions/` | `operators.ts` (précédence) ; `primary.ts` (littéraux, noms, appels de BIF) |
 | `src/interpreter/index.ts` | `Interpreter` (API publique) ; état dans `state.ts` |

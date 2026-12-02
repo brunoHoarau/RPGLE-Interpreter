@@ -63,7 +63,8 @@ function select(fields: FieldLayout[], keys: string[], usage: DsLike['usage'], w
 export function formatLayout(s: InterpreterState, format: string, usage: DsLike['usage']): FormatLayout {
   if (s.displays.has(format)) throw new NotSupportedError(`LIKEREC(${format}) : ${format} est un format de fichier écran`);
   const state = s.files.get(format);
-  if (!state || state.file.format !== format) {
+  const expected = state?.qualified ? `${state.name}.${state.file.format}` : state?.file.format;
+  if (!state || expected !== format) {
     throw new Error(`LIKEREC(${format}) : ${format} n'est pas le format d'un fichier déclaré par DCL-F`);
   }
   const program = (zone: string) => state.variables.get(zone) ?? zone;
