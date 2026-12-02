@@ -20,6 +20,7 @@
 
     let model = { inputs: [], cells: [] };
     let typed = new Map();
+    let lastFocus;           // { id, offset } : dernière zone focalisée et position du curseur dans la zone
     let waiting = false;     // un écran 'input' attend la réponse de l'opérateur
 
     const position = (node, row, col) => {
@@ -30,8 +31,10 @@
     function submit(key) {
       if (!waiting) return;
       waiting = false;
+      // Curseur (INFDS POS(370)) : dernière position connue dans une zone, même si un bouton de touche a pris le focus
+      const cursor = lastFocus ? core.cursorFor(model, lastFocus.id, lastFocus.offset) : undefined;
       screenBox.querySelectorAll('input').forEach(i => { i.disabled = true; });
-      send({ type: 'input', input: core.collectInput(model, typed, key) });
+      send({ type: 'input', input: core.collectInput(model, typed, key, cursor) });
     }
 
     function drawLayer(layer, frozen) {
@@ -66,6 +69,7 @@
     function render(screen, interactive) {
       model = core.buildModel(screen);
       typed = new Map();
+      lastFocus = undefined;
       waiting = interactive;
       screenBox.textContent = '';
       screenBox.classList.remove('dimmed');
@@ -88,6 +92,8 @@
           if (field.numeric) input.value = core.filterNumeric(input.value);
           typed.set(field.id, input.value);
         });
+        const remember = () => { lastFocus = { id: field.id, offset: input.selectionStart || 0 }; };
+        for (const name of ['focus', 'click', 'keyup', 'input']) input.addEventListener(name, remember);
         screenBox.append(input);
       }
       if (model.message) {

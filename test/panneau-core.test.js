@@ -101,3 +101,25 @@ test('buildModel : message ERRMSG (premier) en ligne 24 ; l\'erreur de saisie re
   s.message = 'Erreur de saisie';
   assert.equal(core.buildModel(s).message, 'Erreur de saisie');
 });
+
+test('cursorFor : ligne et colonne du curseur (1-based) dans la zone focalisée, décalage borné à la zone', () => {
+  const m = core.buildModel(SCREEN());
+  assert.deepEqual(core.cursorFor(m, 'CODE', 0), { row: 3, col: 10 });
+  assert.deepEqual(core.cursorFor(m, 'CODE', 2), { row: 3, col: 12 });
+  assert.deepEqual(core.cursorFor(m, 'CODE', 6), { row: 3, col: 15 });     // curseur après le dernier caractère : reste dans la zone
+  assert.deepEqual(core.cursorFor(m, '8:OPT', 0), { row: 8, col: 3 });
+  assert.equal(core.cursorFor(m, 'INCONNU', 0), undefined);
+  assert.equal(core.cursorFor(m, undefined, 0), undefined);
+});
+
+test('cursorFor : zone d’une fenêtre en position absolue', () => {
+  const screen = { ...SCREEN(), window: { row: 5, col: 10, height: 8, width: 30 }, subfile: undefined,
+    fields: [f('CODE', 2, 4, 6)] };
+  assert.deepEqual(core.cursorFor(core.buildModel(screen), 'CODE', 1), { row: 6, col: 14 });
+});
+
+test('collectInput : le curseur fourni est joint à la saisie', () => {
+  const m = core.buildModel(SCREEN());
+  assert.deepEqual(core.collectInput(m, new Map(), 'ENTER', { row: 3, col: 12 }), { key: 'ENTER', fields: {}, cursor: { row: 3, col: 12 } });
+  assert.equal('cursor' in core.collectInput(m, new Map(), 'ENTER'), false);
+});
