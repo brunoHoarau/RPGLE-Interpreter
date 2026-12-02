@@ -11,6 +11,8 @@ export interface TableDefinition {
   columns: ColumnDefinition[];
   data: any[];
   keys?: string[];   // Clés du fichier logique/physique, en majuscules
+  pfile?: string;    // Fichier logique : nom du fichier physique dont il partage zones, données, verrous (columns et data absents)
+  descend?: string[]; // Zones clés triées en ordre décroissant (DESCEND de DDS), en majuscules
   format?: string;   // Nom du format d'enregistrement, en majuscules
   unique?: boolean;  // Clé unique : un WRITE avec une clé déjà présente est refusé
   deletedRows?: boolean; // Positionné par un DELETE SQL : les numéros d'enregistrement ne sont plus fiables
@@ -87,11 +89,14 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
 // Normalise le format des tables : tableau de lignes, ou { schema, data }
 function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableDefinition } {
   const result: { [name: string]: TableDefinition } = {};
+  const logical: { [name: string]: any } = {};
 
   for (const tableName in raw) {
     const table = raw[tableName];
 
-    if (table && table.schema && Array.isArray(table.data)) {
+    if (table && table.pfile !== undefined) {
+      logical[tableName.toUpperCase()] = table;
+    } else if (table && table.schema && Array.isArray(table.data)) {
       const columns: ColumnDefinition[] = [];
       for (const colName in table.schema) {
         // Le type reste un texte : il n'est validé qu'à la déclaration DCL-F
@@ -132,7 +137,44 @@ function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableD
     }
   }
 
+  for (const name in logical) result[name] = logicalTable(name, logical[name], result, sourcePath);
   return result;
+}
+
+// Fichier logique : { pfile, keys, format?, unique?, descend? } ; zones et lignes viennent du fichier physique
+// (accès par getters : un DELETE SQL remplace le tableau de lignes du physique)
+function logicalTable(name: string, raw: any, tables: { [name: string]: TableDefinition }, sourcePath: string): TableDefinition {
+  const where = `Fichier logique '${name}' de ${sourcePath}`;
+  if (raw.schema !== undefined || raw.data !== undefined) throw new Error(`${where} : pfile exclut "schema" et "data"`);
+  const pfile = String(raw.pfile).toUpperCase();
+  const physical = tables[pfile];
+  if (!physical) {
+    throw new Error(`${where} : le fichier physique ${pfile} est absent de tables.json ou n'est pas un fichier physique (un fichier logique ne peut pas reposer sur un autre)`);
+  }
+  const names = (value: any, what: string): string[] => {
+    if (!Array.isArray(value) || !value.every((k: any) => typeof k === 'string')) throw new Error(`${where} : "${what}" doit être une liste de noms de zones`);
+    return value.map((k: string) => k.toUpperCase());
+  };
+  const keys = names(raw.keys, 'keys');
+  if (keys.length === 0) throw new Error(`${where} : "keys" ne peut pas être vide`);
+  for (const key of keys) if (!physical.columns.some(c => c.name === key)) throw new Error(`${where} : clé '${key}' absente de ${pfile}`);
+  const view: any = { pfile, keys };
+  if (raw.descend !== undefined) {
+    view.descend = names(raw.descend, 'descend');
+    for (const d of view.descend) if (!keys.includes(d)) throw new Error(`${where} : zone '${d}' de "descend" absente de "keys"`);
+  }
+  if (raw.format !== undefined) {
+    if (typeof raw.format !== 'string' || raw.format.trim() === '') throw new Error(`${where} : "format" doit être un nom`);
+    view.format = raw.format.toUpperCase();
+  }
+  if (raw.unique !== undefined) {
+    if (typeof raw.unique !== 'boolean') throw new Error(`${where} : "unique" doit être vrai ou faux`);
+    view.unique = raw.unique;
+  }
+  for (const key of ['columns', 'data', 'locks', 'revision', 'deletedRows']) {
+    Object.defineProperty(view, key, { get: () => (physical as any)[key], set: v => { (physical as any)[key] = v; }, enumerable: true });
+  }
+  return view;
 }
 
 // Contexte vide par défaut

@@ -16,10 +16,28 @@ export interface FormatLayout {
   origin: DsOrigin;
 }
 
+const logicalViews = new WeakMap<TableDefinition, TableDefinition>();
+
+// Fichier logique (pfile) : vue partageant zones, lignes, verrous et révision du fichier physique ;
+// clés, format, unicité et ordre (descend) lui sont propres. La vue est unique par table (comparaison d'identité).
+function logicalView(s: InterpreterState, def: TableDefinition, name: string): TableDefinition {
+  let view = logicalViews.get(def);
+  if (view) return view;
+  const physical = findTable(s, def.pfile!.toUpperCase());
+  if (physical.pfile) throw new Error(`Fichier logique ${name} : ${def.pfile} est lui-même un fichier logique`);
+  view = { ...def } as TableDefinition;
+  for (const key of ['columns', 'data', 'locks', 'revision', 'deletedRows'] as const) {
+    Object.defineProperty(view, key, { get: () => physical[key], set: v => { (physical as any)[key] = v; }, enumerable: true });
+  }
+  logicalViews.set(def, view);
+  return view;
+}
+
 export function findTable(s: InterpreterState, tableName: string): TableDefinition {
   const key = Object.keys(s.context.tables).find(n => n.toUpperCase() === tableName);
   if (key === undefined) throw new Error(`Fichier ${tableName} absent de context/tables.json`);
-  return s.context.tables[key];
+  const def = s.context.tables[key];
+  return def.pfile ? logicalView(s, def, tableName) : def;
 }
 
 // Zones d'une table décrite dans tables.json (types lus comme pour DCL-F)

@@ -156,8 +156,9 @@ export function searchKey(f: NativeFile, key: any[]): any[] {
 export function compare(f: NativeFile, a: any[], b: any[]): number {
   const n = Math.min(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    if (a[i] < b[i]) return -1;
-    if (a[i] > b[i]) return 1;
+    const sign = f.descending[i] ? -1 : 1;
+    if (a[i] < b[i]) return -sign;
+    if (a[i] > b[i]) return sign;
   }
   return 0;
 }
