@@ -163,7 +163,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   s.files.set(name, state);
   s.files.set(node.qualified ? `${name}.${format}` : format, state);
 
-  if (!local && !node.qualified) for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
+  if (!local && !node.qualified && !node.template) for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
 }
 
 // Zone d'un fichier (base ou écran) : variable du programme, partagée avec les autres fichiers de même type

@@ -71,21 +71,40 @@ read c1 a; read c2 b; dsply a.clnom; dsply b.clnom;`, ctx());
   assert.deepEqual(out, ['Dupont', 'Ancien']);
 });
 
-test('LIKEFILE : usage et KEYED hérités du modèle, ses propres mots-clés prioritaires', () => {
-  const out = run(TPL + `dcl-f c1 likefile(modele) extfile('CLIENT');
-dcl-ds a likerec(c1.clientf : *all);
-a.numcli = 5; a.clnom = 'Neuf'; write c1.clientf a; chain 5 c1 a; dsply a.clnom;`, ctx());
+test('LIKEFILE : USAGE et KEYED hérités du modèle ; EXTFILE absent = fichier du nom de l’enfant, pas celui du modèle', () => {
+  const out = run(TPL + `dcl-f client likefile(modele);
+dcl-ds a likerec(client.clientf : *all);
+a.numcli = 5; a.clnom = 'Neuf'; write client.clientf a; chain 5 client a; dsply a.clnom;`, ctx());
   assert.deepEqual(out, ['Neuf']);
-  assert.throws(() => run(TPL + `dcl-f c1 likefile(modele) usage(*input) extfile('CLIENT');
-dcl-ds a likerec(c1.clientf : *all); write c1.clientf a;`, ctx()), /USAGE\(\*OUTPUT\)/);
+  assert.throws(() => run(TPL + `dcl-f c1 likefile(modele);`, ctx()), /C1/);
+});
+
+test('LIKEFILE : mots-clés imposés par le modèle ou implicites refusés', () => {
+  for (const word of ['usage(*input)', 'keyed', 'rename(clientf:cf)', 'prefix(x_)', "extdesc('ARCHIVE')", 'qualified']) {
+    assert.throws(() => parse(TPL + `dcl-f c1 likefile(modele) ${word} extfile('CLIENT');`), /LIKEFILE/, word);
+  }
+});
+
+test('TEMPLATE : pas implicitement qualifié, aucune zone ; QUALIFIED explicite qualifie ses formats', () => {
+  const out = run(`dcl-f modele keyed template extdesc('CLIENT');
+dcl-ds a likerec(clientf);
+dcl-f client keyed qualified;
+dcl-ds b likerec(client.clientf);
+read client b; dsply b.clnom;`, ctx());
+  assert.deepEqual(out, ['Dupont']);
+  assert.throws(() => run(`dcl-f modele keyed template qualified extdesc('CLIENT'); dcl-ds a likerec(clientf);`, ctx()), /CLIENTF/);
+});
+
+test('notation qualifiée sur un fichier non qualifié : RNF7591 ; format non qualifié d’un fichier qualifié : RNF7030', () => {
+  assert.throws(() => run(`dcl-f client keyed usage(*input:*output); dcl-ds a likerec(clientf : *all); write client.clientf a;`, ctx()), /RNF7591/);
+  assert.throws(() => run(HEAD + `write clientf cli;`, ctx()), /RNF7030/);
 });
 
 test('TEMPLATE : aucune entrée-sortie sur le modèle', () => {
-  assert.throws(() => run(TPL + `dcl-ds a likerec(modele.clientf); read modele a;`, ctx()), /TEMPLATE|modèle/i);
+  assert.throws(() => run(TPL + `dcl-ds a likerec(clientf); read modele a;`, ctx()), /TEMPLATE|modèle/i);
 });
 
-test('LIKEFILE : refus (EXTFILE absent, fichier non TEMPLATE, modèle inconnu, WORKSTN)', () => {
-  assert.throws(() => parse(TPL + `dcl-f c1 likefile(modele);`), NOT_SUPPORTED);
+test('LIKEFILE : refus (fichier non TEMPLATE, modèle inconnu, WORKSTN)', () => {
   assert.throws(() => parse(`dcl-f client keyed; dcl-f c1 likefile(client) extfile('CLIENT');`), /TEMPLATE/);
   assert.throws(() => parse(`dcl-f c1 likefile(inconnu) extfile('CLIENT');`), /inconnu/i);
   assert.throws(() => parse(`dcl-f ecran workstn template;`), NOT_SUPPORTED);

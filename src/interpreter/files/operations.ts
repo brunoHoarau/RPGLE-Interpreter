@@ -13,7 +13,14 @@ export const isFileStatus = (status: number) => status >= 1000 && status <= 1999
 
 export function fileState(s: InterpreterState, name: string): FileState {
   const state = s.files.get(name.toUpperCase());
-  if (!state) throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu`);
+  if (!state) {
+    const [file] = name.toUpperCase().split('.');
+    // Notation qualifiée sur un fichier non qualifié (RNF7591), sinon nom inconnu, y compris un format non qualifié d'un fichier qualifié (RNF7030)
+    if (name.includes('.') && s.files.get(file) && !s.files.get(file)!.qualified) {
+      throw new Error(`${name.toUpperCase()} : le fichier ${file} n'est pas qualifié, la notation fichier.format est refusée (RNF7591)`);
+    }
+    throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu (RNF7030)`);
+  }
   return state;
 }
 

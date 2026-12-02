@@ -155,17 +155,20 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     }
   }
   if (likefile) {
-    // Le modèle donne la description (EXTDESC), KEYED, USAGE, RENAME et PREFIX ; la table de données est celle d'EXTFILE
-    // (valeur par défaut IBM i non vérifiée : EXTFILE obligatoire)
-    if (extfile === undefined) throw unsupported(`LIKEFILE(${likefile.name.toUpperCase()}) sans EXTFILE (fichier externe par défaut non vérifié)`, given.get('likefile')!);
-    keyed = keyed || likefile.keyed;
-    usage ??= likefile.usage;
-    extdesc ??= likefile.extdesc ?? likefile.name.toUpperCase();
-    rename ??= likefile.rename;
-    prefix ??= likefile.prefix;
+    // Règles IBM i de LIKEFILE : USAGE, KEYED, RENAME, PREFIX et EXTDESC sont imposés par le modèle ; QUALIFIED est implicite ;
+    // EXTFILE est repris du modèle mais, absent ici, le fichier externe est celui du nom du fichier (jamais celui du modèle)
+    for (const word of ['usage', 'keyed', 'rename', 'prefix', 'extdesc', 'qualified']) {
+      const token = given.get(word);
+      if (token) throw new Error(`${word.toUpperCase()} ne peut pas être précisé avec LIKEFILE(${likefile.name.toUpperCase()}) : `
+        + `${word === 'qualified' ? 'le fichier est implicitement qualifié' : 'imposé par le modèle'} (ligne ${token.line})`);
+    }
+    keyed = likefile.keyed;
+    usage = likefile.usage;
+    extdesc = likefile.extdesc ?? likefile.name.toUpperCase();
+    rename = likefile.rename;
+    prefix = likefile.prefix;
     qualified = true;
   }
-  if (template) qualified = true;
   p.expect(TokenType.SEMICOLON);
   if (infds !== undefined) p.infdsNames.set(infds.toLowerCase(), key);
   if (infds !== undefined && local) p.localInfds.add(infds.toLowerCase());
