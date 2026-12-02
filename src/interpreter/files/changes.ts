@@ -19,7 +19,7 @@ export function checkFileChanges(s: InterpreterState, node: any): void {
     return;
   }
   if (node === null || typeof node !== 'object') return;
-  if (node.type === 'Procedure' && node.files?.length) return; // fichiers locaux : contrôlés à chaque appel
+  if (node.type === 'Procedure' && (node.files?.length || node.parameters?.some((p: any) => p.likefile))) return; // fichiers locaux et paramètres fichier : contrôlés à chaque appel
   // Fichiers écran : opérations contrôlées à l'exécution (interpreter/screens/operations.ts)
   if (node.type === 'FileOperation' && s.displays.has(String(node.file).toUpperCase())) return;
   if (node.type === 'FileOperation') {
@@ -54,8 +54,10 @@ export function checkFileChange(s: InterpreterState, node: FileOperationNode, st
   const file = state.file;
   const op = node.operation.toUpperCase();
   if (node.operation === 'write' || node.operation === 'update') {
+    // Qualifié : le préfixe est le fichier ou le paramètre fichier qui le désigne (déjà résolu par fileState)
+    const written = node.file.toUpperCase();
     const expected = state.qualified ? `${state.name}.${file.format}` : file.format;
-    if (node.file.toUpperCase() !== expected) {
+    if (state.qualified ? written.split('.')[1] !== file.format : written !== expected) {
       throw new Error(`${op} attend le nom du format ${expected} du fichier ${file.name}`);
     }
   }

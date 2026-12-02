@@ -1,5 +1,5 @@
 import { TokenType, ASTNode, DataTypeNode, ParameterNode, FileDeclarationNode } from '../types';
-import { parseFileDeclaration } from './files';
+import { parseFileDeclaration, parseLikefileModel } from './files';
 import { ParserState, newSubScope } from './state';
 import { unsupported } from './constants';
 import { parseVariableDeclaration, parseConstantDeclaration, rememberDateTime } from './declarations/variables';
@@ -102,6 +102,11 @@ export function parseProcedureInterface(p: ParserState): { returnType?: DataType
   p.skipToSemicolon();
 
   parameters.forEach(param => {
+    if (param.likefile) {
+      // Le paramètre est un fichier dans la procédure (qualifié, usage du modèle)
+      p.fileNames.add(param.name.toUpperCase());
+      p.fileUsage.set(param.name.toUpperCase(), p.fileTemplates.get(param.likefile)!.usage);
+    }
     rememberDateTime(p, param.name, param.dataType);
     if (param.dataType.like) rememberDsLike(p, param.name, param.dataType.like);
     if (param.isConst) p.readOnlyNames.set(param.name.toLowerCase(), 'un paramètre CONST');
@@ -114,7 +119,11 @@ export function parseParameter(p: ParserState, position: number, allowUnnamed: b
   const unnamed = allowUnnamed && p.check(TokenType.SPECIAL_VALUE) && p.peek().value.toLowerCase() === '*n';
   if (unnamed) p.advance();
   const name = unnamed ? `*N(${position})` : p.expectName().value;
-  const dataType: DataTypeNode = isDsLikeParameter(p) ? parseDsLikeParameter(p) : parseDataType(p);
+  const likefile = p.peek().value.toLowerCase() === 'likefile' && p.peekNext()?.type === TokenType.LPAREN;
+  if (likefile) p.advance();
+  const model = likefile ? parseLikefileModel(p) : undefined;
+  const dataType: DataTypeNode = model ? { type: 'DataType', typeName: 'file' }
+    : isDsLikeParameter(p) ? parseDsLikeParameter(p) : parseDataType(p);
   let isConst = false;
   let byValue = false;
   const options: string[] = [];
@@ -122,6 +131,9 @@ export function parseParameter(p: ParserState, position: number, allowUnnamed: b
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const token = p.advance();
     const keyword = token.value.toLowerCase();
+    if (model && ['const', 'value', 'options'].includes(keyword)) {
+      throw unsupported(`${keyword.toUpperCase()} avec un paramètre LIKEFILE(${model.name.toUpperCase()}) (un fichier se passe par référence, sans option)`, token);
+    }
     if (keyword === 'const') {
       isConst = true;
     } else if (keyword === 'value') {
@@ -143,7 +155,9 @@ export function parseParameter(p: ParserState, position: number, allowUnnamed: b
   }
   p.expect(TokenType.SEMICOLON);
 
-  return { type: 'Parameter', name, dataType, isConst, byValue, options };
+  const param: ParameterNode = { type: 'Parameter', name, dataType, isConst, byValue, options };
+  if (model) param.likefile = model.name.toUpperCase();
+  return param;
 }
 
 // dcl-pr nom [type-retour] [EXTPGM['nom'] | EXTPROC['nom']] ; paramètres... end-pr;
