@@ -153,7 +153,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => table.data,
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0,
       updatable: node.usage.update || node.usage.delete, uniqueKeys: table.unique ? table.keys : undefined,
-      locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });
+      descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });
   const duplicate = file.duplicateKey();
   if (duplicate) {
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);

@@ -21,6 +21,7 @@ export class NativeFile {
   // Cache : clé de tri par ligne (recalculée si une zone clé change), ordre trié par tableau source
   keys_ = new WeakMap<object, KeyEntry>();
   recomputed = false;
+  descending: boolean[];
   sorted: { source: any[]; length: number; revision: number | undefined; items: Item[] } | undefined;
   generation = 0;
   // Dernier enregistrement rendu (la position reste sur lui) et sa clé d'accès au moment de la lecture
@@ -43,17 +44,22 @@ export class NativeFile {
   // options.updatable : fichier ouvert en mise à jour (les lectures réussies verrouillent l'enregistrement)
   // options.uniqueKeys : zones de la clé unique de la table, contrôlées à l'écriture même sans accès par clé
   // options.locks : registre des verrous, partagé par toutes les ouvertures d'une même table
+  // options.descending : zones clés en ordre décroissant (DESCEND) ; le numéro d'arrivée reste croissant (FIFO)
   // options.changed : appelé après chaque WRITE, UPDATE ou DELETE réussi (fait avancer la revision des autres ouvertures)
   constructor(readonly name: string, readonly format: string, readonly fields: FieldDefinition[],
               readonly keys: string[], readonly source: any[] | (() => any[]),
               readonly options: { rowsDeleted?: () => boolean; revision?: () => number; updatable?: boolean;
                                  uniqueKeys?: string[]; locks?: WeakMap<object, NativeFile>;
-                                 changed?: () => void } = {}) {
+                                 changed?: () => void; descending?: string[] } = {}) {
     for (const key of [...keys, ...(options.uniqueKeys ?? [])]) {
       if (!fields.some(f => f.name === key)) {
         throw new Error(`Zone clé ${key} absente des zones du fichier ${name}`);
       }
     }
+    for (const d of options.descending ?? []) {
+      if (!keys.includes(d)) throw new Error(`DESCEND : la zone ${d} n'est pas une zone clé du fichier ${name}`);
+    }
+    this.descending = keys.map(k => (options.descending ?? []).includes(k));
     this.locks = options.locks ?? new WeakMap();
     for (const row of observe(this)) {
       this.seen.add(row);
