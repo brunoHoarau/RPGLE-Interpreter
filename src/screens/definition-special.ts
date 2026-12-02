@@ -1,5 +1,5 @@
 // displays.json : VALUES (zone char) et zones système DATE/TIME (hors AREA)
-import { condition } from './conditions';
+import { condition, isObject } from './conditions';
 import type { Condition } from './conditions';
 import type { DisplayField, DisplayFormat } from './definition';
 import { normalizeAttributes, SCREEN_BOUNDS } from './definition-window';
@@ -52,4 +52,18 @@ export function systemFields(definition: DisplayFormat, flags: boolean[], now: D
   return (definition.system ?? []).filter(f => (f.condition ?? []).every(c => flags[c.indicator] !== c.negated)).map(f => ({
     name: `*${f.system}`, row: f.row, col: f.col, length: f.length, usage: 'O' as const, numeric: false, value: systemValue(f, now),
   }));
+}
+
+export interface ErrorMessage { text: string; condition?: Condition }
+
+// ERRMSG : liste { text, if? } ; absent = aucun message
+export function normalizeErrorMessages(raw: any, where: string): ErrorMessage[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) throw new Error(`${where} : "errorMessages" doit être une liste de { text, if }`);
+  return raw.map((m, i) => {
+    const here = `${where}, errorMessages[${i}]`;
+    if (!isObject(m) || typeof m.text !== 'string' || m.text === '') throw new Error(`${here} : "text" (texte du message) est obligatoire`);
+    const when = condition(m.if, here);
+    return when ? { text: m.text, condition: when } : { text: m.text };
+  });
 }

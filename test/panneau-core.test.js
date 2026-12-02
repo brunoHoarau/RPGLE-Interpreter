@@ -92,3 +92,12 @@ test('buildModel : fenêtre = positions décalées, cadre, écran dessous figé'
   assert.equal(m.under.inputs.length, 1);   // présent dans le modèle du dessous mais jamais rendu saisissable
   assert.equal(core.buildModel(below).box, undefined);
 });
+
+test('buildModel : message ERRMSG (premier) en ligne 24 ; l\'erreur de saisie reste prioritaire', () => {
+  const s = SCREEN();
+  delete s.message;
+  s.errors = ['Code inconnu', 'Autre'];
+  assert.equal(core.buildModel(s).message, 'Code inconnu');
+  s.message = 'Erreur de saisie';
+  assert.equal(core.buildModel(s).message, 'Erreur de saisie');
+});

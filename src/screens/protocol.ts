@@ -22,6 +22,7 @@ export interface Screen {
   fields: { name: string; row: number; col: number; length: number;
             usage: 'I' | 'O' | 'B'; numeric: boolean; value: string }[];   // zones affichées (ni H, ni "if" faux)
   constants: { row: number; col: number; text: string }[];             // constantes dont le "if" est vrai
+  errors?: string[];                                                   // ERRMSG : messages d'erreur du format dont la condition est vraie (ligne 24)
   message?: string;                                                    // erreur de saisie, ligne 24
   formats?: string[];                                                  // formats affichés (composition), du plus ancien au dernier écrit
   subfile?: ScreenSubfile;                                             // page affichée du sous-fichier

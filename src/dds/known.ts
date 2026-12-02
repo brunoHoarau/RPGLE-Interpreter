@@ -6,7 +6,7 @@ const KEY = /^C[AF]\d\d$/;
 const HANDLED: { [level in Level]: string[] } = {
   file: ['DSPSIZ', 'INDARA', 'REF', 'PRINT'],
   record: ['OVERLAY', 'ASSUME', 'USRRSTDSP', 'WINDOW', 'WDWBORDER', 'WDWTITLE',
-    'SFL', 'SFLCTL', 'SFLSIZ', 'SFLPAG', 'SFLDSP', 'SFLDSPCTL', 'SFLCLR', 'SFLEND', 'SFLCSRRRN'],
+    'SFL', 'SFLCTL', 'SFLSIZ', 'SFLPAG', 'SFLDSP', 'SFLDSPCTL', 'SFLCLR', 'SFLEND', 'SFLCSRRRN', 'ERRMSG'],
   field: ['REFFLD', 'CHECK', 'VALUES', 'DSPATR', 'COLOR'],
   constant: ['DSPATR', 'COLOR'],
   system: ['DATE', 'TIME', 'EDTCDE', 'DSPATR', 'COLOR'],
@@ -18,4 +18,4 @@ export function isKnown(level: Level, name: string): boolean {
 
 
 // Mots-clés que le modèle sait conditionner par indicateur ; les autres, conditionnés par une autre ligne que leur élément, sont refusés
-export const CONDITIONABLE = ['DSPATR', 'COLOR', 'SFLDSP', 'SFLDSPCTL', 'SFLCLR', 'SFLEND'];
+export const CONDITIONABLE = ['DSPATR', 'COLOR', 'SFLDSP', 'SFLDSPCTL', 'SFLCLR', 'SFLEND', 'ERRMSG'];

@@ -76,6 +76,15 @@ function endOf(k: DdsKeyword, ctx: Ctx): any {
   return when ? { if: when, text } : { text };
 }
 
+// ERRMSG('texte') ; l'indicateur de réponse optionnel n'est pas géré (refusé)
+function errmsgOf(k: DdsKeyword, ctx: Ctx): any {
+  const w = words(k.args ?? '');
+  if (w.length === 0 || !w[0].quoted) throw refuse(ctx, `ERRMSG(${k.args ?? ''}) : 'texte' attendu (${place(ctx, k.line)})`);
+  if (w.length > 1) throw refuse(ctx, `ERRMSG : indicateur de réponse non géré (${place(ctx, k.line)})`);
+  const when = conditionText(k.conditions);
+  return when ? { text: w[0].text, if: when } : { text: w[0].text };
+}
+
 function controlValue(k: DdsKeyword, ctx: Ctx): any {
   if (CONDITIONAL.includes(k.name)) { noArgs(k, ctx); return conditionText(k.conditions) ?? null; }
   switch (k.name) {
@@ -108,6 +117,7 @@ export function applyRecordKeywords(keywords: DdsKeyword[], raw: any, ctx: Ctx):
       case 'OVERLAY': noArgs(k, ctx); raw.overlay = true; break;
       case 'ASSUME': noArgs(k, ctx); raw.assume = true; break;
       case 'USRRSTDSP': noArgs(k, ctx); raw.userRestore = true; break;
+      case 'ERRMSG': (raw.errorMessages ??= []).push(errmsgOf(k, ctx)); break;
       case 'SFL': noArgs(k, ctx); raw.subfile = {}; break;
       case 'WINDOW': case 'WDWBORDER': case 'WDWTITLE':
         if (seen.has(k.name)) throw refuse(ctx, `${k.name} déclaré deux fois (${place(ctx, k.line)})`);
