@@ -18,7 +18,7 @@ function statusAfter(node: FileOperationNode, state: FileState, errorStatus: num
 }
 
 interface InfdsSource {
-  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string;
+  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string; rrn?: number;
 }
 
 function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, routineLetter: string): void {
@@ -34,6 +34,7 @@ function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, ro
     open: source.open,
     eof: source.eof,
     aid: source.aid,
+    rrn: source.rrn,
   };
   for (const field of fields) s.runtime.setField(source.infds, field.name, values[field.special]);
 }
@@ -42,7 +43,7 @@ function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, ro
 export function updateInfds(s: InterpreterState, node: FileOperationNode, state: FileState, errorStatus?: number): void {
   state.status = statusAfter(node, state, errorStatus);
   const onFormat = node.file.toUpperCase() !== state.name && ['write', 'update', 'delete'].includes(node.operation);
-  writeInfds(s, { name: state.name, infds: state.infds, status: state.status, open: state.open, eof: state.eof === true, format: state.realFormat },
+  writeInfds(s, { name: state.name, infds: state.infds, status: state.status, open: state.open, eof: state.eof === true, format: state.realFormat, rrn: state.file.recordNumber() },
     OPCODES[node.operation] ?? node.operation.toUpperCase(), onFormat ? 'R' : 'F');
 }
 
