@@ -74,8 +74,16 @@
     return out;
   }
 
+  // Position du curseur (ligne, colonne 1-based) dans la zone `id` à `offset` caractères de son début ;
+  // un décalage après le dernier caractère reste sur la dernière colonne de la zone. undefined si aucune zone focalisée.
+  function cursorFor(model, id, offset) {
+    const input = model.inputs.find(i => i.id === id);
+    if (!input) return undefined;
+    return { row: input.row, col: input.col + Math.max(0, Math.min(offset, input.length - 1)) };
+  }
+
   // typed : Map id -> texte des zones touchées. fields : zones du contrôle ; lines : lignes touchées, par rang croissant
-  function collectInput(model, typed, key) {
+  function collectInput(model, typed, key, cursor) {
     const fields = {};
     const rows = new Map();
     for (const input of model.inputs) {
@@ -84,11 +92,12 @@
       else rows.set(input.rrn, { ...(rows.get(input.rrn) || {}), [input.name]: typed.get(input.id) });
     }
     const input = { key, fields };
+    if (cursor) input.cursor = cursor;
     if (rows.size > 0) input.lines = [...rows.keys()].sort((a, b) => a - b).map(rrn => ({ rrn, fields: rows.get(rrn) }));
     return input;
   }
 
-  const api = { buildModel, nextInput, keyFor, filterNumeric, collectInput };
+  const api = { buildModel, nextInput, keyFor, filterNumeric, cursorFor, collectInput };
   if (typeof module !== 'undefined') module.exports = api;
   else window.PanelCore = api;
 })();
