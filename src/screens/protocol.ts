@@ -8,6 +8,7 @@ export interface SpecialCall {
   message?: string;                // sortie : message d'erreur lisible si status = 2
   key?: string;                    // sortie de R : touche pressée (ENTER, F1…F24, PAGEUP, PAGEDOWN), pour l'octet AID de l'INFDS
   cursor?: { row: number; col: number };   // sortie de R : position du curseur (INFDS POS(370)), si le terminal la fournit
+  subfileCount?: number;           // sortie de R : nombre d'enregistrements du sous-fichier du format lu (INFDS POS(380))
   area: string;                    // entrée/sortie : image de l'enregistrement du format
   format: string;                  // paramètre supplémentaire : nom du format (W, R)
   indicators: string;              // paramètre supplémentaire : 99 caractères '0'/'1' (indicateur nn = position nn)

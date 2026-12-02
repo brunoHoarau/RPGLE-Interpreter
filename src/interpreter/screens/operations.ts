@@ -16,6 +16,7 @@ function read(s: InterpreterState, state: DisplayState, format: string): void {
   const result = call(s, state, 'R', format, currentArea(s, state, format));
   if (result.key) state.aid = aidByte(result.key);
   state.cursor = result.cursor;
+  state.subfileCount = result.subfileCount;
   // Seules les zones I, B et H reviennent du poste : les zones O ne font pas partie de l'enregistrement d'entrée
   const returned = new Set(formatFields(state, format).filter(f => f.usage !== 'O').map(f => f.name));
   for (const [name, value] of decodeArea(formatFields(state, format), result.area)) {
