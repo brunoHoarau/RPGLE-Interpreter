@@ -31,7 +31,7 @@
     const end = screen.subfile && screen.subfile.end;
     if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width : COLS) - end.length + dc, text: end });
     inputs.sort((a, b) => a.row - b.row || a.col - b.col);
-    const model = { cells, inputs, message: screen.message, formats: screen.formats };
+    const model = { cells, inputs, message: screen.message !== undefined ? screen.message : (screen.errors ? screen.errors[0] : undefined), formats: screen.formats };
     if (w) {
       // Cadre autour de la zone intérieure ; l'écran dessous reste affiché, figé (ses zones ne sont pas saisissables)
       model.box = { row: w.row, col: w.col, height: w.height, width: w.width, title: w.title };
