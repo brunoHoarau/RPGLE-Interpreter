@@ -5,7 +5,7 @@ import type { Screen, ScreenInput, SpecialCall, SpecialRoutine, Terminal } from 
 import { AreaValue, decodeArea, encodeArea, indicatorsString, parseIndicators } from './area';
 import { parseInput } from './input-values';
 import { systemFields } from './definition-special';
-import { active, blank, display, ownRows, pageOfRrn, pageRows, perPage, shownConstants, shownFields, subfileScreen } from './composition';
+import { active, blank, display, holds, ownRows, pageOfRrn, pageRows, perPage, shownConstants, shownFields, subfileScreen } from './composition';
 import { missingFieldMessage, placeSubfile, stackWith, toScreenCoordinates, windowOf } from './window';
 import { Subfile } from './subfile';
 import type { SubfileState } from './subfile';
@@ -20,6 +20,7 @@ interface Displayed {
   indicators: string;                  // indicateurs reçus au W
   fields: Screen['fields'];            // zones du format montrées
   constants: Screen['constants'];
+  errors?: string[];                   // ERRMSG actifs à l'écriture
   lines: Set<number>;                  // lignes d'écran occupées (overlay)
   subfile?: { state: SubfileState; endActive: boolean };   // contrôle : page du sous-fichier montrée
 }
@@ -86,6 +87,8 @@ export class ScreenSimulator implements SpecialRoutine {
     for (const f of definition.fields) values.set(f.name, f.usage === 'I' ? blank(f) : sent.get(f.name)!);
     const placed = toScreenCoordinates(definition, [...shownFields(definition, values, flags), ...systemFields(definition, flags, this.clock())], shownConstants(definition, flags));
     const entry: Displayed = { format, definition, values, indicators: p.indicators, ...placed, lines: ownRows(definition) };
+    const errors = (definition.errorMessages ?? []).filter(m => holds(m.condition, flags)).map(m => m.text);
+    if (errors.length > 0) entry.errors = errors;
     if (definition.control && !this.writeControl(p, entry, flags)) return;
     if (definition.assume) return;   // ASSUME : ne change rien à l'écran
     this.displayed = stackWith(this.displayed, entry);
@@ -130,6 +133,7 @@ export class ScreenSimulator implements SpecialRoutine {
       fields: entries.flatMap(d => (pending && d === pending.shown ? typedFields(d, pending.values) : d.fields)),
       constants: entries.flatMap(d => d.constants),
     };
+    if (last.errors) screen.errors = last.errors;
     if (last.definition.window) {   // fenêtre : ses seules zones, l'écran composé dessous à part
       screen.fields = pending && last === pending.shown ? typedFields(last, pending.values) : last.fields;
       screen.constants = last.constants;

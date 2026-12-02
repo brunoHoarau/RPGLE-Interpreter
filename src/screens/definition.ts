@@ -7,10 +7,11 @@ import { normalizeControl, normalizeSubfile, validateSubfiles } from './definiti
 import type { ControlSpec, SubfileSpec } from './definition-subfile';
 import { boundsOf, normalizeAttributes, normalizeFlag, normalizeWindow, SCREEN_BOUNDS } from './definition-window';
 import type { Bounds, DisplayAttribute, DisplayWindow } from './definition-window';
-import { normalizeSystemField, normalizeValues } from './definition-special';
-import type { SystemField } from './definition-special';
+import { normalizeErrorMessages, normalizeSystemField, normalizeValues } from './definition-special';
+import type { ErrorMessage, SystemField } from './definition-special';
 
 export type { Condition };
+export type { ErrorMessage };
 export type { ControlSpec, SubfileSpec, DisplayAttribute, DisplayWindow, SystemField };
 
 // Touche normalisée (CA03, CF05, PAGEUP, PAGEDOWN) -> indicateur de réponse, ou null (touche autorisée sans indicateur)
@@ -34,6 +35,7 @@ export interface DisplayField {
 
 export interface DisplayFormat {
   keys: KeyMap; constants: DisplayConstant[]; fields: DisplayField[];
+  errorMessages?: ErrorMessage[];   // ERRMSG : messages d'erreur du format, affichés ligne 24 quand leur condition est vraie
   system?: SystemField[];           // zones système DATE/TIME : hors AREA
   subfile?: SubfileSpec;            // format sous-fichier (DDS SFL)
   control?: ControlSpec;            // format contrôle de sous-fichier (DDS SFLCTL)
@@ -113,6 +115,8 @@ function normalizeFormat(raw: any, where: string, fileKeys: KeyMap): DisplayForm
   const format: DisplayFormat = { keys, constants, fields, overlay: raw.overlay ?? false, assume, userRestore: normalizeFlag(raw.userRestore, 'userRestore', where) };
   if (window) format.window = window;
   if (system.length > 0) format.system = system;
+  const errorMessages = normalizeErrorMessages(raw.errorMessages, where);
+  if (errorMessages) format.errorMessages = errorMessages;
   if (raw.subfile !== undefined) format.subfile = normalizeSubfile(raw.subfile, where);
   if (raw.control !== undefined) format.control = normalizeControl(raw.control, where, fields);
   const folded = fields.find(f => f.fold);
