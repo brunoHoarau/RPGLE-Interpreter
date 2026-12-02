@@ -64,7 +64,7 @@ export function formatLayout(s: InterpreterState, format: string, usage: DsLike[
   if (s.displays.has(format)) throw new NotSupportedError(`LIKEREC(${format}) : ${format} est un format de fichier écran`);
   const state = s.files.get(format);
   // Qualifié : fichier.format, le préfixe pouvant être un paramètre fichier (alias du fichier de l'appelant)
-  const named = state?.qualified ? format.split('.')[1] : format;
+  const named = state && (state.qualified || state.template) && format.includes('.') ? format.split('.')[1] : format;
   if (!state || named !== state.file.format) {
     throw new Error(`LIKEREC(${format}) : ${format} n'est pas le format d'un fichier déclaré par DCL-F`);
   }

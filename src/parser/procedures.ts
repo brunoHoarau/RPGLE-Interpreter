@@ -131,8 +131,8 @@ export function parseParameter(p: ParserState, position: number, allowUnnamed: b
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const token = p.advance();
     const keyword = token.value.toLowerCase();
-    if (model && ['const', 'value', 'options'].includes(keyword)) {
-      throw unsupported(`${keyword.toUpperCase()} avec un paramètre LIKEFILE(${model.name.toUpperCase()}) (un fichier se passe par référence, sans option)`, token);
+    if (model && ['const', 'value'].includes(keyword)) {
+      throw unsupported(`${keyword.toUpperCase()} avec un paramètre LIKEFILE(${model.name.toUpperCase()}) (un fichier se passe toujours par référence)`, token);
     }
     if (keyword === 'const') {
       isConst = true;
@@ -143,6 +143,9 @@ export function parseParameter(p: ParserState, position: number, allowUnnamed: b
       while (!p.check(TokenType.RPAREN) && !p.isAtEnd()) {
         const option = p.advance();
         if (option.type === TokenType.COLON) continue;
+        if (model && option.value.toLowerCase() === '*omit') {
+          throw unsupported(`OPTIONS(*OMIT) avec un paramètre LIKEFILE(${model.name.toUpperCase()}) (interdit : un fichier ne s'omet pas)`, option);
+        }
         if (option.value.toLowerCase() !== '*nopass') {
           throw unsupported(`OPTIONS(${option.value.toUpperCase()})`, option);
         }

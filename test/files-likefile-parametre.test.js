@@ -64,6 +64,21 @@ dcl-s v char(5);
   assert.throws(() => run(HEAD + `lire('x');`, ctx()), /fichier/i);
 });
 
+test('paramètre LIKEFILE : OPTIONS(*NOPASS) permis, paramètre omis testé par %PARMS', () => {
+  const out = run(HEAD + `dcl-proc maybe;
+  dcl-pi *n; f likefile(modele) options(*nopass); end-pi;
+  dcl-ds r likerec(f.clientf : *all);
+  if %parms() >= 1; read f r; dsply r.clnom; else; dsply 'omis'; endif;
+end-proc;
+maybe(c1); maybe();`, ctx());
+  assert.deepEqual(out, ['Dupont', 'omis']);
+});
+
+test('paramètre LIKEFILE : OPTIONS(*OMIT) refusé', () => {
+  assert.throws(() => parse(`dcl-f modele keyed template extdesc('CLIENT');
+dcl-proc p; dcl-pi *n; f likefile(modele) options(*omit); end-pi; end-proc;`), /LIKEFILE/);
+});
+
 test('paramètre LIKEFILE : prototype externe refusé à l’appel', () => {
   assert.throws(() => run(HEAD + `dcl-pr ext extpgm('EXT'); f likefile(modele); end-pr; ext(c1);`, ctx()), /LIKEFILE/);
 });

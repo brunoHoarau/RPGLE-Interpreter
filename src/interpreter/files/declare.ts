@@ -59,8 +59,17 @@ export function declareLocalFile(s: InterpreterState, node: FileDeclarationNode)
 
 // Paramètre LIKEFILE : le fichier de l'appelant porte aussi le nom du paramètre (et paramètre.format) le temps de l'appel ;
 // renvoie de quoi retirer ces noms
-export function bindFileParameter(s: InterpreterState, procedure: string, param: ParameterNode, arg: ExpressionNode): () => void {
+export function bindFileParameter(s: InterpreterState, procedure: string, param: ParameterNode, arg: ExpressionNode | undefined): () => void {
   const model = param.likefile!.toUpperCase();
+  if (!arg) {
+    // *NOPASS omis : le nom désigne le modèle (les formats restent connus, aucune E/S possible)
+    const template = s.files.get(model)!;
+    const name = param.name.toUpperCase();
+    if (s.files.has(name)) throw new NotSupportedError(`Appel récursif ou nom déjà pris pour le paramètre fichier ${name} de ${procedure}`);
+    const keys = [name, `${name}.${template.file.format}`];
+    for (const key of keys) s.files.set(key, template);
+    return () => { for (const key of keys) s.files.delete(key); };
+  }
   const given = arg.valueType === 'identifier' ? s.files.get(String(arg.value).toUpperCase()) : undefined;
   if (!given) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : un fichier déclaré LIKEFILE(${model}) est attendu, pas ${arg.valueType === 'identifier' ? String(arg.value).toUpperCase() : 'une valeur ou une expression'} (aucun fichier de ce nom)`);
   if (given.template) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : ${given.name} est déclaré TEMPLATE, un fichier réel est attendu`);

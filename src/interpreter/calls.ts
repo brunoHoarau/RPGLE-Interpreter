@@ -63,7 +63,7 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   const closeLocal: (() => void)[] = [];
   try {
     params.forEach((p, i) => {
-      if (p.likefile) closeLocal.push(bindFileParameter(s, proc.name, p, argExprs[i]));
+      if (p.likefile) closeLocal.push(bindFileParameter(s, proc.name, p, argExprs[i] as ExpressionNode | undefined));
       else if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
       else s.runtime.declareVariable(p.name, args[i], p.dataType);
       if (p.likefile) return;
