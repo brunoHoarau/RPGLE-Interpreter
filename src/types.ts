@@ -110,6 +110,7 @@ export interface ParameterNode {
   dataType: DataTypeNode;
   isConst: boolean;              // CONST : lecture seule, pas de retour vers l'appelant
   byValue: boolean;              // VALUE : copie, pas de retour vers l'appelant
+  likefile?: string;             // LIKEFILE(modèle) : paramètre fichier (modèle en majuscules), passé par référence
   options: string[];             // OPTIONS(*NOPASS : *OMIT ...), en minuscules
 }
 
@@ -231,6 +232,7 @@ export interface FileDeclarationNode {
   sfile?: { format: string; rrn: string }[];       // SFILE(format:variable de rang), en majuscules
   rename?: { from: string; to: string };           // RENAME(format:nouveau), majuscules
   template?: boolean;                              // TEMPLATE : modèle de LIKEFILE, aucune entrée-sortie
+  likefile?: string;                               // LIKEFILE : nom du modèle TEMPLATE, en majuscules
   qualified?: boolean;                             // QUALIFIED : formats nommés fichier.format, pas de zones globales
   prefix?: { text: string; count?: number };       // PREFIX(texte[:n]), texte en majuscules sans apostrophes
   extfile?: string;                                // EXTFILE : nom de table en majuscules, bibliothèque retirée, ou '*EXTDESC'

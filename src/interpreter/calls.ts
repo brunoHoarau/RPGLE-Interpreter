@@ -14,7 +14,7 @@ import { checkAliasedArguments } from './alias-check';
 import { DsArgument, checkDsParameters, copyBackDs, declareDsParameter, dsArgument } from './ds-params';
 import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 import { rememberParameter } from './reset';
-import { declareLocalFile } from './files/declare';
+import { declareLocalFile, bindFileParameter } from './files/declare';
 import { checkFileChanges } from './files/changes';
 
 // Appelle une procédure utilisateur, sinon une procédure du runtime.
@@ -22,6 +22,8 @@ import { checkFileChanges } from './files/changes';
 // (ni CONST ni VALUE) dont l'argument est une variable est recopié chez l'appelant.
 // Procédure externe avec paramètre LIKEDS / LIKEREC : pas encore exécutable
 function refuseDsParameters(name: string, params: ParameterNode[]): void {
+  const file = params.find(p => p.likefile);
+  if (file) throw new NotSupportedError(`Paramètre fichier ${file.name.toUpperCase()} LIKEFILE(${file.likefile}) de ${name} : passage de fichier à un programme ou une procédure externe non simulé`);
   const param = params.find(p => p.dataType.typeName === 'ds');
   if (param) throw new NotSupportedError(`Paramètre structure de données ${param.name.toUpperCase()} (${param.dataType.like?.kind.toUpperCase()}) de ${name}`);
 }
@@ -46,9 +48,9 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
 
   // Paramètres DS : disposition et valeurs lues chez l'appelant, avant l'ouverture du cadre
   const dsArgs: (DsArgument | undefined)[] = argExprs.map((arg, i) => params[i].dataType.typeName === 'ds' ? dsArgument(s, params[i], arg) : undefined);
-  const args = argExprs.map((arg, i) => dsArgs[i] ? undefined : valueFor(s, arg, params[i].dataType, params[i].name));
+  const args = argExprs.map((arg, i) => dsArgs[i] || params[i].likefile ? undefined : valueFor(s, arg, params[i].dataType, params[i].name));
   const byReference = params.map((p, i) =>
-    i < argExprs.length && !p.isConst && !p.byValue && argExprs[i].valueType === 'identifier');
+    i < argExprs.length && !p.isConst && !p.byValue && !p.likefile && argExprs[i].valueType === 'identifier');
 
   let returnValue: any;
   const outValues: any[] = [];
@@ -61,8 +63,10 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   const closeLocal: (() => void)[] = [];
   try {
     params.forEach((p, i) => {
-      if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
+      if (p.likefile) closeLocal.push(bindFileParameter(s, proc.name, p, argExprs[i] as ExpressionNode | undefined));
+      else if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
       else s.runtime.declareVariable(p.name, args[i], p.dataType);
+      if (p.likefile) return;
       if (p.isConst) s.runtime.markReadOnly(p.name);
       rememberParameter(s, p.name);
     });
@@ -120,7 +124,7 @@ export function declaredType(s: InterpreterState, expr: ExpressionNode | undefin
 export function checkReferenceArguments(s: InterpreterState, params: ParameterNode[], argExprs: ExpressionNode[]): void {
   argExprs.forEach((arg, i) => {
     const param = params[i];
-    if (!param || param.isConst || param.byValue) return;
+    if (!param || param.isConst || param.byValue || param.likefile) return;
     const what = `passée à un paramètre modifiable ${param.name}`;
     if (arg.valueType === 'element') {
       throw new NotSupportedError(`Élément de tableau ${arg.value.name.toUpperCase()}(…) ${what} : passage par référence d'un élément non simulé`);

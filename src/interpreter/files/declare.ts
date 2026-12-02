@@ -1,4 +1,4 @@
-import { ProgramNode, ParameterNode, DataTypeNode, FileDeclarationNode } from '../../types';
+import { ProgramNode, ParameterNode, DataTypeNode, FileDeclarationNode, ExpressionNode } from '../../types';
 import { NativeFile, parseFieldType } from '../../files';
 import { TableDefinition } from '../../context';
 import { defaultValue, describeType, sameDeclaredType } from '../../datatypes';
@@ -55,6 +55,31 @@ export function declareLocalFile(s: InterpreterState, node: FileDeclarationNode)
     state.file.release();
     for (const [key, value] of [...s.files]) if (value === state) s.files.delete(key);
   };
+}
+
+// Paramètre LIKEFILE : le fichier de l'appelant porte aussi le nom du paramètre (et paramètre.format) le temps de l'appel ;
+// renvoie de quoi retirer ces noms
+export function bindFileParameter(s: InterpreterState, procedure: string, param: ParameterNode, arg: ExpressionNode | undefined): () => void {
+  const model = param.likefile!.toUpperCase();
+  if (!arg) {
+    // *NOPASS omis : le nom désigne le modèle (les formats restent connus, aucune E/S possible)
+    const template = s.files.get(model)!;
+    const name = param.name.toUpperCase();
+    if (s.files.has(name)) throw new NotSupportedError(`Appel récursif ou nom déjà pris pour le paramètre fichier ${name} de ${procedure}`);
+    const keys = [name, `${name}.${template.file.format}`];
+    for (const key of keys) s.files.set(key, template);
+    return () => { for (const key of keys) s.files.delete(key); };
+  }
+  const given = arg.valueType === 'identifier' ? s.files.get(String(arg.value).toUpperCase()) : undefined;
+  if (!given) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : un fichier déclaré LIKEFILE(${model}) est attendu, pas ${arg.valueType === 'identifier' ? String(arg.value).toUpperCase() : 'une valeur ou une expression'} (aucun fichier de ce nom)`);
+  if (given.template) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : ${given.name} est déclaré TEMPLATE, un fichier réel est attendu`);
+  if (given.likefile !== model) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : ${given.name} n'est pas déclaré LIKEFILE(${model})`);
+  const name = param.name.toUpperCase();
+  if (s.files.has(name)) throw new NotSupportedError(`Appel récursif ou nom déjà pris pour le paramètre fichier ${name} de ${procedure}`);
+  const aliases = [[name, given] as const, ...[...s.files].filter(([key, value]) => value === given && key.startsWith(`${given.name}.`))
+    .map(([key]) => [`${name}${key.slice(given.name.length)}`, given] as const)];
+  for (const [key, value] of aliases) s.files.set(key, value);
+  return () => { for (const [key] of aliases) s.files.delete(key); };
 }
 
 export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
@@ -159,7 +184,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
     throw new Error(`Fichier ${name} : clé en double dans tables.json (${shown.join(', ')})`);
   }
-  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, template: node.template };
+  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, likefile: node.likefile, template: node.template };
   s.files.set(name, state);
   s.files.set(node.qualified ? `${name}.${format}` : format, state);
 

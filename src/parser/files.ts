@@ -51,15 +51,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     } else if (lower === 'template') {
       template = true;
     } else if (lower === 'likefile') {
-      p.expect(TokenType.LPAREN);
-      const model = p.expectName();
-      p.expect(TokenType.RPAREN);
-      likefile = p.fileTemplates.get(model.value.toUpperCase());
-      if (!likefile) {
-        throw new Error(p.fileNames.has(model.value.toUpperCase())
-          ? `LIKEFILE(${model.value.toUpperCase()}) : ${model.value.toUpperCase()} n'est pas déclaré TEMPLATE (ligne ${model.line})`
-          : `LIKEFILE(${model.value.toUpperCase()}) : modèle ${model.value.toUpperCase()} inconnu, il doit être déclaré TEMPLATE avant (ligne ${model.line})`);
-      }
+      likefile = parseLikefileModel(p);
     } else if (lower === 'usropn') {
       usropn = true;
     } else if (lower === 'usage') {
@@ -183,12 +175,28 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   if (infds !== undefined) node.infds = infds;
   if (sfile.length > 0) node.sfile = sfile;
   if (qualified) node.qualified = true;
+  if (likefile) node.likefile = likefile.name.toUpperCase();
   if (template) { node.template = true; p.fileTemplates.set(key, node); }
   if (rename) node.rename = rename;
   if (prefix) node.prefix = prefix;
   if (extfile !== undefined) node.extfile = extfile;
   if (extdesc !== undefined) node.extdesc = extdesc;
   return node;
+}
+
+// (modèle) de LIKEFILE : le fichier TEMPLATE doit être déclaré avant
+export function parseLikefileModel(p: ParserState): FileDeclarationNode {
+  p.expect(TokenType.LPAREN);
+  const model = p.expectName();
+  p.expect(TokenType.RPAREN);
+  const name = model.value.toUpperCase();
+  const template = p.fileTemplates.get(name);
+  if (!template) {
+    throw new Error(p.fileNames.has(name)
+      ? `LIKEFILE(${name}) : ${name} n'est pas déclaré TEMPLATE (ligne ${model.line})`
+      : `LIKEFILE(${name}) : modèle ${name} inconnu, il doit être déclaré TEMPLATE avant (ligne ${model.line})`);
+  }
+  return template;
 }
 
 // USAGE(*INPUT : *OUTPUT : *UPDATE : *DELETE) ; *UPDATE implique *INPUT, *DELETE implique *INPUT et *UPDATE
