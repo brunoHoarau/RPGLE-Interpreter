@@ -6,6 +6,7 @@ export interface ScriptedEntry {
   file?: string;
   key?: string;                          // ENTER par défaut
   fields?: { [name: string]: string };
+  cursor?: { row: number; col: number };   // position du curseur (INFDS POS(370)) ; sans elle, lire POS(370) est une erreur
   // Saisie sur des lignes du sous-fichier, désignées par leur contenu (égalité sur les zones de where)
   lines?: { where: { [name: string]: string }; fields: { [name: string]: string } }[];
 }
@@ -37,6 +38,7 @@ export class ScriptedTerminal implements Terminal {
       throw new Error(`saisie n° ${this.reads} prévue pour le fichier ${entry.file} mais l'écran affiche ${screen.file}`);
     }
     const input: ScreenInput = { key: entry.key ?? 'ENTER', fields: { ...(entry.fields ?? {}) } };
+    if (entry.cursor) input.cursor = entry.cursor;
     if (entry.lines) input.lines = this.resolveLines(screen, entry.lines);
     return input;
   }
