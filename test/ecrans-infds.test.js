@@ -47,9 +47,25 @@ readc sfl1; readc sfl1; readc sfl1; dsply %char(statut); dsply '[' + codeop + ']
 });
 
 test('INFDS écran : positions écran non supportées refusées', () => {
-  for (const pos of [370, 378, 380]) {
+  for (const pos of [378, 380]) {
     assert.throws(() => parse(`dcl-f ecran workstn infds(i); dcl-ds i; x char(2) pos(${pos}); end-ds;`), NOT_SUPPORTED, String(pos));
   }
   // la touche AID n'existe que sur un fichier écran
   assert.throws(() => parse(`dcl-f client infds(i); dcl-ds i; x char(1) pos(369); end-ds;`), NOT_SUPPORTED);
+});
+
+test('INFDS écran : POS(370) position du curseur (ligne, colonne ; 65 66 = AB) fournie par le scénario', () => {
+  const prog = HEAD.replace("touche char(1) pos(369);", "curseur char(2) pos(370);") +
+    `exfmt fmt01; if curseur = 'AB'; dsply 'ok'; endif;`;
+  assert.deepEqual(runScreens(prog, ECRANS(), [{ format: 'FMT01', cursor: { row: 65, col: 66 } }]).output, ['ok']);
+});
+
+test('INFDS écran : POS(370) sans position dans le scénario = erreur explicite', () => {
+  const prog = HEAD.replace("touche char(1) pos(369);", "curseur char(2) pos(370);") + `exfmt fmt01;`;
+  assert.throws(() => runScreens(prog, ECRANS(), [{ format: 'FMT01' }]), /curseur/i);
+});
+
+test('INFDS écran : POS(370) refusé hors fichier écran ou avec un autre type', () => {
+  assert.throws(() => parse(`dcl-f client infds(i); dcl-ds i; x char(2) pos(370); end-ds;`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-f ecran workstn infds(i); dcl-ds i; x char(3) pos(370); end-ds;`), NOT_SUPPORTED);
 });

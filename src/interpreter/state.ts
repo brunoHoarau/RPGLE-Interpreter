@@ -56,6 +56,7 @@ export interface DisplayState {
   indds?: string;                  // INDDS(nom), en majuscules
   infds?: string;                  // INFDS(nom), en majuscules
   status: number;                  // statut de la dernière opération (%STATUS(fichier), *STATUS)
+  cursor?: { row: number; col: number };   // position du curseur de la dernière lecture, si fournie
   aid: string;                     // octet AID de la dernière lecture (touche pressée)
   sfile: Map<string, string>;      // SFILE : format sous-fichier (majuscules) -> variable de rang (majuscules)
   usage: { input: boolean; output: boolean };

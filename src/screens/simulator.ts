@@ -178,6 +178,7 @@ export class ScreenSimulator implements SpecialRoutine {
       }
       p.indicators = this.responseIndicators(p.indicators, shown, step.key);
       p.key = input.key.toUpperCase();
+      p.cursor = input.cursor;
       return;
     }
   }

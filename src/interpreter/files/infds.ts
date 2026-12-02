@@ -18,7 +18,7 @@ function statusAfter(node: FileOperationNode, state: FileState, errorStatus: num
 }
 
 interface InfdsSource {
-  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string; rrn?: number;
+  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string; rrn?: number; cursor?: { row: number; col: number };
 }
 
 function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, routineLetter: string): void {
@@ -35,8 +35,18 @@ function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, ro
     eof: source.eof,
     aid: source.aid,
     rrn: source.rrn,
+    cursor: source.cursor ? String.fromCharCode(source.cursor.row, source.cursor.col) : undefined,
   };
-  for (const field of fields) s.runtime.setField(source.infds, field.name, values[field.special]);
+  for (const field of fields) {
+    if (field.special === 'cursor' && values.cursor === undefined) {
+      // Pas de position : seule une lecture (EXFMT, READ) l'exige ; les autres opérations laissent la zone telle quelle
+      if (opcode === 'EXFMT' || opcode === 'READ') {
+        throw new Error(`INFDS ${source.infds} : position du curseur non fournie par le terminal (étape de scénario sans « cursor »)`);
+      }
+      continue;
+    }
+    s.runtime.setField(source.infds, field.name, values[field.special]);
+  }
 }
 
 // Retient le statut du fichier, puis met à jour sa DS INFDS après une opération, réussie ou en erreur (errorStatus : statut 01xxx)
@@ -51,6 +61,6 @@ export function updateInfds(s: InterpreterState, node: FileOperationNode, state:
 export function updateDisplayInfds(s: InterpreterState, node: FileOperationNode, state: DisplayState, errorStatus?: number): void {
   const op = node.operation;
   state.status = errorStatus ?? (op === 'write' && state.eof ? 13 : op === 'readc' ? (state.eof ? 11 : 0) : op === 'chain' ? (state.found ? 0 : 12) : 0);
-  writeInfds(s, { name: state.file, infds: state.infds, status: state.status, open: true, eof: state.eof === true, format: node.file.toUpperCase(), aid: state.aid },
+  writeInfds(s, { name: state.file, infds: state.infds, status: state.status, open: true, eof: state.eof === true, format: node.file.toUpperCase(), aid: state.aid, cursor: state.cursor },
     op === 'exfmt' ? 'EXFMT' : OPCODES[op] ?? op.toUpperCase(), 'R');
 }
