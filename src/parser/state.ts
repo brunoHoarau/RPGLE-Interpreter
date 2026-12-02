@@ -31,6 +31,8 @@ export class ParserState {
   dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode }[]; fromFile?: boolean }>();
   // Fichiers déclarés par DCL-F (noms en majuscules)
   fileNames = new Set<string>();
+  // Fichiers déclarés TEMPLATE (noms en majuscules), modèles de LIKEFILE
+  fileTemplates = new Map<string, FileDeclarationNode>();
   // Utilisation (USAGE) de chaque fichier déclaré (noms en majuscules)
   fileUsage = new Map<string, FileDeclarationNode['usage']>();
   // INFDS des fichiers déclarés (nom de la DS en minuscules -> nom du fichier en majuscules)

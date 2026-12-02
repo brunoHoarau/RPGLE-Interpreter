@@ -2,7 +2,7 @@ import { TokenType, Token, ASTNode, FileOperationNode, ExpressionNode } from '..
 import { ParserState } from '../state';
 import { UNSUPPORTED_OPCODES, unsupported, COMPOUND_OPERATORS } from '../constants';
 import { parseDateTimeSpecial } from '../declarations/variables';
-import { requireFile } from '../files';
+import { requireFile } from '../file-operations';
 import { parseExpression } from '../expressions/operators';
 import { parseElement, elementExpression, refuseUnindexed } from '../expressions/element';
 import { isSubstringTarget, parseSubstringAssignment } from './substring';

@@ -65,7 +65,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   // révision, clés et unicité (chemin d'accès du fichier ouvert). Si les deux diffèrent, zones (ordre compris),
   // clés et unicité doivent être identiques. La bibliothèque d'EXTFILE / EXTDESC est retirée par l'analyse.
   const descName = node.extdesc ?? name;
-  const dataName = node.extfile === '*EXTDESC' ? descName : (node.extfile ?? name);
+  const dataName = node.extfile === '*EXTDESC' || node.template ? descName : (node.extfile ?? name);
   const description = findTable(s, descName);
   const table = findTable(s, dataName);
   if (description.columns.some(c => c.type === 'AUTO')) {
@@ -159,7 +159,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
     throw new Error(`Fichier ${name} : clé en double dans tables.json (${shown.join(', ')})`);
   }
-  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified };
+  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, template: node.template };
   s.files.set(name, state);
   s.files.set(node.qualified ? `${name}.${format}` : format, state);
 

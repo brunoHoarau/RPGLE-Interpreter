@@ -4,7 +4,7 @@ import { parseIso, unitFromName } from '../../datetime';
 import { EDIT_CODE } from '../../editc';
 import { ParserState } from '../state';
 import { DATETIME_LITERALS, FILE_BUILTINS, INDICATOR, SUPPORTED_SPECIAL_VALUES, NO_ARGUMENT_BUILTINS, FORMAT_BUILTINS, UNIT_ARGUMENT, BUILTIN_ARITY, unsupported } from '../constants';
-import { requireFile } from '../files';
+import { requireFile } from '../file-operations';
 import { parseCallArguments } from '../statements/assignment';
 import { parseExpression } from './operators';
 import { parseLookup } from './array-operand';

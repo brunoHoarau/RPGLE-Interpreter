@@ -59,3 +59,34 @@ end-proc;
 suivant();`, ctx());
   assert.deepEqual(out, ['Dupont']);
 });
+
+const TPL = `dcl-f modele keyed template usage(*input:*output) extdesc('CLIENT');
+`;
+
+test('TEMPLATE + LIKEFILE : deux fichiers sur le modèle, chacun sur sa table (EXTFILE)', () => {
+  const out = run(TPL + `dcl-f c1 likefile(modele) extfile('CLIENT');
+dcl-f c2 likefile(modele) extfile('ARCHIVE');
+dcl-ds a likerec(c1.clientf); dcl-ds b likerec(c2.clientf);
+read c1 a; read c2 b; dsply a.clnom; dsply b.clnom;`, ctx());
+  assert.deepEqual(out, ['Dupont', 'Ancien']);
+});
+
+test('LIKEFILE : usage et KEYED hérités du modèle, ses propres mots-clés prioritaires', () => {
+  const out = run(TPL + `dcl-f c1 likefile(modele) extfile('CLIENT');
+dcl-ds a likerec(c1.clientf : *all);
+a.numcli = 5; a.clnom = 'Neuf'; write c1.clientf a; chain 5 c1 a; dsply a.clnom;`, ctx());
+  assert.deepEqual(out, ['Neuf']);
+  assert.throws(() => run(TPL + `dcl-f c1 likefile(modele) usage(*input) extfile('CLIENT');
+dcl-ds a likerec(c1.clientf : *all); write c1.clientf a;`, ctx()), /USAGE\(\*OUTPUT\)/);
+});
+
+test('TEMPLATE : aucune entrée-sortie sur le modèle', () => {
+  assert.throws(() => run(TPL + `dcl-ds a likerec(modele.clientf); read modele a;`, ctx()), /TEMPLATE|modèle/i);
+});
+
+test('LIKEFILE : refus (EXTFILE absent, fichier non TEMPLATE, modèle inconnu, WORKSTN)', () => {
+  assert.throws(() => parse(TPL + `dcl-f c1 likefile(modele);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-f client keyed; dcl-f c1 likefile(client) extfile('CLIENT');`), /TEMPLATE/);
+  assert.throws(() => parse(`dcl-f c1 likefile(inconnu) extfile('CLIENT');`), /inconnu/i);
+  assert.throws(() => parse(`dcl-f ecran workstn template;`), NOT_SUPPORTED);
+});
