@@ -90,6 +90,7 @@ export class InterpreterState {
   fileFields = new Map<string, { type: DataTypeNode; file: string }>(); // Zones des fichiers, en minuscules
   lastIndicators = { eof: false, found: false, equal: false }; // %EOF, %FOUND, %EQUAL sans argument
   lastError = false;
+  procedureCalls: { procedure: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de procédures bouchonnées
   mockCalls: { program: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de bouchons
   initialValues = new Map<string, Map<string, any>>(); // Valeurs de RESET : '' globales, sinon par procédure (reset.ts)
   initialized = false; // programme initialisé par initProgram, en attente de finishProgram (callProc)

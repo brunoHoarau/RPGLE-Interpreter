@@ -13,7 +13,7 @@ import { executeFileOperation } from './files/operations';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
-import { executeProcedureCall, callProcedure } from './calls';
+import { executeProcedureCall, callProcedure, checkProcedureStubs } from './calls';
 import { InterpreterState } from './state';
 import { LeaveSignal, IterSignal, ReturnSignal, LeaveSrSignal } from './signals';
 import { splitSubroutines, executeSubroutine } from './subroutines';
@@ -84,6 +84,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
       s.prototypes.set(node.name.toLowerCase(), node);
     }
   }
+  checkProcedureStubs(s);
 
   let mainline: ASTNode[];
   let returned = false;

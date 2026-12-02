@@ -20,6 +20,7 @@ class Session extends Inspectable {
     super();
     this.program = program;
     this.mockNames = program.mockNames;
+    this.stubNames = program.stubNames;
     this.ast = program.parse();
     const { interpreter, screens } = program.open();
     this.interpreter = interpreter;

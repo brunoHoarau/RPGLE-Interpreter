@@ -33,10 +33,15 @@ export interface ProgramMock {
   calls: MockCase[];
 }
 
+// Bouchon de procédure du programme : reçoit les paramètres passés (nom en majuscules -> valeur) ;
+// peut modifier un paramètre passé par référence ; renvoie la valeur de retour de la procédure
+export type ProcedureStub = (params: { [name: string]: any }) => any;
+
 export interface ExecutionContext {
   tables: { [tableName: string]: TableDefinition };
   programs: { [programName: string]: ProgramMock };
   displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
+  procedureStubs?: { [procedureName: string]: ProcedureStub };   // Bouchons de procédures du programme (tests)
   warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
 }
 
