@@ -83,12 +83,8 @@ test('SQL : NULL ramené sans indicateur = SQLCOD -305, variable inchangée', ()
   assert.deepEqual(dsply, ['-305', '22002', '7.00']);
 });
 
-test('SQL : instructions non supportées arrêtent le programme', () => {
+test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER BY : voir sql-curseurs et sql-order-by)', () => {
   for (const sql of [
-    'declare c1 cursor for select id from customers',
-    'open c1',
-    'fetch c1 into :n',
-    'close c1',
     'set option commit = *none',
     'set :n = 1',
     'values 1 into :n',
@@ -101,8 +97,6 @@ test('SQL : instructions non supportées arrêtent le programme', () => {
     'select upper(name) into :s from customers',
     'select name as x into :s from customers',
     'select distinct name into :s from customers',
-    'select name into :s from customers order by name',
-    'select name into :s from customers fetch first 1 row only',
     'select name into :s from customers c where c.id = 1',
     'select name into :s from customers where name like \'D%\'',
     'select name into :s from customers where id in (1, 2)',

@@ -90,6 +90,17 @@ export function parseSQL(p: ParserState): ASTNode {
       previousTokenType = token.type;
   }
 
+  // DECLARE CURSOR : non exécutable, lu à la compilation
+  if (/^\s*declare\b/i.test(sql)) {
+    p.expect(TokenType.SEMICOLON);
+    p.cursors.push(sql);
+    return { type: 'SQL', sql, declare: true } as ASTNode;
+  }
+  // FETCH ... INTO :a, :b : cibles d'affectation
+  const fetchInto = !/^\s*fetch\b/i.test(sql) ? null : /\binto\s+(.*)$/is.exec(sql.replace(/'(?:[^']|'')*'/g, "''"));
+  if (fetchInto) {
+    for (const [, host] of fetchInto[1].matchAll(/:\s*([A-Za-z_$#@][\w$#@]*)/g)) checkWritable(p, host, p.peek().line);
+  }
   // Variables hôtes de sortie (SELECT ... INTO :a, :b FROM) : ce sont des cibles d'affectation
   const into = !/^\s*select\b/i.test(sql) ? null : /\binto\s+(.*?)\s+from\b/is.exec(sql.replace(/'(?:[^']|'')*'/g, "''"));
   if (into) {
