@@ -16,6 +16,9 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let extfile: string | undefined;
   let extdesc: string | undefined;
   let extmbr: string | undefined;
+  let recordLength: number | undefined;
+  let keyLength: number | undefined;
+  let keyLoc: number | undefined;
   let workstn = false;
   let qualified = false;
   let template = false;
@@ -40,13 +43,19 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       // périphérique par défaut ; DISK(*EXT) est équivalent
       if (p.check(TokenType.LPAREN)) {
         const { text, end } = p.parenText();
-        if (text.toLowerCase() !== '*ext' || p.tokens[end]?.type !== TokenType.RPAREN) {
-          throw unsupported(`DISK(${text.toUpperCase()}) de DCL-F`, word);
-        }
+        if (p.tokens[end]?.type !== TokenType.RPAREN) throw unsupported(`DISK(${text.toUpperCase()}) de DCL-F`, word);
+        if (text.toLowerCase() !== '*ext') recordLength = integerArgument(p, text, 'DISK', 1, 32766, word);
         p.pos = end + 1;
       }
     } else if (lower === 'keyed') {
       keyed = true;
+      if (p.check(TokenType.LPAREN)) {
+        const { text, end } = p.parenText();
+        const m = /^[*]char:(.+)$/i.exec(text);
+        if (!m || p.tokens[end]?.type !== TokenType.RPAREN) throw unsupported(`KEYED(${text.toUpperCase()}) de DCL-F : seul KEYED(*CHAR:longueur) est géré`, word);
+        keyLength = integerArgument(p, m[1], 'KEYED(*CHAR:', 1, 32766, word);
+        p.pos = end + 1;
+      }
     } else if (lower === 'qualified') {
       qualified = true;
     } else if (lower === 'template') {
@@ -146,13 +155,17 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       if (!['*yes', '*no'].includes(value.value.toLowerCase())) throw unsupported(`BLOCK(${value.value}) de DCL-F : *YES ou *NO attendu`, value);
       p.expect(TokenType.RPAREN);
     } else if (lower === 'keyloc') {
-      throw unsupported('KEYLOC de DCL-F : il ne vaut que pour un fichier indexé décrit par programme (DISK(longueur)), que le simulateur ne gère pas', word);
+      const { text, end } = p.parenText();
+      if (!p.check(TokenType.LPAREN) || p.tokens[end]?.type !== TokenType.RPAREN) throw new Error(`KEYLOC de DCL-F mal formé (ligne ${word.line})`);
+      keyLoc = integerArgument(p, text, 'KEYLOC', 1, 32766, word);
+      p.pos = end + 1;
     } else if (lower === 'printer' || lower === 'special') {
       throw unsupported(`DCL-F ${lower.toUpperCase()}`, word);
     } else {
       throw unsupported(`Le mot-clé ${word.value.toUpperCase()} de DCL-F`, word);
     }
   }
+  checkProgramDescribed(p, key, { recordLength, keyLength, keyLoc, keyed }, given, workstn, start.line);
   if (local && workstn) throw unsupported('DCL-F WORKSTN dans une procédure', given.get('workstn')!);
   if (extfile === '*EXTDESC' && extdesc === undefined) {
     throw new Error(`EXTFILE(*EXTDESC) du fichier ${key} sans le mot-clé EXTDESC (ligne ${start.line})`);
@@ -205,6 +218,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   if (extfile !== undefined) node.extfile = extfile;
   if (extdesc !== undefined) node.extdesc = extdesc;
   if (extmbr !== undefined) node.extmbr = extmbr;
+  if (recordLength !== undefined) { node.recordLength = recordLength; node.keyLength = keyLength; node.keyLoc = keyLoc; }
   return node;
 }
 
@@ -245,4 +259,39 @@ export function parseUsage(p: ParserState, word: Token): FileDeclarationNode['us
     throw unsupported('USAGE de DCL-F mal formé', p.peek());
   }
   return usage;
+}
+
+// Entier littéral ou constante nommée numérique, borné ; texte = contenu des parenthèses
+function integerArgument(p: ParserState, text: string, keyword: string, min: number, max: number, token: Token): number {
+  let digits = text;
+  if (!/^[0-9]+$/.test(text)) {
+    const constant = p.constants.get(text.toLowerCase());
+    if (!constant) throw unsupported(`${keyword.toUpperCase()}(${text.toUpperCase()}) (variable)`, token);
+    if (constant.valueType !== 'number') throw unsupported(`${keyword.toUpperCase()}(${text.toUpperCase()}) avec une constante qui n'est pas un littéral numérique`, token);
+    digits = String(constant.value);
+  }
+  const value = /^[0-9]+$/.test(digits) ? parseInt(digits) : NaN;
+  if (!(value >= min && value <= max)) throw new Error(`${keyword.toUpperCase()}(${digits}) invalide à la ligne ${token.line} : un entier compris entre ${min} et ${max} est attendu`);
+  return value;
+}
+
+// Fichier décrit par programme : DISK(n) avec KEYED(*CHAR:k) KEYLOC(p) ou sans clé ; incompatible avec les autres descriptions
+function checkProgramDescribed(p: ParserState, key: string, d: { recordLength?: number; keyLength?: number; keyLoc?: number; keyed: boolean },
+                               given: Map<string, Token>, workstn: boolean, line: number): void {
+  const at = (word: string) => given.get(word)?.line ?? line;
+  if (d.recordLength === undefined) {
+    if (d.keyLoc !== undefined) throw unsupported('KEYLOC de DCL-F : il ne vaut que pour un fichier décrit par programme (DISK(longueur))', given.get('keyloc')!);
+    if (d.keyLength !== undefined) throw unsupported(`KEYED(*CHAR:${d.keyLength}) de DCL-F : il ne vaut que pour un fichier décrit par programme (DISK(longueur))`, given.get('keyed')!);
+    return;
+  }
+  for (const word of ['extfile', 'extdesc', 'rename', 'prefix', 'extmbr', 'qualified', 'template', 'likefile', 'workstn']) {
+    if (given.has(word)) throw new Error(`${word.toUpperCase()} ne peut pas être combiné à DISK(n) : fichier décrit par programme ${key} (ligne ${at(word)})`);
+  }
+  if (workstn) throw new Error(`DISK(n) sur un fichier écran ${key} (ligne ${line})`);
+  if (d.keyed && d.keyLength === undefined) throw new Error(`Fichier ${key} : KEYED sans longueur de clé : KEYED(*CHAR:longueur) et KEYLOC(position) sont obligatoires avec DISK(n) (ligne ${at('keyed')})`);
+  if (d.keyLength !== undefined && d.keyLoc === undefined) throw new Error(`Fichier ${key} : KEYED(*CHAR:${d.keyLength}) sans KEYLOC(position) (ligne ${at('keyed')})`);
+  if (d.keyLength === undefined && d.keyLoc !== undefined) throw new Error(`Fichier ${key} : KEYLOC sans KEYED(*CHAR:longueur) (ligne ${at('keyloc')})`);
+  if (d.keyLength !== undefined && d.keyLoc! + d.keyLength - 1 > d.recordLength) {
+    throw new Error(`Fichier ${key} : la clé (KEYLOC ${d.keyLoc} + ${d.keyLength} octets) dépasse l'enregistrement de ${d.recordLength} octets (ligne ${at('keyloc')})`);
+  }
 }

@@ -237,6 +237,9 @@ export interface FileDeclarationNode {
   prefix?: { text: string; count?: number };       // PREFIX(texte[:n]), texte en majuscules sans apostrophes
   extfile?: string;                                // EXTFILE : nom de table en majuscules, bibliothèque retirée, ou '*EXTDESC'
   extdesc?: string;                                // EXTDESC : idem
+  recordLength?: number;                           // DISK(n) : fichier décrit par programme, longueur de l'enregistrement
+  keyLength?: number;                              // KEYED(*CHAR:k) : longueur de la clé (fichier décrit par programme)
+  keyLoc?: number;                                 // KEYLOC(p) : position de départ de la clé (1-based)
   extmbr?: string;                                 // EXTMBR : nom de membre en majuscules, ou '*FIRST'
   infds?: string;                                  // INFDS(nom) : DS d'information du fichier, en majuscules
   line: number;

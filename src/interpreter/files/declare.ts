@@ -5,6 +5,7 @@ import { defaultValue, describeType, sameDeclaredType } from '../../datatypes';
 import { NotSupportedError, incompatibleTypes } from '../../errors';
 import { declareDisplayFile } from '../screens/declare';
 import { fileState } from './operations';
+import { declareProgramDescribedFile } from './program-described';
 import { findTable, tableFields } from './layout';
 import { InterpreterState, FileState } from '../state';
 
@@ -93,6 +94,7 @@ function memberProvider(table: TableDefinition, dataName: string, name: string, 
 
 export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
   if (node.device === 'workstn') return declareDisplayFile(s, node, parameters);
+  if (node.recordLength !== undefined) return declareProgramDescribedFile(s, node, local);
   const name = node.name.toUpperCase();
   // Table de description (EXTDESC, sinon le nom du fichier) : zones, types, format (compilation).
   // Table de données (EXTFILE, *EXTDESC : celle de la description, sinon le nom du fichier) : lignes, verrous,

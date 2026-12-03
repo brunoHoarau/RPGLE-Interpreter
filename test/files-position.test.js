@@ -224,9 +224,9 @@ test('CLOSE d\'un fichier déjà fermé : non supporté', () => {
   assert.throws(() => run(`dcl-f client; close client; close client;`, context()), NOT_SUPPORTED);
 });
 
-test('DISK(*EXT) accepté, autre argument de DISK refusé', () => {
+test('DISK(*EXT) accepté, DISK(variable) refusé', () => {
   assert.deepEqual(run(`dcl-f client disk(*ext) keyed; read client; dsply nom;`, context()), ['Dupont']);
-  assert.throws(() => parse(`dcl-f client disk(100);`), /DISK\(100\) de DCL-F : pas encore supporté/);
+  assert.throws(() => parse(`dcl-f client disk(x);`), /DISK\(X\).*pas encore support/);
 });
 
 test('performance : boucle de lecture sur 3 000 enregistrements', () => {

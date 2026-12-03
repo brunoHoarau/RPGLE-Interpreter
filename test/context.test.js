@@ -210,3 +210,24 @@ test('displays.json : chaque erreur de validation cite le chemin', () => {
     assert.throws(() => displaysContext(raw), pattern, pattern.source);
   }
 });
+
+test('tables.json : fichier plat { recordLength, rows } devient une zone RECORD', () => {
+  const dir = folderWith({ 'tables.json': JSON.stringify({ F: { recordLength: 6, rows: ['AB    ', 'CDEFGH'] } }) });
+  const t = loadContextFromFolder(dir).tables.F;
+  assert.deepEqual(t.columns, [{ name: 'RECORD', type: 'char(6)' }]);
+  assert.deepEqual(t.data, [{ RECORD: 'AB    ' }, { RECORD: 'CDEFGH' }]);
+  assert.equal(t.recordLength, 6);
+});
+
+test('tables.json : fichier plat, refus précis', () => {
+  const load = f => () => loadContextFromFolder(folderWith({ 'tables.json': JSON.stringify({ F: f }) }));
+  assert.throws(load({ rows: ['A'] }), /Table 'F'.*"rows" exige "recordLength"/);
+  assert.throws(load({ recordLength: 3 }), /Table 'F'.*"recordLength" exige "rows"/);
+  assert.throws(load({ recordLength: 0, rows: [] }), /"recordLength".*1 et 32766/);
+  assert.throws(load({ recordLength: 40000, rows: [] }), /"recordLength".*1 et 32766/);
+  assert.throws(load({ recordLength: 2.5, rows: [] }), /"recordLength".*1 et 32766/);
+  assert.throws(load({ recordLength: 3, rows: [12] }), /ligne 1 : un texte est attendu/);
+  assert.throws(load({ recordLength: 4, rows: ['ABCD', 'AB'] }), /ligne 2 : 2 caractères, 4 attendus/);
+  assert.throws(load({ recordLength: 3, rows: [], schema: { a: 'INT' } }), /exclut "schema"/);
+  assert.throws(load({ recordLength: 3, rows: [], data: [] }), /exclut "data"/);
+});

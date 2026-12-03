@@ -31,6 +31,8 @@ export function update(f: NativeFile, values: { [zone: string]: any }): { failur
   }
   const column = (zone: string) => columnOf(f, row, zone) ?? zone;
   const updated = (key: string) => {
+    const virtual = f.options.virtualKeys?.[key];
+    if (virtual) return virtual({ ...row, ...values });
     const given = columnOf(f, values, key);
     return given === undefined ? valueOfRow(f, row, key) : values[given];
   };
@@ -112,6 +114,8 @@ export function duplicates(f: NativeFile, rows: any[], values: { [zone: string]:
   if (!unique || unique.length === 0) return false;
   const valueOf = (row: any, zone: string) => valueOfRow(f, row, zone);
   const wanted = unique.map(zone => {
+    const virtual = f.options.virtualKeys?.[zone];
+    if (virtual) return dataKey(f, zone, virtual({ ...(except ?? {}), ...values }));
     const column = columnOf(f, values, zone);
     return dataKey(f, zone, column !== undefined ? values[column] : except !== undefined ? valueOf(except, zone) : undefined);
   });
@@ -124,6 +128,8 @@ export function columnOf(f: NativeFile, row: any, zone: string): string | undefi
 }
 
 export function valueOfRow(f: NativeFile, row: any, zone: string): any {
+  const virtual = f.options.virtualKeys?.[zone];
+  if (virtual) return virtual(row);
   const column = columnOf(f, row, zone);
   return column === undefined ? undefined : row[column];
 }
