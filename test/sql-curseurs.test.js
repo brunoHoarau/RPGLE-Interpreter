@@ -20,6 +20,12 @@ exec sql fetch c1 into :id, :nm; dsply %trim(nm);`;
   assert.deepEqual(run(prog, customersContext()), ['Dupont', 'Martin', 'Bernard']);
 });
 
+test('curseur : OPTIMIZE FOR n ROWS et WITH isolation en fin de SELECT (DB2 for i), FOR READ ONLY', () => {
+  const prog = cursor('select id, name from customers order by id for read only optimize for 10 rows with nc') + LOOP;
+  assert.deepEqual(run(prog, customersContext()), ['Dupont', 'Martin', 'Bernard']);
+  assert.throws(() => run(HEAD + `exec sql declare c1 cursor for select id from customers for update of name optimize for 5 rows;`, customersContext()), /FOR UPDATE.*pas encore support/i);
+});
+
 test('curseur : DECLARE lu à la compilation, utilisable dans une procédure appelée plusieurs fois', () => {
   const prog = HEAD + `dcl-proc lire;
   exec sql declare c2 cursor for select name from customers where id = 2;
