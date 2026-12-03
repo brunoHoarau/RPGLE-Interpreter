@@ -99,6 +99,126 @@
         "command": "rpgle.execute",
         "key": "ctrl+shift+r",
         "when": "editorTextFocus && resourceLangId == rpgle"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f1",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f1",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f2",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f2",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f3",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f3",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f4",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f4",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f5",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f5",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f6",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f6",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f7",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f7",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f8",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f8",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f9",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f9",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f10",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f10",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f11",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f11",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "f12",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
+      },
+      {
+        "command": "rpgle.panelKey",
+        "key": "shift+f12",
+        "when": "activeWebviewPanelId == 'rpgle.screen'"
       }
     ]
   },
