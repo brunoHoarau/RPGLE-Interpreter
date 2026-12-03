@@ -16,6 +16,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let extfile: string | undefined;
   let extdesc: string | undefined;
   let extmbr: string | undefined;
+  let extmbrVariable: string | undefined;
   let recordLength: number | undefined;
   let keyLength: number | undefined;
   let keyLoc: number | undefined;
@@ -115,16 +116,17 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     } else if (lower === 'extmbr') {
       p.expect(TokenType.LPAREN);
       const value = p.advance();
-      if (value.type !== TokenType.STRING) throw unsupported('EXTMBR(variable)', value);
+      if (value.type !== TokenType.STRING && value.type !== TokenType.IDENTIFIER) throw unsupported('EXTMBR de DCL-F mal formé', value);
       if (!p.check(TokenType.RPAREN)) throw unsupported('EXTMBR de DCL-F mal formé', p.peek());
       p.advance();
+      if (value.type === TokenType.IDENTIFIER) { extmbrVariable = value.value.toUpperCase(); extmbr = undefined; continue; }
+      extmbrVariable = undefined;
       const member = value.value.trim();
-      if (member.toUpperCase() === '*ALL') throw unsupported("EXTMBR('*ALL') (lecture de tous les membres)", value);
       if (member === '' || /[s/]/.test(member)) throw new Error(`EXTMBR('${member}') du fichier ${key} : nom de membre mal formé (ligne ${value.line})`);
-      if (member !== '*FIRST' && /[a-z]/.test(member)) {
+      if (!member.startsWith('*') && /[a-z]/.test(member)) {
         throw new Error(`EXTMBR('${member}') du fichier ${key} : entre apostrophes, le nom est sensible à la casse et les noms de membres sont en majuscules : écrivez '${member.toUpperCase()}' (ligne ${value.line})`);
       }
-      extmbr = member;
+      extmbr = member.startsWith('*') ? member.toUpperCase() : member;
     } else if (lower === 'workstn') {
       workstn = true;
     } else if (lower === 'indds') {
@@ -195,8 +197,10 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     rename = likefile.rename;
     prefix = likefile.prefix;
     qualified = true;
-    extmbr ??= likefile.extmbr;   // hérité du modèle, surchargeable
+    if (extmbr === undefined && extmbrVariable === undefined) { extmbr = likefile.extmbr; extmbrVariable = likefile.extmbrVariable; }   // hérité du modèle, surchargeable
   }
+  if (extmbrVariable !== undefined && !usropn) throw unsupported(`EXTMBR(variable) exige USROPN : l'ouverture implicite évalue la variable avant le programme (fichier ${key})`, given.get('extmbr') ?? start);
+  if (extmbr === '*ALL' && keyed) throw unsupported(`EXTMBR('*ALL') avec KEYED (fichier ${key}) : les accès par clé ne traversent pas les membres`, given.get('extmbr') ?? start);
   p.expect(TokenType.SEMICOLON);
   if (infds !== undefined) p.infdsNames.set(infds.toLowerCase(), key);
   if (infds !== undefined && local) p.localInfds.add(infds.toLowerCase());
@@ -218,6 +222,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   if (extfile !== undefined) node.extfile = extfile;
   if (extdesc !== undefined) node.extdesc = extdesc;
   if (extmbr !== undefined) node.extmbr = extmbr;
+  if (extmbrVariable !== undefined) node.extmbrVariable = extmbrVariable;
   if (recordLength !== undefined) { node.recordLength = recordLength; node.keyLength = keyLength; node.keyLoc = keyLoc; }
   return node;
 }

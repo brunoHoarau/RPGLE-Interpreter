@@ -35,6 +35,15 @@ export const DEFAULT_MAX_CALL_DEPTH = 256;
 // Colonne d'une table typée lue à plat (DISK(n)) : position et taille dans l'enregistrement
 export interface RecordColumn { name: string; type: DataTypeNode; offset: number; size: number }
 
+// Membres (EXTMBR) d'un fichier : sélection courante, variable relue à chaque OPEN
+export interface MemberState {
+  holder: { provider: () => any[] };
+  selection: import('./files/members').MemberSelection;
+  variable?: string;
+  table: TableDefinition;
+  tableName: string;
+}
+
 export interface FileState {
   file: NativeFile;
   open: boolean;
@@ -51,6 +60,7 @@ export interface FileState {
   likefile?: string;          // LIKEFILE : modèle TEMPLATE, en majuscules
   template?: boolean;         // TEMPLATE : aucune entrée-sortie
   qualified?: boolean;        // QUALIFIED : pas de zones, format nommé fichier.format
+  member?: MemberState;       // fichier à membres (EXTMBR littéral, *ALL ou variable)
   record?: { length: number; keyLoc: number; keyLength: number; columns?: RecordColumn[] };   // DISK(n) : fichier décrit par programme (enregistrement RECORD)
   local?: boolean;            // DCL-F d'une procédure : pas de zones, DS résultat obligatoire
 }

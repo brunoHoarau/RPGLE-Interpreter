@@ -3,7 +3,7 @@ import { ParserState } from '../state';
 import { unsupported } from '../constants';
 
 // Sous-champs spéciaux d'une INFDS : mot-clé à la place du type (ILE RPG Reference, tables 19 et 20)
-export type InfdsSpecial = 'file' | 'status' | 'opcode' | 'routine' | 'record' | 'open' | 'eof' | 'aid' | 'rrn' | 'cursor' | 'sflCount';
+export type InfdsSpecial = 'file' | 'status' | 'opcode' | 'routine' | 'record' | 'open' | 'eof' | 'aid' | 'rrn' | 'cursor' | 'sflCount' | 'member';
 
 const SPECIAL_FIELDS: Record<string, { special: InfdsSpecial; type: DataTypeNode; start: number }> = {
   '*file': { special: 'file', type: { type: 'DataType', typeName: 'char', length: 8 } as DataTypeNode, start: 1 },
@@ -43,7 +43,8 @@ export function ordinaryInfdsField(fieldName: string, type: DataTypeNode, pos: n
   if (workstn && pos === 370 && type.typeName === 'char' && type.length === 2) return { special: 'cursor', start: 370 };
   if (workstn && pos === 380 && type.typeName === 'int' && type.length === 5) return { special: 'sflCount', start: 380 };
   if (workstn && pos === 369 && type.typeName === 'char' && type.length === 1) return { special: 'aid', start: 369 };
+  if (!workstn && pos === 129 && type.typeName === 'char' && type.length === 10) return { special: 'member', start: 129 };
   if (!workstn && pos === 397 && type.typeName === 'int' && type.length === 10) return { special: 'rrn', start: 397 };
   if ((pos === 9 || pos === 10) && type.typeName === 'ind') return { special: pos === 9 ? 'open' : 'eof', start: pos };
-  throw unsupported(`Champ ${fieldName.toUpperCase()} de l'INFDS (positions supportées : mots-clés spéciaux, POS(9) et POS(10) de type IND, POS(397) de type INT(10) : numéro relatif${workstn ? ', POS(369) de type CHAR(1) : touche AID, POS(370) de type CHAR(2) : position du curseur, POS(380) de type INT(5) : nombre de lignes du sous-fichier' : ''})`, token);
+  throw unsupported(`Champ ${fieldName.toUpperCase()} de l'INFDS (positions supportées : mots-clés spéciaux, POS(9) et POS(10) de type IND, POS(129) de type CHAR(10) : nom du membre, POS(397) de type INT(10) : numéro relatif${workstn ? ', POS(369) de type CHAR(1) : touche AID, POS(370) de type CHAR(2) : position du curseur, POS(380) de type INT(5) : nombre de lignes du sous-fichier' : ''})`, token);
 }

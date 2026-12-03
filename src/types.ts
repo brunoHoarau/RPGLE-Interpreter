@@ -240,6 +240,7 @@ export interface FileDeclarationNode {
   recordLength?: number;                           // DISK(n) : fichier décrit par programme, longueur de l'enregistrement
   keyLength?: number;                              // KEYED(*CHAR:k) : longueur de la clé (fichier décrit par programme)
   keyLoc?: number;                                 // KEYLOC(p) : position de départ de la clé (1-based)
+  extmbrVariable?: string;                         // EXTMBR(variable) : nom de la variable, en majuscules (évaluée à l'OPEN, USROPN exigé)
   extmbr?: string;                                 // EXTMBR : nom de membre en majuscules, ou '*FIRST'
   infds?: string;                                  // INFDS(nom) : DS d'information du fichier, en majuscules
   line: number;

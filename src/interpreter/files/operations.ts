@@ -7,6 +7,7 @@ import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState } from '../state';
 import { executeScreenOperation } from '../screens/operations';
 import { updateInfds, updateDisplayInfds } from './infds';
+import { openMember } from './members';
 import { copyProgramRecord, programKeyBytes, recordText, requireProgramDs } from './program-io';
 
 // Statuts d'erreur de fichier (01000 à 01999) : les seuls interceptés par l'extenseur (E)
@@ -86,6 +87,7 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
   const file = state.file;
   if (node.operation === 'open') {
     if (state.open) throw new RpgError(1215, `Fichier ${file.name} déjà ouvert (RNX1215)`);
+    openMember(s, state);
     state.open = true;
     state.eof = state.found = state.equal = false;
     file.reset();
@@ -96,6 +98,9 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
     state.open = false;
     file.release();
     return;
+  }
+  if (state.member?.selection.all && !['read', 'readp', 'update', 'unlock'].includes(node.operation)) {
+    throw new NotSupportedError(`${node.operation.toUpperCase()} ${file.name} : EXTMBR('*ALL') ne permet que READ, READP et UPDATE (accès par clé, écriture et suppression non simulés)`);
   }
   if (node.operation === 'write' || node.operation === 'update' || node.operation === 'delete' || node.operation === 'unlock') {
     executeFileChange(s, node, state, key);
