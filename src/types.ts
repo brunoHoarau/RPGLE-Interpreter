@@ -317,6 +317,7 @@ export interface DataStructureNode {
   type: 'DataStructure';
   name: string;
   isQualified: boolean;
+  length?: number;               // LEN(n) : longueur déclarée de la DS
   dim?: DimNode;                 // DS tableau : DIM(n) ou DIM(*AUTO : n)
   like?: DsLike;                 // LIKEDS / LIKEREC / EXTNAME : fields est alors vide
   fields: {

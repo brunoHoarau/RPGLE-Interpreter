@@ -25,6 +25,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   let like: DsLike | undefined;
   let inlineEnd = false;
   let inzLike: Token | undefined;
+  let length: number | undefined;
+  let lenToken: Token | undefined;
   const fields: any[] = [];
   const layout: { name: string; type: DataTypeNode; pos?: number; token: Token }[] = [];
 
@@ -36,6 +38,11 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     if (word === 'qualified') {
       p.advance();
       isQualified = true;
+    } else if (word === 'len' && next?.type === TokenType.LPAREN) {
+      p.advance();
+      lenToken = token;
+      if (length !== undefined) throw new Error(`LEN indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
+      length = parseDsLength(p, token);
     } else if (word === 'dim' && next?.type === TokenType.LPAREN) {
       p.advance();
       if (dimOut.dim) throw new Error(`DIM indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
@@ -63,6 +70,7 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     throw new Error(`La DS ${name.toUpperCase()} déclarée avec DIM doit porter le mot-clé QUALIFIED (ligne ${p.tokens[p.pos - 1].line})`);
   }
   checkInfdsDeclaration(p, name, isQualified, nameToken);
+  if (length !== undefined && like) throw unsupported(`LEN(${length}) avec ${like.kind.toUpperCase()} sur la DS ${name.toUpperCase()} (la longueur vient du modèle)`, lenToken!);
   if (inzLike && like?.kind !== 'likeds') {
     throw new Error(`INZ(*LIKEDS) sans le mot-clé LIKEDS sur la DS ${name.toUpperCase()} (ligne ${inzLike.line})`);
   }
@@ -115,7 +123,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   if (!isInfds(p, name)) checkFieldLayout(p, layout);
 
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
-  return { type: 'DataStructure', name, isQualified, fields };
+  if (length !== undefined) checkDsLength(name, length, fields, lenToken!);
+  return { type: 'DataStructure', name, isQualified, fields, ...(length !== undefined ? { length } : {}) };
 }
 
 // Les champs sont des valeurs indépendantes : un recouvrement d'octets (via POS) ne serait pas fidèle
@@ -142,5 +151,35 @@ export function checkFieldLayout(p: ParserState, layout: { name: string; type: D
     placed.push({ name: field.name, start, end });
     nextByte = end + 1;
     maxEnd = Math.max(maxEnd, end);
+  }
+}
+
+const MAX_DS_LENGTH = 16773104;
+
+// LEN(n) : littéral entier ou constante nommée numérique, de 1 à 16773104
+function parseDsLength(p: ParserState, keyword: Token): number {
+  p.expect(TokenType.LPAREN);
+  const token = p.advance();
+  let text = token.value;
+  if (token.type !== TokenType.NUMBER) {
+    const constant = p.constants.get(token.value.toLowerCase());
+    if (!constant) throw unsupported(`LEN(${token.value.toUpperCase()}) (variable)`, token);
+    if (constant.valueType !== 'number') throw unsupported(`LEN(${token.value.toUpperCase()}) avec une constante qui n'est pas un littéral numérique`, token);
+    text = String(constant.value);
+  }
+  p.expect(TokenType.RPAREN);
+  const value = /^[0-9]+$/.test(text) ? parseInt(text) : NaN;
+  if (!(value >= 1 && value <= MAX_DS_LENGTH)) {
+    throw new Error(`LEN(${text}) invalide à la ligne ${keyword.line} : un entier compris entre 1 et ${MAX_DS_LENGTH} est attendu`);
+  }
+  return value;
+}
+
+// La longueur déclarée doit couvrir la fin de la dernière sous-zone (RNF3434) ; une DS sans sous-zone (tampon brut) n'est pas simulée
+function checkDsLength(name: string, length: number, fields: { dataType: DataTypeNode; start?: number }[], token: Token): void {
+  if (fields.length === 0) throw unsupported(`DS ${name.toUpperCase()} LEN(${length}) sans sous-zone (tampon brut)`, token);
+  const end = Math.max(...fields.map(f => (f.start ?? 1) - 1 + byteLength(f.dataType)));
+  if (length < end) {
+    throw new Error(`RNF3434 : DS ${name.toUpperCase()} : longueur ${length} inférieure à la fin de la dernière sous-zone (fin ${end}) (ligne ${token.line})`);
   }
 }

@@ -101,9 +101,9 @@ export class Runtime {
   // Les champs sont indexés en minuscules : ds.Champ et DS.CHAMP désignent le même champ.
   // Les champs d'une DS non qualifiée sont aussi accessibles directement par leur nom.
   // link : origine (fichier) et filiation (racine) héritées d'une DS source (LIKEDS) ou propres à la DS (LIKEREC, EXTNAME)
-  declareDataStructure(name: string, fields: FieldDeclaration[], qualified: boolean, link: { origin?: DsOrigin; root?: number } = {}, dim?: { max: number; auto: boolean }): void {
+  declareDataStructure(name: string, fields: FieldDeclaration[], qualified: boolean, link: { origin?: DsOrigin; root?: number; length?: number } = {}, dim?: { max: number; auto: boolean }): void {
     const ds: any = {};
-    const shape: DsShape = { fields: [], initial: {}, origin: link.origin, root: link.root ?? ++this.lastRoot };
+    const shape: DsShape = { fields: [], initial: {}, origin: link.origin, root: link.root ?? ++this.lastRoot, length: link.length };
     let nextStart = 1;
     for (const field of fields) {
       const key = field.name.toLowerCase();

@@ -17,6 +17,7 @@ export const STATUS_CALL_NOT_FOUND = 211;   // Programme ou procédure appelé i
 export const STATUS_INVALID_DATE = 112;     // RNX0112 : date, heure ou timestamp invalide
 export const STATUS_ARRAY_INDEX = 121;      // RNX0121 : index de tableau hors limites
 export const STATUS_RESET_DURING_INIT = 109; // RNX0109 : RESET pendant l'initialisation (*INZSR)
+export const STATUS_VARYING_LENGTH = 115;    // RNX0115 : longueur d'une variable de longueur variable hors limites
 export const STATUS_DATE_OVERFLOW = 113;    // RNX0113 : date hors limites après calcul
 
 // Construction valide sur IBM i mais que l'interpréteur ne sait pas exécuter : le programme s'arrête

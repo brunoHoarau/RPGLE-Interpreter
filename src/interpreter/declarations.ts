@@ -97,7 +97,7 @@ function declareDataStructure(s: InterpreterState, node: any): void {
     type: field.dataType,
     start: field.start,
     value: initialValue(s, field.initialValue, field.dataType, `${node.name}.${field.name}`),
-  })), node.isQualified, {}, node.dim);
+  })), node.isQualified, { length: node.length }, node.dim);
 }
 
 // DS LIKEDS (sous-zones d'une DS visible), LIKEREC (format d'un DCL-F) ou EXTNAME (table de tables.json)
