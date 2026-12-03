@@ -5,7 +5,7 @@ const { Runtime } = require('../out/runtime');
 const { textDsOf } = require('../out/ds-text');
 
 const CHAR = length => ({ type: 'DataType', typeName: 'char', length });
-const field = (name, length, value = '', start) => ({ name, type: CHAR(length), value: value.padEnd(length, ' '), ...(start ? { start } : {}) });
+const field = (name, length, value = '', start) => ({ name, type: CHAR(length), value: value.padEnd(length, ' '), inz: value !== '', ...(start ? { start } : {}) });
 
 function declare(fields, qualified = true, link = {}, name = 'a') {
   const runtime = new Runtime();

@@ -96,6 +96,7 @@ function declareDataStructure(s: InterpreterState, node: any): void {
     name: field.name,
     type: field.dataType,
     start: field.start,
+    inz: field.initialValue !== undefined,
     value: initialValue(s, field.initialValue, field.dataType, `${node.name}.${field.name}`),
   })), node.isQualified, { length: node.length }, node.dim);
 }

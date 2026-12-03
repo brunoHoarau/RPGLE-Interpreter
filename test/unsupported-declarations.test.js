@@ -53,7 +53,7 @@ test('paramètre LIKEDS / LIKEREC : mal formé refusé', () => {
 });
 
 test('les mots-clés de champ non supportés sont refusés', () => {
-  assert.throws(() => parse(`dcl-ds d; a char(5); b char(2) overlay(a); end-ds;`), /OVERLAY/);
+  assert.throws(() => parse(`dcl-ds d; a char(5); b packed(3:0) overlay(a); end-ds;`), /chevauch/i);   // OVERLAY n'est géré que dans une DS texte (ds-overlay.test.js)
 });
 
 test('LIKE est refusé sur dcl-s', () => {
