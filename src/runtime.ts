@@ -4,10 +4,10 @@ import { DataTypeNode, ExpressionNode } from './types';
 import { coerce, byteLength } from './datatypes';
 import { BUILTINS } from './builtins';
 import { DsShape, DsOrigin } from './ds-shape';
+import { createTextDs, isTextShape } from './ds-text';
 import { ArrayStore, elementCount, readElement, writeElement, nextIndex } from './arrays';
 import { NotSupportedError } from './errors';
 
-// Portée de noms : le programme principal (globale) ou un appel de procédure (locale)
 // Type marqueur des tableaux de DS (comparé par identité)
 const DS_ELEMENT_TYPE: DataTypeNode = { type: 'DataType', typeName: 'ds' };
 
@@ -123,7 +123,7 @@ export class Runtime {
       this.assertUndeclared(name);
       this.currentScope.arrays.set(name.toLowerCase(), { values: [], max: dim.max, auto: dim.auto, type: DS_ELEMENT_TYPE, fresh: () => ({ ...shape.initial }) });
     } else {
-      this.declareVariable(name, ds);
+      this.declareVariable(name, isTextShape(shape) ? createTextDs(shape, shape.initial) : ds);
     }
     this.currentScope.shapes.set(name.toLowerCase(), shape);
   }
