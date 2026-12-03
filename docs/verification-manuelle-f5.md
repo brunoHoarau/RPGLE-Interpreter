@@ -1,6 +1,6 @@
 # Vérification manuelle dans VS Code (F5) — checklist
 
-Cette vérification n'a jamais été faite à la main : les tests automatiques (`npm run check`, `npm run test:panneau`) ne lancent pas VS Code. Durée : environ 20 minutes. Cocher au fur et à mesure ; noter toute différence avec « Attendu » dans la dernière section.
+Cette vérification n'a jamais été faite à la main (les couleurs et attributs ont été ajoutés ensuite : sections 2 et 5) : les tests automatiques (`npm run check`, `npm run test:panneau`) ne lancent pas VS Code. Durée : environ 20 minutes. Cocher au fur et à mesure ; noter toute différence avec « Attendu » dans la dernière section.
 
 ## 0. Préparation
 
@@ -18,7 +18,8 @@ Cette vérification n'a jamais été faite à la main : les tests automatiques (
 ## 2. Écran simple (`ecran_commande.rpgle`)
 
 - [ ] Ouvrir `fichiers_test/ecran_commande.rpgle`, Ctrl+Maj+R.
-- [ ] **Attendu :** un panneau s'ouvre à côté (vert sur noir, 24 lignes), titre « SAISIE DE COMMANDE » en haut, « F3=Quitter  F5=Reafficher » en ligne 23.
+- [ ] **Attendu :** un panneau s'ouvre à côté (noir, vert par défaut, 24 lignes), titre « SAISIE DE COMMANDE » en haut **en bleu**, « F3=Quitter  F5=Reafficher » en ligne 23 **en turquoise, vidéo inverse** (fond turquoise, texte noir), zone `CODE` **jaune soulignée**. Comparer avec ton terminal 5250 : le bleu, le jaune et le turquoise doivent y ressembler (palette mesurée sur tes captures).
+- [ ] Code inconnu : « Code article inconnu » apparaît **en rouge**.
 - [ ] Le curseur est dans la zone `CODE`. Tab passe à `QTE` (`LIBELLE` n'est pas saisissable), Maj+Tab revient.
 - [ ] Taper `a100` dans `CODE` : **Attendu :** converti en majuscules `A100`.
 - [ ] Dans `QTE`, taper `1a2` : **Attendu :** seuls les chiffres sont gardés (`12`).
@@ -53,7 +54,7 @@ Risque connu : F1 (aide), F5 (relancer le débogage dans l'hôte), F12 (aller à
 - [ ] Dans la 2e fenêtre : ouvrir le dossier `local\demo-fenetre` (le contexte est toujours `<dossier ouvert>\context`), ouvrir `demo_fenetre.rpgle`, Ctrl+Maj+R. Suivre `LISEZMOI.md` du dossier.
 - [ ] Saisir `C00001`, Entrée : **Attendu :** une fenêtre « CONFIRMATION » s'affiche **par-dessus** l'écran, l'écran du dessous est atténué.
 - [ ] Dans la fenêtre : `O` puis Entrée valide ; F12 annule.
-- [ ] **Attendu :** bordure et titre de la fenêtre lisibles, saisie uniquement possible dans la fenêtre.
+- [ ] **Attendu :** bordure et titre de la fenêtre lisibles, saisie uniquement possible dans la fenêtre, **bordure de la couleur du `WDWBORDER`**, et l'écran du dessous **à pleine intensité** (non atténué, comme sur ton émulateur).
 
 ## 6. Tests depuis VS Code (`rpgle.test` et `rpgle.testSee`)
 

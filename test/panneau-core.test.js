@@ -123,3 +123,14 @@ test('collectInput : le curseur fourni est joint à la saisie', () => {
   assert.deepEqual(core.collectInput(m, new Map(), 'ENTER', { row: 3, col: 12 }), { key: 'ENTER', fields: {}, cursor: { row: 3, col: 12 } });
   assert.equal('cursor' in core.collectInput(m, new Map(), 'ENTER'), false);
 });
+
+test('buildModel : le style des constantes, zones de sortie, zones de saisie et du cadre est conservé', () => {
+  const style = { color: 'RED', attrs: ['RI'] };
+  const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, border: { color: 'BLU' } },
+    fields: [{ ...f('CONF', 2, 3, 1), style }, { ...f('LIB', 3, 3, 4, 'O', 'abcd'), style: { color: 'YLW' } }],
+    constants: [{ row: 1, col: 1, text: 'Ok ?', style: { color: 'BLU', attrs: ['HI'] } }] };
+  const m = core.buildModel(win);
+  assert.deepEqual(m.cells, [{ row: 5, col: 10, text: 'Ok ?', style: { color: 'BLU', attrs: ['HI'] } }, { row: 7, col: 12, text: 'abcd', style: { color: 'YLW' } }]);
+  assert.deepEqual(m.inputs[0].style, style);
+  assert.deepEqual(m.box.border, { color: 'BLU' });
+});

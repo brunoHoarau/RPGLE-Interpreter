@@ -17,17 +17,20 @@ export interface SpecialCall {
 // Synchrone ; modifie ses paramètres
 export interface SpecialRoutine { call(parameters: SpecialCall): void; }
 
+// Style d'une zone ou d'une constante, résolu selon les indicateurs : couleur (GRN BLU RED TRQ WHT YLW PNK) et attributs (HI RI UL BL CS PC ND)
+export interface CellStyle { color?: string; attrs?: string[] }
+
 export interface Screen {
   file: string;
   format: string;
   fields: { name: string; row: number; col: number; length: number;
-            usage: 'I' | 'O' | 'B'; numeric: boolean; value: string }[];   // zones affichées (ni H, ni "if" faux)
-  constants: { row: number; col: number; text: string }[];             // constantes dont le "if" est vrai
+            usage: 'I' | 'O' | 'B'; numeric: boolean; value: string; style?: CellStyle }[];   // zones affichées (ni H, ni "if" faux)
+  constants: { row: number; col: number; text: string; style?: CellStyle }[];             // constantes dont le "if" est vrai
   errors?: string[];                                                   // ERRMSG : messages d'erreur du format dont la condition est vraie (ligne 24)
   message?: string;                                                    // erreur de saisie, ligne 24
   formats?: string[];                                                  // formats affichés (composition), du plus ancien au dernier écrit
   subfile?: ScreenSubfile;                                             // page affichée du sous-fichier
-  window?: { row: number; col: number; height: number; width: number; title?: string };   // format fenêtre : positions relatives
+  window?: { row: number; col: number; height: number; width: number; title?: string; border?: CellStyle };   // format fenêtre : positions relatives
   underlying?: Screen;                                                 // écran dessous (lui-même éventuellement une fenêtre)
 }
 
