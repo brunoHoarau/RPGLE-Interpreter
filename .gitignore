@@ -9,3 +9,7 @@ skills/
 .claude/worktrees/
 test-results/
 local/
+
+# Captures d ecran de reference (locales, jamais committees)
+docs/capture/
+docs/captureDmo/
