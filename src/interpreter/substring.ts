@@ -4,6 +4,7 @@ import { valueFor } from './declarations';
 import { evaluate } from './evaluate/evaluate';
 import { executeAssignment } from './statements';
 import { InterpreterState } from './state';
+import { textDsOf } from '../ds-text';
 
 // {EVAL | EVALR} %SUBST(cible : début {: longueur}) = valeur : la plage est contrôlée sur la longueur
 // courante de la cible (statut 00100 sinon), puis reçoit la valeur cadrée à gauche (EVAL) ou à droite
@@ -13,7 +14,8 @@ export function assignSubstring(s: InterpreterState, node: any): void {
   const target = node.target ? (node.target.field ? `${node.target.name}.${node.target.field}` : node.target.name) : node.variable;
   if (s.runtime.isArray(target) && !node.target) throw s.runtime.wholeArray(target);
   const type = s.runtime.getType(target);
-  if (type?.typeName !== 'char' && type?.typeName !== 'varchar') {
+  const textDs = !node.target && !target.includes('.') && s.runtime.hasVariable(target) && textDsOf(s.runtime.getVariable(target));
+  if (!textDs && type?.typeName !== 'char' && type?.typeName !== 'varchar') {
     throw new Error(`%SUBST exige une cible caractère : ${target.toUpperCase()} est ${type ? describeType(type) : 'une structure de données'}`);
   }
   const text = String(evaluate(s, current));

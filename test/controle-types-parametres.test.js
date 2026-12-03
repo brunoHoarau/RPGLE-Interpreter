@@ -81,12 +81,15 @@ test('CONST et VALUE acceptent littéraux et expressions', () => {
   assert.deepEqual(out, ['5', '2', '3', '7', 'abc', 'x']);
 });
 
-test('structure de données utilisée comme valeur : pas encore supporté', () => {
+// Une DS dont toutes les sous-zones sont CHAR est un texte (test/ds-texte.test.js) ; une DS à sous-zone numérique reste refusée
+const DS_MIXED = `dcl-ds d qualified; x char(3) inz('abc'); n packed(3:0); end-ds; dcl-ds e qualified; x char(3); end-ds; dcl-s s char(3);`;
+
+test('structure de données (sous-zone numérique) utilisée comme valeur : pas encore supporté', () => {
   for (const stmt of [
     `d = 'abc';`, `d = *blanks;`, `s = d;`, `if d = *blanks; endif;`, `s = d + 'x';`,
     `dsply d;`, `dsply 'x' + d;`, `p(d);`, `s = %trim(d);`,
   ]) {
-    assert.throws(() => run(`${DS_DECL} ${stmt} dcl-proc p; dcl-pi *n; k char(3) const; end-pi; end-proc;`), NOT_SUPPORTED, stmt);
+    assert.throws(() => run(`${DS_MIXED} ${stmt} dcl-proc p; dcl-pi *n; k char(3) const; end-pi; end-proc;`), NOT_SUPPORTED, stmt);
   }
   assert.throws(() => run(`dcl-ds d qualified; x char(3); end-ds; dsply 'q' '' d;`), NOT_SUPPORTED);
 });

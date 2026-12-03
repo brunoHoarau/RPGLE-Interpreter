@@ -81,6 +81,12 @@ describe('pgm.variable', () => {
     expect(pgm.variable('Label')).toBe('ab   ');
   });
 
+  it('rend une DS texte comme un objet comparable par toEqual', async () => {
+    const pgm = rpg.load(path.join(__dirname, 'fixtures', 'dstexte.rpgle'));
+    await pgm.call({});
+    expect(pgm.variable('enreg')).toEqual({ x: 'ABCD', y: 'EFG' });
+  });
+
   it('refuse un nom inconnu', async () => {
     const pgm = rpg.load(varsFx);
     await pgm.call({});
