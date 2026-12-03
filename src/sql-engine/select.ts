@@ -2,6 +2,7 @@
 import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
+import { aggregateRow, parseAggregate } from './aggregate';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import { isReservedSqlWord } from './reserved';
 import { columnNames, getTable, resultFor } from './support';
@@ -59,10 +60,11 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const parts = splitTail(after[2]);
   if (parts.where !== '' && !/^WHERE\s/i.test(parts.where)) throw new NotSupportedError(`Clause SELECT '${parts.where}'`);
 
-  // La liste ne contient que * ou des colonnes ; INTO que des variables hôtes sans indicateur
-  const items = splitTopLevel(listText, ',').map(c => c.trim().toUpperCase());
+  // La liste ne contient que *, des colonnes ou des agrégats COUNT/SUM/AVG/MIN/MAX(colonne) ; INTO que des variables hôtes sans indicateur
+  const aggregates = splitTopLevel(listText, ',').map(c => parseAggregate(c));
+  const items = splitTopLevel(listText, ',').map((c, i) => aggregates[i]?.text ?? c.trim().toUpperCase());
   for (const item of items) {
-    if (item !== '*' && !/^\w+$/.test(item)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
+    if (item !== '*' && !/^\w+$/.test(item) && !items.some((_, i) => aggregates[i]?.text === item)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   if (items.includes('*') && items.length > 1) throw new NotSupportedError(`Liste de SELECT '${listText}'`);
   const targets = intoAt < 0 ? [] : splitTopLevel(intoText, ',').map(v => v.trim());
@@ -76,12 +78,18 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const table = getTable(tables, after[1]);
   const knownColumns = columnNames(table);
   // CURRENT_DATE & co ne sont pas des colonnes : registre spécial, non supporté
-  for (const item of items) {
-    if (item !== '*' && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
+  for (const [i, item] of items.entries()) {
+    if (item !== '*' && !aggregates[i] && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   let rows = [...table.data];
   if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars));
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
+  if (aggregates.some(a => a !== undefined)) {
+    // Sans GROUP BY, un agrégat dans la liste interdit toute autre colonne (SQL0122) ; le résultat est une seule ligne
+    if (aggregates.some(a => a === undefined)) throw new SqlError('Colonne ou expression de la liste du SELECT non valide avec une fonction d\'agrégat sans GROUP BY', -122, '42803');
+    if (parts.orderBy !== undefined) throw new NotSupportedError('ORDER BY avec une fonction d\'agrégat');
+    plan.rows = [aggregateRow(table, rows, aggregates as NonNullable<typeof aggregates[number]>[])];
+  }
   if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
   return plan;

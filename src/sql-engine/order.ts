@@ -38,7 +38,7 @@ const valueOf = (row: any, column: string): any => {
   return key === undefined ? undefined : row[key];
 };
 
-const compareValues = (a: any, b: any): number => {
+export const compareValues = (a: any, b: any): number => {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'number' || typeof b === 'number') {
     const [x, y] = [Number(a), Number(b)];
