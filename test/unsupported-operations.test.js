@@ -150,3 +150,8 @@ test('DCL-F BLOCK(*YES) et BLOCK(*NO) : acceptés, sans effet sur l exécution',
   assert.throws(() => parse('dcl-f client block;'));
   assert.throws(() => parse('dcl-f client block(*yes;'));
 });
+
+test('DCL-F KEYLOC : refus motivé (fichier décrit par programme non supporté)', () => {
+  assert.throws(() => parse('dcl-f client keyed keyloc(3);'), /KEYLOC.*décrit par programme/);
+  assert.throws(() => parse('dcl-f f disk(100) keyed keyloc(5);'), NOT_SUPPORTED);
+});

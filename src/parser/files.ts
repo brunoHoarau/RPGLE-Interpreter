@@ -131,6 +131,8 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       const value = p.advance();
       if (!['*yes', '*no'].includes(value.value.toLowerCase())) throw unsupported(`BLOCK(${value.value}) de DCL-F : *YES ou *NO attendu`, value);
       p.expect(TokenType.RPAREN);
+    } else if (lower === 'keyloc') {
+      throw unsupported('KEYLOC de DCL-F : il ne vaut que pour un fichier indexé décrit par programme (DISK(longueur)), que le simulateur ne gère pas', word);
     } else if (lower === 'printer' || lower === 'special') {
       throw unsupported(`DCL-F ${lower.toUpperCase()}`, word);
     } else {
