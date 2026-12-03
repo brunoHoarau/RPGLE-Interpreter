@@ -14,7 +14,7 @@ export function keyZones(keyLength: number): string[] {
 export function declareProgramDescribedFile(s: InterpreterState, node: FileDeclarationNode, local: boolean): void {
   const name = node.name.toUpperCase();
   const length = node.recordLength!;
-  const table = findTable(s, name);
+  const table = findTable(s, node.extfile ?? name);
   if (table.recordLength === undefined) {
     throw new Error(`Fichier ${name} : DISK(${length}) exige un fichier plat dans context/tables.json ({ "recordLength": ${length}, "rows": [...] })`);
   }

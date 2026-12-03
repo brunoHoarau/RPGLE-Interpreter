@@ -165,7 +165,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       throw unsupported(`Le mot-clé ${word.value.toUpperCase()} de DCL-F`, word);
     }
   }
-  checkProgramDescribed(p, key, { recordLength, keyLength, keyLoc, keyed }, given, workstn, start.line);
+  checkProgramDescribed(p, key, extfile, { recordLength, keyLength, keyLoc, keyed }, given, workstn, start.line);
   if (local && workstn) throw unsupported('DCL-F WORKSTN dans une procédure', given.get('workstn')!);
   if (extfile === '*EXTDESC' && extdesc === undefined) {
     throw new Error(`EXTFILE(*EXTDESC) du fichier ${key} sans le mot-clé EXTDESC (ligne ${start.line})`);
@@ -276,7 +276,7 @@ function integerArgument(p: ParserState, text: string, keyword: string, min: num
 }
 
 // Fichier décrit par programme : DISK(n) avec KEYED(*CHAR:k) KEYLOC(p) ou sans clé ; incompatible avec les autres descriptions
-function checkProgramDescribed(p: ParserState, key: string, d: { recordLength?: number; keyLength?: number; keyLoc?: number; keyed: boolean },
+function checkProgramDescribed(p: ParserState, key: string, extfile: string | undefined, d: { recordLength?: number; keyLength?: number; keyLoc?: number; keyed: boolean },
                                given: Map<string, Token>, workstn: boolean, line: number): void {
   const at = (word: string) => given.get(word)?.line ?? line;
   if (d.recordLength === undefined) {
@@ -284,7 +284,8 @@ function checkProgramDescribed(p: ParserState, key: string, d: { recordLength?: 
     if (d.keyLength !== undefined) throw unsupported(`KEYED(*CHAR:${d.keyLength}) de DCL-F : il ne vaut que pour un fichier décrit par programme (DISK(longueur))`, given.get('keyed')!);
     return;
   }
-  for (const word of ['extfile', 'extdesc', 'rename', 'prefix', 'extmbr', 'qualified', 'template', 'likefile', 'workstn']) {
+  if (extfile === '*EXTDESC') throw new Error(`EXTFILE(*EXTDESC) ne peut pas être combiné à DISK(n) : fichier décrit par programme ${key} (ligne ${at('extfile')})`);
+  for (const word of ['extdesc', 'rename', 'prefix', 'extmbr', 'qualified', 'template', 'likefile', 'workstn']) {
     if (given.has(word)) throw new Error(`${word.toUpperCase()} ne peut pas être combiné à DISK(n) : fichier décrit par programme ${key} (ligne ${at(word)})`);
   }
   if (workstn) throw new Error(`DISK(n) sur un fichier écran ${key} (ligne ${line})`);
