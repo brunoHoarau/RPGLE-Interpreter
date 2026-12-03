@@ -1,0 +1,72 @@
+# Vérification manuelle dans VS Code (F5) — checklist
+
+Cette vérification n'a jamais été faite à la main : les tests automatiques (`npm run check`, `npm run test:panneau`) ne lancent pas VS Code. Durée : environ 20 minutes. Cocher au fur et à mesure ; noter toute différence avec « Attendu » dans la dernière section.
+
+## 0. Préparation
+
+- [ ] Fenêtre VS Code n°1, dossier `vscode-rpgle-interpreter` : `npm run compile`.
+- [ ] Barre « Exécuter et déboguer » (Ctrl+Maj+D) > « Lancer l'extension » > F5. Une 2e fenêtre « [Hôte de développement d'extensions] » s'ouvre : **tout le reste se fait dans cette 2e fenêtre**.
+- [ ] Dans la 2e fenêtre : Fichier > Ouvrir le dossier > le dossier du projet lui-même (son `context/` contient `displays.json`, `tables.json`).
+- [ ] Ouvrir `fichiers_test/tst_dsply.rpgle` : la barre d'état en bas à droite affiche « RPGLE ».
+
+## 1. Programme sans écran (pas de panneau)
+
+- [ ] Sur `tst_dsply.rpgle` : Ctrl+Maj+R (ou « RPGLE: Exécuter le code »).
+- [ ] **Attendu :** aucun panneau 5250 ; les lignes DSPLY apparaissent dans la sortie (Ctrl+Maj+U, liste « RPGLE »).
+- [ ] Mettre une erreur volontaire (variable inconnue), relancer : **Attendu :** message d'erreur clair dans la sortie, pas de plantage.
+
+## 2. Écran simple (`ecran_commande.rpgle`)
+
+- [ ] Ouvrir `fichiers_test/ecran_commande.rpgle`, Ctrl+Maj+R.
+- [ ] **Attendu :** un panneau s'ouvre à côté (vert sur noir, 24 lignes), titre « SAISIE DE COMMANDE » en haut, « F3=Quitter  F5=Reafficher » en ligne 23.
+- [ ] Le curseur est dans la zone `CODE`. Tab passe à `QTE` (`LIBELLE` n'est pas saisissable), Maj+Tab revient.
+- [ ] Taper `a100` dans `CODE` : **Attendu :** converti en majuscules `A100`.
+- [ ] Dans `QTE`, taper `1a2` : **Attendu :** seuls les chiffres sont gardés (`12`).
+- [ ] Entrée : **Attendu :** `LIBELLE` affiche `Vis inox`, une ligne DSPLY `Commande A100 : Vis inox x 12` apparaît **au fil de l'eau** (dans la sortie, sans attendre la fin).
+- [ ] Taper un code inconnu (`ZZZ`), Entrée : **Attendu :** « Code article inconnu » en ligne 22, `LIBELLE` vidé.
+- [ ] F5 : écran réaffiché vide. F3 : le programme se termine, le panneau indique « terminé ».
+
+## 3. Touches captées par VS Code
+
+Dans le panneau, avec le focus dans une zone de saisie, essayer chaque touche et noter ce qui se passe :
+
+| Touche | Attendu dans le programme | Constaté |
+|---|---|---|
+| Entrée | valide l'écran | |
+| F3 | quitte (`*in03`) | |
+| F5 | réaffiche (`*in05`) | |
+| F1 | (aucune action déclarée) l'écran reste | |
+| F12 | (aucune action déclarée) l'écran reste | |
+| Maj+F1 | envoie F13 (rien de déclaré) | |
+| Page suiv. / Page préc. | PAGEDOWN / PAGEUP | |
+
+Risque connu : F1 (aide), F5 (relancer le débogage dans l'hôte), F12 (aller à la définition) peuvent être interceptées par VS Code avant d'atteindre le panneau. Si c'est le cas, vérifier que les **boutons de touches en bas du panneau** donnent le même résultat, et le noter.
+
+## 4. Arrêt et reprise
+
+- [ ] Relancer `ecran_commande.rpgle`, fermer le panneau pendant l'attente : **Attendu :** l'exécution s'arrête, pas de processus bloqué.
+- [ ] Relancer, puis « RPGLE: Arrêter l'exécution » (ou le bouton Arrêter du panneau) : **Attendu :** le panneau passe à « arrêté ».
+- [ ] Relancer deux fois de suite : **Attendu :** pas de panneau en double, pas d'erreur « déjà en cours » une fois la 1re terminée.
+
+## 5. Fenêtre 5250 (`local/demo-fenetre`, dossier ignoré par git)
+
+- [ ] Dans la 2e fenêtre : ouvrir le dossier `local\demo-fenetre` (le contexte est toujours `<dossier ouvert>\context`), ouvrir `demo_fenetre.rpgle`, Ctrl+Maj+R. Suivre `LISEZMOI.md` du dossier.
+- [ ] Saisir `C00001`, Entrée : **Attendu :** une fenêtre « CONFIRMATION » s'affiche **par-dessus** l'écran, l'écran du dessous est atténué.
+- [ ] Dans la fenêtre : `O` puis Entrée valide ; F12 annule.
+- [ ] **Attendu :** bordure et titre de la fenêtre lisibles, saisie uniquement possible dans la fenêtre.
+
+## 6. Tests depuis VS Code (`rpgle.test` et `rpgle.testSee`)
+
+Prérequis : un projet de test selon `packages/rpgle-test/README.md` (`QRPGLE/x.rpgle` testé par `JSTEST/x.test.js`, `npm install vitest` puis le paquet en lien local).
+
+- [ ] Ouvrir `QRPGLE/x.rpgle` > « RPGLE: Tester ce fichier » : **Attendu :** résultats Vitest dans le canal « RPGLE Tests ».
+- [ ] Avec un test qui utilise `screens: [...]` : « RPGLE: Tester ce fichier (voir les écrans) » : **Attendu :** le panneau 5250 rejoue les écrans du test, à la fin message de fin et plus de fichier temporaire de trace (`rpgle-trace-*` dans le dossier temporaire).
+- [ ] Lancer deux fois de suite rapidement : **Attendu :** « Des tests sont déjà en cours ».
+
+## 7. À noter (écarts constatés)
+
+| Section | Ce qui diffère de « Attendu » | Capture / texte d'erreur |
+|---|---|---|
+| | | |
+
+Quand c'est fini : donne-moi la liste des écarts (et les captures éventuelles) ; je corrige les points qui relèvent du code et je note ceux qui relèvent de VS Code.
