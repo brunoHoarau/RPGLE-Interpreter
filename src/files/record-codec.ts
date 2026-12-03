@@ -2,8 +2,10 @@
 // Grand-boutiste. Chars = texte tel quel ; zoned = chiffres texte (dernier chiffre J-R ou } si négatif : zone D EBCDIC).
 import { DataTypeNode } from '../types';
 import { NotSupportedError } from '../errors';
+import { DateTimeKind, isDateTime, parseIso } from '../datetime';
 
 const NEGATIVE_LAST = '}JKLMNOPQR';   // zone D0-D9 EBCDIC du dernier chiffre d'un zoned négatif
+const DATE_BYTES: { [kind in DateTimeKind]: number } = { date: 10, time: 8, timestamp: 26 };
 const INT_BYTES: { [digits: number]: number } = { 3: 1, 5: 2, 10: 4, 20: 8 };
 
 const unsupported = (type: DataTypeNode) =>
@@ -22,6 +24,7 @@ export function byteSize(type: DataTypeNode): number {
     case 'packed': return Math.floor(length / 2) + 1;
     case 'zoned': return length;
     case 'int': case 'uns': return intBytes(type);
+    case 'date': case 'time': case 'timestamp': return DATE_BYTES[type.typeName];
     default: throw unsupported(type);
   }
 }
@@ -39,6 +42,11 @@ function digitsOf(type: DataTypeNode, value: number): string {
 export function encodeField(type: DataTypeNode, value: number | string): string {
   const size = byteSize(type);
   if (type.typeName === 'char') return String(value).slice(0, size).padEnd(size, ' ');
+  if (type.typeName in DATE_BYTES) {
+    const kind = type.typeName as DateTimeKind;
+    if (!isDateTime(value) || value.kind !== kind) throw new NotSupportedError(`Valeur ${String(value)} : ${kind} invalide (*ISO attendu)`);
+    return String(value);
+  }
   const n = Number(value);
   const negative = n < 0;
   switch (type.typeName) {
@@ -69,6 +77,12 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
 
 export function decodeField(type: DataTypeNode, bytes: string): number | string {
   if (type.typeName === 'char') return bytes;
+  if (type.typeName in DATE_BYTES) {
+    const kind = type.typeName as DateTimeKind;
+    const value = parseIso(kind, bytes);
+    if (!value) throw new NotSupportedError(`Octets ${kind} invalide : '${bytes}' (format *ISO attendu)`);
+    return value as any;
+  }
   const scale = 10 ** (type.decimals ?? 0);
   switch (type.typeName) {
     case 'zoned': {

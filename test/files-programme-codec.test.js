@@ -39,7 +39,22 @@ test('codec : valeur trop grande, octets invalides, types non supportés refusé
   assert.throws(() => encodeField(T('int', 3), 200), /ne tient pas/);
   assert.throws(() => decodeField(T('packed', 5, 2), '\xAB\x34\x5C'), /packed invalide/);
   assert.throws(() => decodeField(T('zoned', 3, 0), 'A12'), /zoned invalide/);
-  for (const t of ['date', 'time', 'timestamp', 'varchar', 'float', 'ind']) {
+  for (const t of ['varchar', 'float', 'ind']) {
     assert.throws(() => byteSize(T(t, 10)), /non supporté dans un fichier décrit par programme/, t);
   }
+});
+
+test('codec : date, time, timestamp en texte ISO', () => {
+  const { RpgDate } = require('../out/datetime');
+  assert.deepEqual([T('date'), T('time'), T('timestamp')].map(byteSize), [10, 8, 26]);
+  const d = decodeField(T('date'), '2026-12-03');
+  assert.equal(d.kind, 'date');
+  assert.equal(String(d), '2026-12-03');
+  assert.equal(encodeField(T('date'), new RpgDate(2026, 1, 2)), '2026-01-02');
+  assert.equal(String(decodeField(T('time'), '09.57.00')), '09.57.00');
+  assert.equal(encodeField(T('time'), decodeField(T('time'), '09.57.00')), '09.57.00');
+  assert.equal(String(decodeField(T('timestamp'), '2026-12-03-09.57.00.000000')), '2026-12-03-09.57.00.000000');
+  assert.throws(() => decodeField(T('date'), '2026-13-40'), /date invalide/);
+  assert.throws(() => decodeField(T('time'), '9:57:00 '), /time invalide/);
+  assert.throws(() => encodeField(T('date'), 'texte'), /date invalide/);
 });
