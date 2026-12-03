@@ -40,7 +40,7 @@ test('KEYED(*CHAR:k) et KEYLOC : cohérence entre eux et avec DISK(n)', () => {
 });
 
 test('DISK(n) combiné à un autre mode de description : refusé', () => {
-  for (const kw of ["extfile('X')", "extdesc('X')", 'rename(a:b)', 'prefix(p_)', "extmbr('M')", 'qualified', 'template']) {
+  for (const kw of ["extdesc('X')", 'rename(a:b)', 'prefix(p_)', "extmbr('M')", 'qualified', 'template']) {
     assert.throws(() => parse(`dcl-f f disk(40) ${kw};`), /disk\(n\)|décrit par programme/i, kw);
   }
 });

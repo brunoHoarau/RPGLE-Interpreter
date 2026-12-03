@@ -25,8 +25,13 @@ OVERLAY/POS chevauchants à l'écriture, EBCDIC des données (texte conservé te
 ## Reste au constructeur
 Intégration dans `NativeFile` (zone clé dérivée de l'enregistrement), découpage des fichiers de plus de 400 lignes, messages d'erreur en français, tests `test/files-programme*.test.js`.
 
-## Incrément 2 (après fusion du 1)
-Cas 2 : encodage d'une table typée en enregistrement ; DATE, TIME, VARCHAR, TIMESTAMP ; en-têtes multi-formats par POS.
+## Incrément 2 (physique décrit lu « à plat »)
+Décisions (document utilisateur 2026-12-03) :
+- Une table typée de tables.json (avec schema) peut être déclarée `DISK(n)` : enregistrement = colonnes concaténées dans l'ordre du schema ; types permis : char, packed, zoned, int, uns ; `n` = somme des tailles, sinon erreur avec la longueur calculée (CPF4131 non simulé). Les données sont celles du SQL et des fichiers natifs ordinaires. Les `keys` du schema ne servent pas ; la clé vient de KEYED(*CHAR:k) KEYLOC(p), sur les octets de l'enregistrement.
+- DATE, TIME, TIMESTAMP, VARCHAR en colonne d'une table typée lue à plat : refusés (tampon DB2 : DATE sur 4 octets, non simulé).
+- `EXTFILE('T')` et `EXTFILE('BIB/T')` permis avec DISK(n) (nom de table) ; EXTFILE(*EXTDESC) et EXTFILE(variable) refusés.
+- Sous-zones DATE (*ISO, *JIS : 10 car.), TIME(*ISO : 8 car.), TIMESTAMP (26 car.) dans la DS, texte ISO ; autres formats (*EUR, *USA, *YMD…) refusés ; VARCHAR dans la DS refusé.
+- Multi-formats : une DS par type d'enregistrement, déjà possible.
 
 ## À vérifier IBM i
 Ordre de comparaison d'une clé packed/zoned par octets ; troncature/complétion DS ≠ enregistrement ; signes écrits (F/D).

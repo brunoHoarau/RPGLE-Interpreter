@@ -32,6 +32,9 @@ const DEFAULT_MAX_ITERATIONS = 1_000_000;
 export const DEFAULT_MAX_CALL_DEPTH = 256;
 
 // État d'un fichier déclaré par DCL-F dans le programme en cours
+// Colonne d'une table typée lue à plat (DISK(n)) : position et taille dans l'enregistrement
+export interface RecordColumn { name: string; type: DataTypeNode; offset: number; size: number }
+
 export interface FileState {
   file: NativeFile;
   open: boolean;
@@ -48,7 +51,7 @@ export interface FileState {
   likefile?: string;          // LIKEFILE : modèle TEMPLATE, en majuscules
   template?: boolean;         // TEMPLATE : aucune entrée-sortie
   qualified?: boolean;        // QUALIFIED : pas de zones, format nommé fichier.format
-  record?: { length: number; keyLoc: number; keyLength: number };   // DISK(n) : fichier décrit par programme (enregistrement RECORD)
+  record?: { length: number; keyLoc: number; keyLength: number; columns?: RecordColumn[] };   // DISK(n) : fichier décrit par programme (enregistrement RECORD)
   local?: boolean;            // DCL-F d'une procédure : pas de zones, DS résultat obligatoire
 }
 

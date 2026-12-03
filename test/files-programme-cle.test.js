@@ -52,7 +52,7 @@ const CTX = (extra = {}) => ({ programs: {}, tables: { F: { columns: [{ name: 'R
 test('DCL-F DISK(n) : table plate requise, longueur identique', () => {
   assert.doesNotThrow(() => run('dcl-f f disk(8);', CTX()));
   assert.throws(() => run('dcl-f f disk(8);', { programs: {}, tables: {} }), /F absent/);
-  assert.throws(() => run('dcl-f f disk(8);', { programs: {}, tables: { F: { columns: [{ name: 'A', type: 'INT' }], data: [] } } }), /fichier plat.*recordLength/);
+  assert.throws(() => run('dcl-f f disk(8);', { programs: {}, tables: { F: { columns: [{ name: 'A', type: 'INT' }], data: [] } } }), /longueur d'enregistrement 8 déclarée, 4 calculée \(A 4\)/);
   assert.throws(() => run('dcl-f f disk(10);', CTX()), /longueur d'enregistrement 10.*8 dans tables\.json.*CPF4131/);
   assert.doesNotThrow(() => run('dcl-f f disk(8) keyed(*char:2) keyloc(1);', CTX()));
 });

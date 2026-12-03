@@ -73,3 +73,14 @@ test('opération sans DS, fichier plat sans clé : refus précis', () => {
   const sansCle = { programs: {}, tables: { P: { columns: [{ name: 'RECORD', type: 'char(2)' }], recordLength: 2, data: [{ RECORD: 'AB' }, { RECORD: 'CD' }] } } };
   assert.deepEqual(run(`dcl-f p disk(2); dcl-ds d qualified; v char(2) pos(1); end-ds; read p d; dsply d.v; read p d; dsply d.v;`, sansCle), ['AB', 'CD']);
 });
+
+test('sous-zone date(*iso) d\'un fichier plat : lecture et écriture', () => {
+  const c = ctx();
+  const prog = `dcl-f ficplat disk(40) usage(*update:*output) keyed(*char:6) keyloc(1);
+dcl-ds e qualified; id char(6) pos(1); datemaj date(*iso) pos(31); end-ds;
+chain 'CLI001' ficplat e; dsply %char(e.datemaj);
+e.datemaj = %date('2026-01-02'); update ficplat e;
+chain 'CLI001' ficplat e; dsply %char(e.datemaj);`;
+  assert.deepEqual(run(prog, c), ['2026-12-03', '2026-01-02']);
+  assert.equal(c.tables.FICPLAT.data.find(r => r.RECORD.startsWith('CLI001')).RECORD.slice(30, 40), '2026-01-02');
+});

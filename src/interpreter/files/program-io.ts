@@ -2,7 +2,7 @@
 import { ExpressionNode, FileOperationNode } from '../../types';
 import { byteSize, decodeField, encodeField } from '../../files/record-codec';
 import { evaluate } from '../evaluate/evaluate';
-import { InterpreterState, FileState } from '../state';
+import { InterpreterState, FileState, RecordColumn } from '../state';
 
 // Longueur de la DS : fin de la dernière sous-zone (le mot-clé LEN de DCL-DS n'est pas supporté)
 export function dsLength(s: InterpreterState, ds: string): number {
@@ -72,4 +72,33 @@ export function programKeyBytes(s: InterpreterState, state: FileState, expressio
     throw new Error(`Fichier ${state.name} : clé de ${bytes.length} octets, la clé du fichier en compte ${state.record!.keyLength} (KEYED(*CHAR:${state.record!.keyLength}))`);
   }
   return [...bytes];
+}
+
+// Ligne typée -> enregistrement d'octets (colonnes dans l'ordre) ; enregistrement -> valeurs des colonnes (char sans blancs de fin)
+export function encodeRow(columns: RecordColumn[], row: any): string {
+  const keys = Object.keys(row);
+  return columns.map(c => {
+    const key = keys.find(k => k.toUpperCase() === c.name);
+    return encodeField(c.type, key === undefined ? (c.type.typeName === 'char' ? '' : 0) : row[key]);
+  }).join('');
+}
+
+export function decodeRow(columns: RecordColumn[], bytes: string): { [column: string]: any } {
+  const values: { [column: string]: any } = {};
+  for (const c of columns) {
+    const value = decodeField(c.type, bytes.slice(c.offset, c.offset + c.size));
+    values[c.name] = typeof value === 'string' ? value.replace(/ +$/, '') : value;
+  }
+  return values;
+}
+
+// Texte de l'enregistrement d'une ligne rendue par le fichier
+export function recordText(state: FileState, row: any): string {
+  return state.record!.columns ? encodeRow(state.record!.columns, row) : String(row.RECORD);
+}
+
+// Valeurs à transmettre à WRITE / UPDATE : { RECORD } pour un fichier plat, les colonnes pour une table typée
+export function recordFromDs(s: InterpreterState, state: FileState, ds: string): { [zone: string]: any } {
+  const bytes = encodeProgramRecord(s, ds, state.record!.length);
+  return state.record!.columns ? decodeRow(state.record!.columns, bytes) : { RECORD: bytes };
 }

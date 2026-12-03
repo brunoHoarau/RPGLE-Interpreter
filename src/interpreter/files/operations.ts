@@ -7,7 +7,7 @@ import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState } from '../state';
 import { executeScreenOperation } from '../screens/operations';
 import { updateInfds, updateDisplayInfds } from './infds';
-import { copyProgramRecord, programKeyBytes, requireProgramDs } from './program-io';
+import { copyProgramRecord, programKeyBytes, recordText, requireProgramDs } from './program-io';
 
 // Statuts d'erreur de fichier (01000 à 01999) : les seuls interceptés par l'extenseur (E)
 export const isFileStatus = (status: number) => status >= 1000 && status <= 1999;
@@ -124,7 +124,7 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
     default: throw new Error(`Opération ${node.operation} non supportée`);
   }
   if (result.record) {
-    if (state.record) copyProgramRecord(s, String(result.record.RECORD), node.resultDs!);
+    if (state.record) copyProgramRecord(s, recordText(state, result.record), node.resultDs!);
     else copyRecord(s, state, result.record, node.resultDs);
   }
 
