@@ -345,19 +345,16 @@ export class Runtime {
         else this.setVariable(name, value);
       },
       type: name => this.getType(name),
+      fields: name => this.getShape(name)?.fields.map(f => f.name),
     };
   }
 
-  // 🆕 Exécution SQL
-  executeSQL(sql: string): SQLResult {
-    this.lastSQLResult = this.sqlEngine.execute(sql, this.hostVariables());
-    return this.lastSQLResult;
-  }
+  // Exécution SQL ; les curseurs sont déclarés à la compilation (declareCursor)
+  executeSQL(sql: string): SQLResult { return (this.lastSQLResult = this.sqlEngine.execute(sql, this.hostVariables())); }
+  declareCursors(sqls: string[]): void { this.sqlEngine.declareCursors(sqls); }
+  cursorSelect(name: string): string | undefined { return this.sqlEngine.cursorSelect(name); }
 
-  // 🆕 Accès au contexte
-  getContext(): ExecutionContext {
-    return this.context;
-  }
+  getContext(): ExecutionContext { return this.context; }
 
   executeBuiltin(name: string, args: any[]): any {
     const builtin = BUILTINS[name.toLowerCase()];

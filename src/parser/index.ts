@@ -59,6 +59,8 @@ export class Parser {
 
     finishSubScope(p);
 
-    return files.length > 0 ? { type: 'Program', body, parameters, files } : { type: 'Program', body, parameters };
+    const program: ProgramNode = files.length > 0 ? { type: 'Program', body, parameters, files } : { type: 'Program', body, parameters };
+    if (p.cursors.length > 0) program.cursors = p.cursors;
+    return program;
   }
 }

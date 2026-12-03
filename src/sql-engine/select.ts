@@ -1,7 +1,8 @@
-// SELECT / SELECT INTO.
+// SELECT / SELECT INTO : analyse et filtrage (planSelect, partagé avec les curseurs), puis affectation INTO.
 import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
+import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import { isReservedSqlWord } from './reserved';
 import { columnNames, getTable, resultFor } from './support';
 import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
@@ -9,9 +10,39 @@ import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
 
-// === SELECT ===
-export function executeSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
-  // 1. Découpe : SELECT liste [INTO variables] FROM table [WHERE ...]
+// Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
+export interface SelectPlan { table: TableDefinition; items: string[]; targets: string[]; hasInto: boolean; rows: any[] }
+
+// Colonnes d'une liste de SELECT : celles de la liste, ou toutes celles de la table pour *
+export function selectedColumns(plan: SelectPlan): string[] {
+  if (plan.items[0] !== '*') return plan.items;
+  return plan.table.columns.length > 0 ? plan.table.columns.map(c => c.name.toUpperCase())
+    : Object.keys(plan.rows[0] ?? plan.table.data[0] ?? {}).map(k => k.toUpperCase());
+}
+
+// Coupe la fin d'un SELECT : [WHERE ...] [ORDER BY ...] [FETCH FIRST n ROWS ONLY] [FOR READ ONLY | FOR FETCH ONLY]
+function splitTail(tail: string): { where: string; orderBy?: string; fetchFirst?: string } {
+  let rest = tail;
+  const cut = (word: string): string | undefined => {
+    const at = findTopLevelWord(rest, word);
+    if (at < 0) return undefined;
+    const part = rest.slice(at).trim();
+    rest = rest.slice(0, at).trim();
+    return part;
+  };
+  const forPart = cut('FOR');
+  if (forPart !== undefined && !/^FOR\s+(READ|FETCH)\s+ONLY$/i.test(forPart)) {
+    throw new NotSupportedError(/^FOR\s+UPDATE\b/i.test(forPart) ? 'FOR UPDATE (mise à jour positionnée)' : `Clause '${forPart}'`);
+  }
+  const fetchFirst = cut('FETCH');
+  const orderPart = cut('ORDER');
+  const orderBy = orderPart === undefined ? undefined : /^ORDER\s+BY\s+(.+)$/i.exec(orderPart)?.[1];
+  if (orderPart !== undefined && orderBy === undefined) throw new NotSupportedError(`Clause '${orderPart}'`);
+  return { where: rest, ...(orderBy !== undefined ? { orderBy } : {}), ...(fetchFirst !== undefined ? { fetchFirst } : {}) };
+}
+
+export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SelectPlan {
+  // 1. Découpe : SELECT liste [INTO variables] FROM table [WHERE ...] [ORDER BY ...] [FETCH FIRST ...]
   const fromAt = findTopLevelWord(sql, 'FROM');
   if (fromAt < 0) throw new NotSupportedError('SELECT sans FROM');
   const intoAt = findTopLevelWord(sql, 'INTO');
@@ -20,8 +51,8 @@ export function executeSelect(tables: { [name: string]: TableDefinition }, sql: 
   const intoText = intoAt < 0 ? '' : sql.slice(intoAt + 4, fromAt).trim();
   const after = sql.slice(fromAt + 4).trim().match(/^(\w+)\s*(.*)$/);
   if (!after) throw new NotSupportedError(`Clause FROM '${sql.slice(fromAt + 4).trim()}'`);
-  const tail = after[2];
-  if (tail !== '' && !/^WHERE\s/i.test(tail)) throw new NotSupportedError(`Clause SELECT '${tail}'`);
+  const parts = splitTail(after[2]);
+  if (parts.where !== '' && !/^WHERE\s/i.test(parts.where)) throw new NotSupportedError(`Clause SELECT '${parts.where}'`);
 
   // La liste ne contient que * ou des colonnes ; INTO que des variables hôtes sans indicateur
   const items = splitTopLevel(listText, ',').map(c => c.trim().toUpperCase());
@@ -36,7 +67,7 @@ export function executeSelect(tables: { [name: string]: TableDefinition }, sql: 
     if (isDataStructure(hostVars.get(target.slice(1).toLowerCase()))) throw new NotSupportedError(`INTO d'une structure de données entière '${target}'`);
   }
 
-  // 2. Table et filtrage WHERE
+  // 2. Table, filtrage WHERE, tri, limite
   const table = getTable(tables, after[1]);
   const knownColumns = columnNames(table);
   // CURRENT_DATE & co ne sont pas des colonnes : registre spécial, non supporté
@@ -44,31 +75,37 @@ export function executeSelect(tables: { [name: string]: TableDefinition }, sql: 
     if (item !== '*' && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   let rows = [...table.data];
-  if (tail !== '') {
-    rows = rows.filter(compileWhere(tail.slice(5), table, hostVars));
-  }
+  if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars));
+  const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
+  if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
+  if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
+  return plan;
+}
 
-  if (intoAt >= 0 && items[0] !== '*' && targets.length !== items.length) {
+// === SELECT ===
+export function executeSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
+  const { items, targets, hasInto, rows } = planSelect(tables, sql, hostVars);
+  if (hasInto && items[0] !== '*' && targets.length !== items.length) {
     throw new SqlError(`SELECT INTO : ${items.length} colonne(s) pour ${targets.length} variable(s) hôte(s)`, -313, '07001');
   }
   // 3. Gestion INTO : autant de variables que de colonnes (SQLCOD -313), une seule ligne (SQLCOD -811)
-  if (intoAt >= 0 && rows.length > 0) {
+  if (hasInto && rows.length > 0) {
     const firstRow = rows[0];
-    const selectedColumns = items[0] === '*' ? Object.keys(firstRow).map(k => k.toUpperCase()) : items;
-    if (targets.length !== selectedColumns.length) {
-      throw new SqlError(`SELECT INTO : ${selectedColumns.length} colonne(s) pour ${targets.length} variable(s) hôte(s)`, -313, '07001');
+    const selected = items[0] === '*' ? Object.keys(firstRow).map(k => k.toUpperCase()) : items;
+    if (targets.length !== selected.length) {
+      throw new SqlError(`SELECT INTO : ${selected.length} colonne(s) pour ${targets.length} variable(s) hôte(s)`, -313, '07001');
     }
     if (rows.length > 1) throw new SqlError('SELECT INTO : plusieurs lignes trouvées', -811, '21000');
 
     // Toutes les colonnes sont validées, puis les NULL repérés (SQLCOD -305), avant d'affecter quoi que ce soit
-    const values = selectedColumns.map(targetCol => {
+    const values = selected.map(targetCol => {
       const actualCol = Object.keys(firstRow).find(k => k.toUpperCase() === targetCol);
       if (actualCol === undefined) throw new Error(`Colonne inconnue: ${targetCol}`);
       return firstRow[actualCol];
     });
     const nullAt = values.findIndex(v => v === null || v === undefined);
     if (nullAt >= 0) {
-      throw new SqlError(`Valeur NULL de ${selectedColumns[nullAt]} sans variable indicatrice`, -305, '22002');
+      throw new SqlError(`Valeur NULL de ${selected[nullAt]} sans variable indicatrice`, -305, '22002');
     }
     targets.forEach((target, idx) => hostVars.set(target.slice(1).toLowerCase(), values[idx]));
   }

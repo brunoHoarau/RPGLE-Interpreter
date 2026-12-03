@@ -29,6 +29,8 @@ export class ParserState {
   // Structures de données déclarées (nom en minuscules) ; fields vide si les sous-zones ne sont connues
   // qu'à l'exécution (LIKEREC, EXTNAME) ; fromFile : DS tirée d'un fichier (ou LIKEDS d'une telle DS)
   dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode }[]; fromFile?: boolean }>();
+  // DECLARE CURSOR rencontrés (texte SQL), enregistrés au démarrage du programme
+  cursors: string[] = [];
   // Fichiers déclarés par DCL-F (noms en majuscules)
   fileNames = new Set<string>();
   // Fichiers déclarés TEMPLATE (noms en majuscules), modèles de LIKEFILE
