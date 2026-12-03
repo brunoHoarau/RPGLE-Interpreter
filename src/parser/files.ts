@@ -125,6 +125,12 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       if (sfile.some(e => e.format === format)) throw new Error(`SFILE(${format}) en double sur le fichier ${key} (ligne ${word.line})`);
       sfile.push({ format, rrn });
       sfileToken = word;
+    } else if (lower === 'block') {
+      // BLOCK(*YES|*NO) : blocage des enregistrements, sans effet visible ici (fichiers simulés) : contrôlé puis ignoré
+      p.expect(TokenType.LPAREN);
+      const value = p.advance();
+      if (!['*yes', '*no'].includes(value.value.toLowerCase())) throw unsupported(`BLOCK(${value.value}) de DCL-F : *YES ou *NO attendu`, value);
+      p.expect(TokenType.RPAREN);
     } else if (lower === 'printer' || lower === 'special') {
       throw unsupported(`DCL-F ${lower.toUpperCase()}`, word);
     } else {
@@ -141,7 +147,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     if (usage?.update || usage?.delete) {
       throw new Error(`USAGE *UPDATE ou *DELETE impossible sur un fichier écran ${key} : *INPUT et *OUTPUT seulement (ligne ${given.get('usage')?.line ?? start.line})`);
     }
-    for (const word of ['keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile']) {
+    for (const word of ['block', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile']) {
       const token = given.get(word);
       if (token) throw unsupported(`${word.toUpperCase()} sur un fichier écran`, token);
     }

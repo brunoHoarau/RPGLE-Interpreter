@@ -38,14 +38,15 @@ test('écriture : constructions non supportées refusées', () => {
 test('DCL-F : périphériques et mots-clés non supportés refusés', () => {
   for (const src of [
     'dcl-f etat printer;', 'dcl-f f special;',
-    'dcl-f client alias;', 'dcl-f client block(*no);',
+    'dcl-f client alias;', "dcl-f client extmbr('M1');", 'dcl-f client keyed keyloc(3);',
+    'dcl-f client block(*maybe);',
   ]) {
     assert.throws(() => parse(src), NOT_SUPPORTED, src);
   }
 });
 
 test('DCL-F WORKSTN : mots-clés refusés sur un fichier écran', () => {
-  for (const kw of ['keyed', "extfile('X')", "extdesc('X')", 'rename(a:b)', 'prefix(p_)', 'usropn']) {
+  for (const kw of ['block(*yes)', 'keyed', "extfile('X')", "extdesc('X')", 'rename(a:b)', 'prefix(p_)', 'usropn']) {
     assert.throws(() => parse(`dcl-f ecran workstn ${kw};`), /sur un fichier écran/, kw);
   }
   assert.throws(() => parse('dcl-f client indds(ind);'), /INDDS.*WORKSTN/);
@@ -139,4 +140,13 @@ test('un indice de tableau est refusé', () => {
 test('une fonction intégrée inconnue est refusée à l\'analyse', () => {
   assert.throws(() => parse(`dcl-s x char(10); if 1 = 2; x = %char(%bitand(1:2)); endif;`),
     err => NOT_SUPPORTED.test(err.message) && /%BITAND/i.test(err.message));
+});
+
+test('DCL-F BLOCK(*YES) et BLOCK(*NO) : acceptés, sans effet sur l exécution', () => {
+  for (const value of ['*yes', '*no']) {
+    assert.doesNotThrow(() => parse(`dcl-f client block(${value});`), value);
+  }
+  assert.doesNotThrow(() => parse('dcl-f client keyed usage(*input) block(*yes);'));
+  assert.throws(() => parse('dcl-f client block;'));
+  assert.throws(() => parse('dcl-f client block(*yes;'));
 });
