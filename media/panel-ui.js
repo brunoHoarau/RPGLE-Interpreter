@@ -11,6 +11,13 @@
     return node;
   }
 
+  // Style 5250 : une classe de couleur (c-BLU…) et une classe par attribut (a-RI…), rendues par panel.css
+  function styled(node, style) {
+    if (style && style.color) node.classList.add(`c-${style.color}`);
+    for (const attribute of (style && style.attrs) || []) node.classList.add(`a-${attribute}`);
+    return node;
+  }
+
   function mount(root, send) {
     root.textContent = '';
     const screenBox = el('div', 'screen');
@@ -40,7 +47,7 @@
     function drawLayer(layer, frozen) {
       if (layer.box) {
         const b = layer.box;
-        const frame = el('div', frozen ? 'window frozen' : 'window');
+        const frame = styled(el('div', frozen ? 'window frozen' : 'window'), b.border);
         frame.style.top = `calc(${b.row - 2} * var(--lh))`;
         frame.style.left = `${b.col - 2}ch`;
         frame.style.width = `${b.width + 2}ch`;
@@ -53,13 +60,13 @@
         }
       }
       for (const cell of layer.cells) {
-        const span = el('span', frozen ? 'cell frozen' : 'cell', cell.text);
+        const span = styled(el('span', frozen ? 'cell frozen' : 'cell', cell.text), cell.style);
         position(span, cell.row, cell.col);
         screenBox.append(span);
       }
       if (frozen) {
         for (const field of layer.inputs) {
-          const span = el('span', 'cell frozen', field.value);
+          const span = styled(el('span', 'cell frozen', field.value), field.style);
           position(span, field.row, field.col);
           screenBox.append(span);
         }
@@ -79,7 +86,7 @@
       for (const layer of layers) drawLayer(layer, true);
       drawLayer(model, false);
       for (const field of model.inputs) {
-        const input = el('input', 'field');
+        const input = styled(el('input', 'field'), field.style);
         input.value = String(field.value).replace(/ +$/, "");
         input.maxLength = field.length;
         input.disabled = !interactive;
@@ -102,7 +109,7 @@
         screenBox.append(line);
       }
       if (interactive) {
-        const first = screenBox.querySelector('input');
+        const first = screenBox.querySelector('input.a-PC') || screenBox.querySelector('input');   // PC : curseur positionné sur cette zone
         if (first) first.focus();
       }
     }

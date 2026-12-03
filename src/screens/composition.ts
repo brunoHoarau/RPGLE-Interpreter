@@ -2,9 +2,9 @@
 import type { AreaValue } from './area';
 import { parseIndicators } from './area';
 import type { Condition } from './conditions';
-import type { DisplayField, DisplayFormat } from './definition';
+import type { DisplayAttribute, DisplayField, DisplayFormat } from './definition';
 import { recordHeight } from './definition-subfile';
-import type { Screen, ScreenSubfile } from './protocol';
+import type { CellStyle, Screen, ScreenSubfile } from './protocol';
 import type { SubfileState } from './subfile';
 
 export const blank = (f: DisplayField): AreaValue => (f.type.typeName === 'zoned' ? 0 : '');
@@ -26,17 +26,31 @@ export function display(f: DisplayField, value: AreaValue): string {
   return n < 0 ? `${digits}-` : digits;
 }
 
+// Style effectif : couleur de la dernière entrée vraie qui en porte une, attributs de toutes les entrées vraies ; undefined si rien
+export function styleOf(attributes: DisplayAttribute[] | undefined, flags: boolean[]): CellStyle | undefined {
+  let color: string | undefined;
+  const attrs = new Set<string>();
+  for (const a of attributes ?? []) {
+    if (!holds(a.condition, flags)) continue;
+    if (a.color !== undefined) color = a.color;
+    a.attributes.forEach(x => attrs.add(x));
+  }
+  return color === undefined && attrs.size === 0 ? undefined : { ...(color !== undefined ? { color } : {}), ...(attrs.size > 0 ? { attrs: [...attrs] } : {}) };
+}
+
+const styled = (attributes: DisplayAttribute[] | undefined, flags: boolean[]): { style?: CellStyle } => { const style = styleOf(attributes, flags); return style ? { style } : {}; };
+
 // Zones montrées (ni H, ni "if" faux) ; rowOf décale la ligne d'écran (lignes du sous-fichier), skip masque une zone
 export function shownFields(definition: DisplayFormat, values: Map<string, AreaValue>, flags: boolean[],
                             rowOf: (f: DisplayField) => number = f => f.row!, skip: (f: DisplayField) => boolean = () => false): Screen['fields'] {
   return definition.fields.filter(f => f.usage !== 'H' && holds(f.condition, flags) && !skip(f)).map(f => ({
     name: f.name, row: rowOf(f), col: f.col!, length: f.length, usage: f.usage as 'I' | 'O' | 'B',
-    numeric: f.type.typeName === 'zoned', value: display(f, values.get(f.name)!),
+    numeric: f.type.typeName === 'zoned', value: display(f, values.get(f.name)!), ...styled(f.attributes, flags),
   }));
 }
 
 export function shownConstants(definition: DisplayFormat, flags: boolean[]): Screen['constants'] {
-  return definition.constants.filter(c => holds(c.condition, flags)).map(c => ({ row: c.row, col: c.col, text: c.text }));
+  return definition.constants.filter(c => holds(c.condition, flags)).map(c => ({ row: c.row, col: c.col, text: c.text, ...styled(c.attributes, flags) }));
 }
 
 // Première ligne d'écran d'un enregistrement sous-fichier
