@@ -10,6 +10,7 @@ export interface ColumnDefinition {
 export interface TableDefinition {
   columns: ColumnDefinition[];
   data: any[];
+  recordLength?: number;  // Fichier plat décrit par programme (DISK(n)) : longueur de l'enregistrement ; une seule zone RECORD char(n)
   members?: { [member: string]: any[] };  // Membres (EXTMBR) : lignes de chacun, premier membre = data (celui que voit le SQL)
   keys?: string[];   // Clés du fichier logique/physique, en majuscules
   pfile?: string;    // Fichier logique : nom du fichier physique dont il partage zones, données, verrous (columns et data absents)
@@ -92,6 +93,25 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
   return result;
 }
 
+// Fichier plat { recordLength, rows } : lignes en texte de recordLength caractères, une zone RECORD
+function flatTable(table: any, tableName: string, sourcePath: string): TableDefinition {
+  const where = `Table '${tableName}' de ${sourcePath}`;
+  if (table.rows === undefined) throw new Error(`${where} : "recordLength" exige "rows"`);
+  if (table.recordLength === undefined) throw new Error(`${where} : "rows" exige "recordLength"`);
+  for (const other of ['schema', 'data', 'members']) {
+    if (table[other] !== undefined) throw new Error(`${where} : un fichier plat ("recordLength") exclut "${other}"`);
+  }
+  const length = table.recordLength;
+  if (!Number.isInteger(length) || length < 1 || length > 32766) throw new Error(`${where} : "recordLength" doit être un entier compris entre 1 et 32766`);
+  if (!Array.isArray(table.rows)) throw new Error(`${where} : "rows" doit être un tableau de textes`);
+  const data = table.rows.map((row: any, i: number) => {
+    if (typeof row !== 'string') throw new Error(`${where} : ligne ${i + 1} : un texte est attendu`);
+    if (row.length !== length) throw new Error(`${where} : ligne ${i + 1} : ${row.length} caractères, ${length} attendus`);
+    return { RECORD: row };
+  });
+  return { columns: [{ name: 'RECORD', type: `char(${length})` }], data, recordLength: length };
+}
+
 // "members" : { nom: lignes } ; exclut "data" ; noms en majuscules, distincts ; le premier membre sert de table au SQL
 function membersOf(table: any, tableName: string, sourcePath: string): { [member: string]: any[] } | undefined {
   if (table.members === undefined) return undefined;
@@ -120,6 +140,8 @@ function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableD
 
     if (table && table.pfile !== undefined) {
       logical[tableName.toUpperCase()] = table;
+    } else if (table && (table.recordLength !== undefined || table.rows !== undefined)) {
+      result[tableName.toUpperCase()] = flatTable(table, tableName, sourcePath);
     } else if (table && table.schema && (Array.isArray(table.data) || table.members !== undefined)) {
       const columns: ColumnDefinition[] = [];
       for (const colName in table.schema) {
