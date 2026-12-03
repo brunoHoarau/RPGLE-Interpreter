@@ -7,6 +7,7 @@ import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState } from '../state';
 import { executeScreenOperation } from '../screens/operations';
 import { updateInfds, updateDisplayInfds } from './infds';
+import { copyProgramRecord, programKeyBytes, requireProgramDs } from './program-io';
 
 // Statuts d'erreur de fichier (01000 à 01999) : les seuls interceptés par l'extenseur (E)
 export const isFileStatus = (status: number) => status >= 1000 && status <= 1999;
@@ -45,10 +46,11 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
     return;
   }
   // Contrôles du compilateur (DS, %FIELDS) : avant tout accès au fichier, jamais interceptés par (E)
-  if (node.resultDs) checkIoDs(s, node, fileState(s, node.file));
-  if (node.fields) fieldsToUpdate(s, node, fileState(s, node.file));
-  const key = node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
   const state = fileState(s, node.file);
+  if (state.record) requireProgramDs(node, state);
+  else if (node.resultDs) checkIoDs(s, node, state);
+  if (node.fields) fieldsToUpdate(s, node, state);
+  const key = state.record ? programKeyBytes(s, state, node.key ?? []) : node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
   if (state.template) throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : le fichier ${state.name} est déclaré TEMPLATE, aucune entrée-sortie (modèle de LIKEFILE)`);
   if ((state.local || state.qualified) && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
     throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier ${state.qualified ? 'QUALIFIED' : 'local'} n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
@@ -121,7 +123,10 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
     case 'setgt': result = file.setgt(node.special ?? key); break;
     default: throw new Error(`Opération ${node.operation} non supportée`);
   }
-  if (result.record) copyRecord(s, state, result.record, node.resultDs);
+  if (result.record) {
+    if (state.record) copyProgramRecord(s, String(result.record.RECORD), node.resultDs!);
+    else copyRecord(s, state, result.record, node.resultDs);
+  }
 
   switch (node.operation) {
     case 'read': case 'readp': case 'reade': case 'readpe':
