@@ -30,6 +30,11 @@ function splitTail(tail: string): { where: string; orderBy?: string; fetchFirst?
     rest = rest.slice(0, at).trim();
     return part;
   };
+  // Fin d'un SELECT DB2 for i : [FOR READ ONLY] [OPTIMIZE FOR n ROWS] [WITH isolation] ; isolation et OPTIMIZE FOR sans effet ici
+  const isolation = cut('WITH');
+  if (isolation !== undefined && !/^WITH\s+(NC|UR|CS|RS|RR)$/i.test(isolation)) throw new NotSupportedError(`Clause '${isolation}'`);
+  const optimize = cut('OPTIMIZE');
+  if (optimize !== undefined && !/^OPTIMIZE\s+FOR\s+\d+\s+ROWS?$/i.test(optimize)) throw new NotSupportedError(`Clause '${optimize}'`);
   const forPart = cut('FOR');
   if (forPart !== undefined && !/^FOR\s+(READ|FETCH)\s+ONLY$/i.test(forPart)) {
     throw new NotSupportedError(/^FOR\s+UPDATE\b/i.test(forPart) ? 'FOR UPDATE (mise à jour positionnée)' : `Clause '${forPart}'`);

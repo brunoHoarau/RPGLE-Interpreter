@@ -15,7 +15,7 @@ export function parseOrderBy(text: string, selected: string[], known: Set<string
     const descending = m[2]?.toUpperCase() === 'DESC';
     if (/^\d+$/.test(m[1])) {
       const column = selected[Number(m[1]) - 1];
-      if (column === undefined) throw new SqlError(`ORDER BY ${m[1]} : numéro de colonne hors de la liste du SELECT`, -208, '42703');
+      if (column === undefined) throw new SqlError(`ORDER BY ${m[1]} : numéro de colonne hors de la liste du SELECT`, -125, '42805');
       return { column, descending };
     }
     const column = m[1].toUpperCase();

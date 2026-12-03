@@ -28,9 +28,11 @@ export class Cursors {
     rest = rest.replace(/^WITH\s+HOLD\s+/i, '');
     const select = /^FOR\s+(SELECT\s.*)$/i.exec(rest)?.[1];
     if (select === undefined) throw new NotSupportedError(`DECLARE ${name} CURSOR '${rest}' (seul FOR SELECT est géré)`);
-    const forAt = findTopLevelWord(select, 'FOR');
-    if (forAt >= 0 && !/^FOR\s+(READ|FETCH)\s+ONLY$/i.test(select.slice(forAt).trim())) {
-      throw new NotSupportedError(/^FOR\s+UPDATE\b/i.test(select.slice(forAt).trim()) ? `DECLARE ${name} ... FOR UPDATE (mise à jour positionnée)` : `DECLARE ${name} : clause '${select.slice(forAt).trim()}'`);
+    // OPTIMIZE FOR n ROWS et WITH isolation (fin du SELECT) n'ont pas d'effet : on contrôle ce qui précède (FOR READ ONLY / FOR UPDATE)
+    const probe = select.replace(/\s+WITH\s+(NC|UR|CS|RS|RR)\s*$/i, '').replace(/\s+OPTIMIZE\s+FOR\s+\d+\s+ROWS?\s*$/i, '');
+    const forAt = findTopLevelWord(probe, 'FOR');
+    if (forAt >= 0 && !/^FOR\s+(READ|FETCH)\s+ONLY$/i.test(probe.slice(forAt).trim())) {
+      throw new NotSupportedError(/^FOR\s+UPDATE\b/i.test(probe.slice(forAt).trim()) ? `DECLARE ${name} ... FOR UPDATE (mise à jour positionnée)` : `DECLARE ${name} : clause '${probe.slice(forAt).trim()}'`);
     }
     if (findTopLevelWord(select, 'INTO') >= 0) throw new SqlProgramError(`Curseur ${name} : INTO interdit dans le SELECT d'un curseur`);
     if (this.declared.has(name)) throw new SqlProgramError(`Curseur ${name} déclaré deux fois`);

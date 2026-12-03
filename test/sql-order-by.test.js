@@ -17,7 +17,17 @@ test('SELECT INTO sans FETCH FIRST : plusieurs lignes restent -811', () => {
 test('ORDER BY avec WHERE ; colonne ou numéro inconnu = erreur SQL (le programme continue)', () => {
   assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers where id > 1 order by name desc fetch first row only; dsply %trim(nm);`, customersContext()), ['Martin']);
   assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers order by zzz fetch first row only; dsply %char(sqlcod);`, customersContext()), ['-206']);
-  assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers order by 5 fetch first row only; dsply %char(sqlcod);`, customersContext()), ['-208']);
+  assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers order by 5 fetch first row only; dsply %char(sqlcod); dsply sqlstt;`, customersContext()), ['-125', '42805']);
+});
+
+test('fin de SELECT DB2 for i : FOR READ ONLY, OPTIMIZE FOR n ROWS, WITH isolation acceptés, sans effet', () => {
+  const tail = 'order by name fetch first 1 row only for read only optimize for 1 row with nc';
+  assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers ${tail}; dsply %trim(nm);`, customersContext()), ['Bernard']);
+  for (const level of ['nc', 'ur', 'cs', 'rs', 'rr']) {
+    assert.deepEqual(run(HEAD + `exec sql select name into :nm from customers where id = 2 with ${level}; dsply %trim(nm);`, customersContext()), ['Martin'], level);
+  }
+  assert.throws(() => run(HEAD + `exec sql select name into :nm from customers optimize for x rows;`, customersContext()), /pas encore support/i);
+  assert.throws(() => run(HEAD + `exec sql select name into :nm from customers with zz;`, customersContext()), /pas encore support/i);
 });
 
 test('refus : ORDER BY sur une expression, clauses non gérées', () => {
