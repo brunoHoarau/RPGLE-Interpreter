@@ -70,7 +70,7 @@ test('message d\'erreur en ligne 24, bandeau de fin, bouton Arrêter', async ({ 
 test('fenêtre : cadre, titre, écran dessous figé, seule la fenêtre est saisissable', async ({ page }) => {
   const below = { file: 'E', format: 'LISTE', fields: [f('NOM', 3, 2, 4)], constants: [{ row: 1, col: 1, text: 'Liste' }] };
   const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, title: 'Choix' }, underlying: below,
-    fields: [f('CONF', 2, 3, 1)], constants: [{ row: 1, col: 1, text: 'Ok ?' }] };
+    fields: [f('CONF', 6, 12, 1)], constants: [{ row: 5, col: 10, text: 'Ok ?' }] };
   await post(page, { type: 'input', screen: win });
   await expect(page.locator('input.field')).toHaveCount(1);
   await expect(page.locator('[data-id="CONF"]')).toBeEnabled();
@@ -82,8 +82,8 @@ test('fenêtre : cadre, titre, écran dessous figé, seule la fenêtre est saisi
 test('attributs : couleurs de la palette, vidéo inverse, soulignement, cadre coloré, écran dessous non atténué', async ({ page }) => {
   const below = { file: 'E', format: 'MENU', fields: [], constants: [{ row: 2, col: 2, text: 'Select one', style: { color: 'BLU' } }] };
   const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 6, width: 40, title: 'Erreur', border: { color: 'RED' } }, underlying: below,
-    fields: [{ ...f('CONF', 2, 3, 1), style: { color: 'YLW', attrs: ['UL'] } }],
-    constants: [{ row: 1, col: 1, text: 'Touche', style: { color: 'TRQ', attrs: ['RI'] } }, { row: 3, col: 1, text: 'Fort', style: { attrs: ['HI'] } }] };
+    fields: [{ ...f('CONF', 6, 12, 1), style: { color: 'YLW', attrs: ['UL'] } }],
+    constants: [{ row: 5, col: 10, text: 'Touche', style: { color: 'TRQ', attrs: ['RI'] } }, { row: 7, col: 10, text: 'Fort', style: { attrs: ['HI'] } }] };
   await post(page, { type: 'input', screen: win });
   const color = (selector, property = 'color') => page.locator(selector).first().evaluate((node, p) => getComputedStyle(node)[p], property);
   expect(await color('.cell:has-text("Select one")')).toBe('rgb(120, 144, 240)');           // BLU

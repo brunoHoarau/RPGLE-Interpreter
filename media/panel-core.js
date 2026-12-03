@@ -5,32 +5,30 @@
 
   // Écran reçu du simulateur -> cellules de texte fixes + zones de saisie triées (ligne, colonne)
   function buildModel(screen) {
-    // Fenêtre : coordonnées relatives à la zone intérieure (origine = window.row/col) -> positions absolues
+    // Les positions reçues du simulateur sont des positions d'écran, y compris pour les zones et constantes d'une fenêtre
     const w = screen.window;
-    const dr = w ? w.row - 1 : 0;
-    const dc = w ? w.col - 1 : 0;
     const withStyle = (cell, source) => (source.style ? { ...cell, style: source.style } : cell);   // style : { color, attrs } ou absent
-    const cells = screen.constants.map(c => withStyle({ row: c.row + dr, col: c.col + dc, text: c.text }, c));
+    const cells = screen.constants.map(c => withStyle({ row: c.row, col: c.col, text: c.text }, c));
     const inputs = [];
     const place = (field, rrn) => {
       if (field.usage === 'O') {
-        cells.push(withStyle({ row: field.row + dr, col: field.col + dc, text: field.value }, field));
+        cells.push(withStyle({ row: field.row, col: field.col, text: field.value }, field));
         return;
       }
       const input = { id: rrn === undefined ? field.name : `${rrn}:${field.name}`, name: field.name };
       if (rrn !== undefined) input.rrn = rrn;
-      inputs.push(withStyle({ ...input, row: field.row + dr, col: field.col + dc, length: field.length, numeric: field.numeric, value: field.value }, field));
+      inputs.push(withStyle({ ...input, row: field.row, col: field.col, length: field.length, numeric: field.numeric, value: field.value }, field));
     };
     for (const field of screen.fields) place(field);
     let lastRow = 0;
     for (const row of screen.subfile ? screen.subfile.rows : []) {
       for (const field of row.fields) {
         place(field, row.rrn);
-        lastRow = Math.max(lastRow, field.row + dr);
+        lastRow = Math.max(lastRow, field.row);
       }
     }
     const end = screen.subfile && screen.subfile.end;
-    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width : COLS) - end.length + dc, text: end });
+    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width + w.col - 1 : COLS) - end.length, text: end });
     inputs.sort((a, b) => a.row - b.row || a.col - b.col);
     const model = { cells, inputs, message: screen.message !== undefined ? screen.message : (screen.errors ? screen.errors[0] : undefined), formats: screen.formats };
     if (w) {
