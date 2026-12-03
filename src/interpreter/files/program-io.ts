@@ -4,11 +4,11 @@ import { byteSize, decodeField, encodeField } from '../../files/record-codec';
 import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState, RecordColumn } from '../state';
 
-// Longueur de la DS : fin de la dernière sous-zone (le mot-clé LEN de DCL-DS n'est pas supporté)
+// Longueur de la DS : LEN(n) déclaré, sinon la fin de la dernière sous-zone
 export function dsLength(s: InterpreterState, ds: string): number {
   const shape = s.runtime.getShape(ds);
   if (!shape) throw new Error(`${ds.toUpperCase()} n'est pas une structure de données déclarée`);
-  return Math.max(0, ...shape.fields.map(f => f.start - 1 + byteSize(f.type)));
+  return Math.max(shape.length ?? 0, ...shape.fields.map(f => f.start - 1 + byteSize(f.type)));
 }
 
 // Un fichier décrit par programme se lit et s'écrit par une structure de données : READ fichier ds

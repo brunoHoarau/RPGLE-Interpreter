@@ -39,7 +39,7 @@ test('codec : valeur trop grande, octets invalides, types non supportés refusé
   assert.throws(() => encodeField(T('int', 3), 200), /ne tient pas/);
   assert.throws(() => decodeField(T('packed', 5, 2), '\xAB\x34\x5C'), /packed invalide/);
   assert.throws(() => decodeField(T('zoned', 3, 0), 'A12'), /zoned invalide/);
-  for (const t of ['varchar', 'float', 'ind']) {
+  for (const t of ['float', 'ind']) {
     assert.throws(() => byteSize(T(t, 10)), /non supporté dans un fichier décrit par programme/, t);
   }
 });
@@ -57,4 +57,17 @@ test('codec : date, time, timestamp en texte ISO', () => {
   assert.throws(() => decodeField(T('date'), '2026-13-40'), /date invalide/);
   assert.throws(() => decodeField(T('time'), '9:57:00 '), /time invalide/);
   assert.throws(() => encodeField(T('date'), 'texte'), /date invalide/);
+});
+
+test('codec : varchar(n) = préfixe de 2 octets grand-boutiste + n octets', () => {
+  const V = n => ({ type: 'DataType', typeName: 'varchar', length: n });
+  assert.equal(byteSize(V(6)), 8);
+  assert.equal(encodeField(V(6), 'IBM'), '\x00\x03IBM   ');
+  assert.equal(decodeField(V(6), '\x00\x03IBMxyz'), 'IBM');
+  assert.equal(decodeField(V(6), '\x00\x00??????'), '');
+  assert.equal(encodeField(V(6), ''), '\x00\x00      ');
+  assert.throws(() => decodeField(V(6), '\x40\x40      '), error => error.status === 115 && /RNX0115/.test(error.message));
+  assert.throws(() => encodeField(V(3), 'ABCD'), /ne tient pas/);
+  assert.throws(() => byteSize(V(70000)), /préfixe de 4 octets/);
+  assert.throws(() => byteSize({ ...V(5), decimals: 4 }), /préfixe de 4 octets/);
 });

@@ -1,7 +1,7 @@
 // Codec d'enregistrement d'un fichier décrit par programme : un caractère = un octet (0-255).
 // Grand-boutiste. Chars = texte tel quel ; zoned = chiffres texte (dernier chiffre J-R ou } si négatif : zone D EBCDIC).
 import { DataTypeNode } from '../types';
-import { NotSupportedError } from '../errors';
+import { NotSupportedError, RpgError, STATUS_VARYING_LENGTH } from '../errors';
 import { DateTimeKind, isDateTime, parseIso } from '../datetime';
 
 const NEGATIVE_LAST = '}JKLMNOPQR';   // zone D0-D9 EBCDIC du dernier chiffre d'un zoned négatif
@@ -17,6 +17,13 @@ function intBytes(type: DataTypeNode): number {
   return bytes;
 }
 
+// VARCHAR(n) : préfixe de 2 octets ; le préfixe de 4 octets (n > 65535 ou VARCHAR(n:4)) n'est pas simulé
+function varcharSize(type: DataTypeNode): number {
+  const n = type.length ?? 0;
+  if (type.decimals === 4 || n > 65535) throw new NotSupportedError(`VARCHAR(${n}) avec un préfixe de 4 octets non supporté dans un fichier décrit par programme`);
+  return n + 2;
+}
+
 export function byteSize(type: DataTypeNode): number {
   const length = type.length ?? 0;
   switch (type.typeName) {
@@ -25,6 +32,7 @@ export function byteSize(type: DataTypeNode): number {
     case 'zoned': return length;
     case 'int': case 'uns': return intBytes(type);
     case 'date': case 'time': case 'timestamp': return DATE_BYTES[type.typeName];
+    case 'varchar': return varcharSize(type);
     default: throw unsupported(type);
   }
 }
@@ -42,6 +50,12 @@ function digitsOf(type: DataTypeNode, value: number): string {
 export function encodeField(type: DataTypeNode, value: number | string): string {
   const size = byteSize(type);
   if (type.typeName === 'char') return String(value).slice(0, size).padEnd(size, ' ');
+  if (type.typeName === 'varchar') {
+    const text = String(value);
+    const capacity = size - 2;
+    if (text.length > capacity) throw new NotSupportedError(`Valeur de ${text.length} caractères : ne tient pas dans VARCHAR(${capacity})`);
+    return String.fromCharCode(text.length >> 8, text.length & 0xFF) + text.padEnd(capacity, ' ');
+  }
   if (type.typeName in DATE_BYTES) {
     const kind = type.typeName as DateTimeKind;
     if (!isDateTime(value) || value.kind !== kind) throw new NotSupportedError(`Valeur ${String(value)} : ${kind} invalide (*ISO attendu)`);
@@ -77,6 +91,11 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
 
 export function decodeField(type: DataTypeNode, bytes: string): number | string {
   if (type.typeName === 'char') return bytes;
+  if (type.typeName === 'varchar') {
+    const length = (bytes.charCodeAt(0) << 8) | bytes.charCodeAt(1);
+    if (length > bytes.length - 2) throw new RpgError(STATUS_VARYING_LENGTH, `Longueur ${length} d'une variable VARCHAR(${bytes.length - 2}) hors limites (RNX0115)`);
+    return bytes.slice(2, 2 + length);
+  }
   if (type.typeName in DATE_BYTES) {
     const kind = type.typeName as DateTimeKind;
     const value = parseIso(kind, bytes);

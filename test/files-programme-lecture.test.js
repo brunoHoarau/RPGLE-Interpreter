@@ -84,3 +84,13 @@ chain 'CLI001' ficplat e; dsply %char(e.datemaj);`;
   assert.deepEqual(run(prog, c), ['2026-12-03', '2026-01-02']);
   assert.equal(c.tables.FICPLAT.data.find(r => r.RECORD.startsWith('CLI001')).RECORD.slice(30, 40), '2026-01-02');
 });
+
+test('sous-zone varchar d\'un fichier plat : lecture, écriture, longueur hors limites (RNX0115)', () => {
+  const c = { programs: {}, tables: { V: { columns: [{ name: 'RECORD', type: 'char(8)' }], recordLength: 8,
+    data: [{ RECORD: '\x00\x03IBM   ' }, { RECORD: '\x40\x40      ' }] } } };
+  const head = `dcl-f v disk(8) usage(*update:*output); dcl-ds e qualified; lib varchar(6) pos(1); end-ds;\n`;
+  assert.deepEqual(run(head + `read v e; dsply e.lib; dsply %char(%len(e.lib));`, c), ['IBM', '3']);
+  run(head + `read v e; e.lib = 'XY'; update v e;`, c);
+  assert.equal(c.tables.V.data[0].RECORD, '\x00\x02XY    ');
+  assert.throws(() => run(head + `read v e; read v e;`, c), error => error.status === 115);
+});

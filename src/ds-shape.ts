@@ -14,5 +14,6 @@ export interface DsShape {
   fields: { name: string; type: DataTypeNode; start: number }[]; // Disposition : sous-zones dans l'ordre déclaré ; start = position de début 1-based
   initial: { [field: string]: any };              // Valeurs de déclaration (INZ ou défauts), clés en minuscules
   origin?: DsOrigin;                              // Fichier d'origine (LIKEREC, EXTNAME), hérité par LIKEDS
+  length?: number;                                // LEN(n) déclaré (octets) ; sinon la fin de la dernière sous-zone
   root: number;                                   // Filiation : deux DS liées par LIKEDS ont la même racine
 }
