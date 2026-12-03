@@ -1,4 +1,5 @@
 import { FileOperationNode } from '../../types';
+import { currentMemberName } from './members';
 import { InterpreterState, FileState, DisplayState } from '../state';
 
 const OPCODES: Record<string, string> = {
@@ -18,7 +19,7 @@ function statusAfter(node: FileOperationNode, state: FileState, errorStatus: num
 }
 
 interface InfdsSource {
-  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string; rrn?: number; cursor?: { row: number; col: number }; subfileCount?: number;
+  name: string; infds?: string; status: number; open: boolean; eof: boolean; format: string; aid?: string; rrn?: number; member?: string; cursor?: { row: number; col: number }; subfileCount?: number;
 }
 
 function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, routineLetter: string): void {
@@ -35,6 +36,7 @@ function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, ro
     eof: source.eof,
     aid: source.aid,
     rrn: source.rrn,
+    member: source.member,
     sflCount: source.subfileCount,
     cursor: source.cursor ? String.fromCharCode(source.cursor.row, source.cursor.col) : undefined,
   };
@@ -60,7 +62,7 @@ function writeInfds(s: InterpreterState, source: InfdsSource, opcode: string, ro
 export function updateInfds(s: InterpreterState, node: FileOperationNode, state: FileState, errorStatus?: number): void {
   state.status = statusAfter(node, state, errorStatus);
   const onFormat = node.file.toUpperCase() !== state.name && ['write', 'update', 'delete'].includes(node.operation);
-  writeInfds(s, { name: state.name, infds: state.infds, status: state.status, open: state.open, eof: state.eof === true, format: state.realFormat, rrn: state.file.recordNumber() },
+  writeInfds(s, { name: state.name, infds: state.infds, status: state.status, open: state.open, eof: state.eof === true, format: state.realFormat, rrn: state.file.recordNumber(), member: currentMemberName(state) },
     OPCODES[node.operation] ?? node.operation.toUpperCase(), onFormat ? 'R' : 'F');
 }
 

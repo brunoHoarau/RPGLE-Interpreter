@@ -5,6 +5,7 @@ import { defaultValue, describeType, sameDeclaredType } from '../../datatypes';
 import { NotSupportedError, incompatibleTypes } from '../../errors';
 import { declareDisplayFile } from '../screens/declare';
 import { fileState } from './operations';
+import { selectMember } from './members';
 import { declareProgramDescribedFile } from './program-described';
 import { findTable, tableFields } from './layout';
 import { InterpreterState, FileState } from '../state';
@@ -83,15 +84,6 @@ export function bindFileParameter(s: InterpreterState, procedure: string, param:
   return () => { for (const [key] of aliases) s.files.delete(key); };
 }
 
-// Lignes du fichier : celles de la table, ou du membre EXTMBR ; le premier membre est la table (relue après un DELETE SQL)
-function memberProvider(table: TableDefinition, dataName: string, name: string, member: string | undefined): () => any[] {
-  if (member === undefined || member === '*FIRST') return () => table.data;
-  const names = Object.keys(table.members ?? {});
-  if (names.length === 0) throw new Error(`Fichier ${name} : EXTMBR('${member}') mais ${dataName} n'a aucun membre déclaré ("members" dans context/tables.json)`);
-  if (!names.includes(member)) throw new Error(`Fichier ${name} : membre ${member} absent de ${dataName} (membres déclarés : ${names.join(', ')})`);
-  return member === names[0] ? () => table.data : () => table.members![member];
-}
-
 export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
   if (node.device === 'workstn') return declareDisplayFile(s, node, parameters);
   if (node.recordLength !== undefined) return declareProgramDescribedFile(s, node, local);
@@ -143,7 +135,8 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   if (node.keyed && !(table.keys && table.keys.length > 0)) {
     throw new Error(`Fichier ${name} déclaré KEYED sans "keys" dans context/tables.json`);
   }
-  const memberRows = memberProvider(table, dataName, name, node.extmbr);
+  const selection = selectMember(table, dataName, name, node.extmbrVariable ? undefined : node.extmbr, message => new Error(message));
+  const holder = { provider: selection.provider };
   const fields = tableFields(description, descName);
   let format = (description.format ?? descName + 'F').toUpperCase();
   const realFormat = format;
@@ -187,7 +180,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   // Seul le moteur SQL modifie les données pendant l'exécution : il incrémente table.revision
   // Les écritures natives font avancer la revision (changed) ; les verrous sont partagés par toutes les ouvertures
   table.locks ??= new WeakMap();
-  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], memberRows,
+  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => holder.provider(),
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0,
       updatable: node.usage.update || node.usage.delete, uniqueKeys: table.unique ? table.keys : undefined,
       descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });
@@ -196,7 +189,8 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
     throw new Error(`Fichier ${name} : clé en double dans tables.json (${shown.join(', ')})`);
   }
-  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, likefile: node.likefile, template: node.template };
+  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, likefile: node.likefile, template: node.template,
+    ...(node.extmbr !== undefined || node.extmbrVariable !== undefined ? { member: { holder, selection, variable: node.extmbrVariable, table, tableName: dataName } } : {}) };
   s.files.set(name, state);
   s.files.set(node.qualified ? `${name}.${format}` : format, state);
 

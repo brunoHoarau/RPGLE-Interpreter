@@ -37,12 +37,10 @@ test('EXTMBR : le SQL voit le premier membre', () => {
   assert.deepEqual(run(`dcl-s x char(5); exec sql select lib into :x from t where id = 1; dsply x;`, ctx()), ['a1']);
 });
 
-test('EXTMBR : membre inconnu, table sans membres, *ALL, variable, minuscules refusés', () => {
+test('EXTMBR : membre inconnu, table sans membres, minuscules refusés', () => {
   assert.throws(() => run(`${DCL("extmbr('MBR9')")}`, ctx()), /membre MBR9.*MBR1, MBR2/);
   assert.throws(() => run(`${DCL("extmbr('MBR1')", 'u')}`, ctx()), /aucun membre/);
   assert.doesNotThrow(() => run(`${DCL("extmbr('*FIRST')", 'u')}`, ctx()));
-  assert.throws(() => parse(`${DCL("extmbr('*ALL')")}`), NOT_SUPPORTED);
-  assert.throws(() => parse(`${DCL('extmbr(mbr)')}`), NOT_SUPPORTED);
   assert.throws(() => parse(`${DCL("extmbr('mbr2')")}`), /sensible à la casse/);
   assert.throws(() => parse('dcl-f ecran workstn extmbr(\'M\');'), /sur un fichier écran/);
 });
