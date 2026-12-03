@@ -23,6 +23,8 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
 
   vscodeContext.subscriptions.push(
     vscode.commands.registerCommand('rpgle.stop', stopCurrent),
+    // Touches F1-F12 du panneau 5250 : VS Code les transmet aussi à ses raccourcis (palette, débogage...) ; le panneau les traite lui-même
+    vscode.commands.registerCommand('rpgle.panelKey', () => undefined),
     { dispose: () => { stopCurrent(); panel?.dispose(); } },
   );
 
