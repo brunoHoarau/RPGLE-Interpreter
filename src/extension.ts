@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as path from 'path';
 import { Lexer, LexerOptions } from './lexer';
 import { Parser } from './parser';
@@ -40,6 +41,7 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
 
     output.clear();
     output.appendLine('=== Exécution RPGLE ===');
+    output.appendLine(`Extension : ${vscodeContext.extensionPath} (compilée le ${fs.statSync(__filename).mtime.toISOString().slice(0, 16).replace('T', ' ')})`);
     output.show(true);
 
     try {
