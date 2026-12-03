@@ -27,6 +27,17 @@ function applyFileKeywords(item: DdsItem, raw: any, ctx: Ctx): void {
   }
 }
 
+// SFLRCDNBR : mot-clé de zone du contrôle de sous-fichier -> control.recordNumber (SFLRCDNBR(CURSOR) non géré)
+function recordNumberOf(item: DdsItem, format: any, ctx: Ctx): void {
+  const k = item.keywords.find(x => x.name === 'SFLRCDNBR');
+  if (!k) return;
+  const where = place(ctx, k.line);
+  if (k.args !== undefined) throw refuse(ctx, `SFLRCDNBR(${k.args}) non géré : seul SFLRCDNBR sans paramètre l'est (${where})`);
+  if (!format.control) throw refuse(ctx, `SFLRCDNBR hors d'un format SFLCTL (${where})`);
+  if (format.control.recordNumber !== undefined) throw refuse(ctx, `SFLRCDNBR déclaré deux fois (${where})`);
+  format.control.recordNumber = item.name!.toUpperCase();
+}
+
 function newFormat(item: DdsItem, raw: any, ctx: Ctx): any {
   const name = item.name!.toUpperCase();
   const where = `format ${name}, ligne ${item.line}`;
@@ -54,7 +65,7 @@ function convertDds(source: string, fileName: string, resolveField: ResolveField
     if (item.kind === 'file') applyFileKeywords(item, file, ctx);
     else if (item.kind === 'record') { format = newFormat(item, file, ctx); lines.set(ctx.format!, item.line); }
     else if (item.kind === 'constant') format.constants.push(constantOf(item, ctx));
-    else if (item.name) { format.fields.push(fieldOf(item, ctx)); lines.set(`${ctx.format}/${item.name.toUpperCase()}`, item.line); }
+    else if (item.name) { format.fields.push(fieldOf(item, ctx)); recordNumberOf(item, format, ctx); lines.set(`${ctx.format}/${item.name.toUpperCase()}`, item.line); }
     else (format.fields as any[]).push(systemOf(item, ctx));
   }
   return { raw: { [fileName]: file }, lines };
