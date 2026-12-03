@@ -109,7 +109,12 @@ function flatTable(table: any, tableName: string, sourcePath: string): TableDefi
     if (row.length !== length) throw new Error(`${where} : ligne ${i + 1} : ${row.length} caractères, ${length} attendus`);
     return { RECORD: row };
   });
-  return { columns: [{ name: 'RECORD', type: `char(${length})` }], data, recordLength: length };
+  const definition: TableDefinition = { columns: [{ name: 'RECORD', type: `char(${length})` }], data, recordLength: length };
+  if (table.unique !== undefined) {
+    if (typeof table.unique !== 'boolean') throw new Error(`${where} : "unique" doit être vrai ou faux`);
+    definition.unique = table.unique;
+  }
+  return definition;
 }
 
 // "members" : { nom: lignes } ; exclut "data" ; noms en majuscules, distincts ; le premier membre sert de table au SQL

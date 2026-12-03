@@ -45,12 +45,14 @@ export class NativeFile {
   // options.uniqueKeys : zones de la clé unique de la table, contrôlées à l'écriture même sans accès par clé
   // options.locks : registre des verrous, partagé par toutes les ouvertures d'une même table
   // options.descending : zones clés en ordre décroissant (DESCEND) ; le numéro d'arrivée reste croissant (FIFO)
+  // options.virtualKeys : zones clés calculées depuis la ligne (fichier décrit par programme : un octet de RECORD par zone)
   // options.changed : appelé après chaque WRITE, UPDATE ou DELETE réussi (fait avancer la revision des autres ouvertures)
   constructor(readonly name: string, readonly format: string, readonly fields: FieldDefinition[],
               readonly keys: string[], readonly source: any[] | (() => any[]),
               readonly options: { rowsDeleted?: () => boolean; revision?: () => number; updatable?: boolean;
                                  uniqueKeys?: string[]; locks?: WeakMap<object, NativeFile>;
-                                 changed?: () => void; descending?: string[] } = {}) {
+                                 changed?: () => void; descending?: string[];
+                                 virtualKeys?: { [zone: string]: (row: any) => any } } = {}) {
     for (const key of [...keys, ...(options.uniqueKeys ?? [])]) {
       if (!fields.some(f => f.name === key)) {
         throw new Error(`Zone clé ${key} absente des zones du fichier ${name}`);
