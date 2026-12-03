@@ -26,7 +26,7 @@ function logicalView(s: InterpreterState, def: TableDefinition, name: string): T
   const physical = findTable(s, def.pfile!.toUpperCase());
   if (physical.pfile) throw new Error(`Fichier logique ${name} : ${def.pfile} est lui-même un fichier logique`);
   view = { ...def } as TableDefinition;
-  for (const key of ['columns', 'data', 'locks', 'revision', 'deletedRows'] as const) {
+  for (const key of ['columns', 'data', 'members', 'locks', 'revision', 'deletedRows'] as const) {
     Object.defineProperty(view, key, { get: () => physical[key], set: v => { (physical as any)[key] = v; }, enumerable: true });
   }
   logicalViews.set(def, view);

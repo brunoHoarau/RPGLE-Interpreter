@@ -82,6 +82,15 @@ export function bindFileParameter(s: InterpreterState, procedure: string, param:
   return () => { for (const [key] of aliases) s.files.delete(key); };
 }
 
+// Lignes du fichier : celles de la table, ou du membre EXTMBR ; le premier membre est la table (relue après un DELETE SQL)
+function memberProvider(table: TableDefinition, dataName: string, name: string, member: string | undefined): () => any[] {
+  if (member === undefined || member === '*FIRST') return () => table.data;
+  const names = Object.keys(table.members ?? {});
+  if (names.length === 0) throw new Error(`Fichier ${name} : EXTMBR('${member}') mais ${dataName} n'a aucun membre déclaré ("members" dans context/tables.json)`);
+  if (!names.includes(member)) throw new Error(`Fichier ${name} : membre ${member} absent de ${dataName} (membres déclarés : ${names.join(', ')})`);
+  return member === names[0] ? () => table.data : () => table.members![member];
+}
+
 export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
   if (node.device === 'workstn') return declareDisplayFile(s, node, parameters);
   const name = node.name.toUpperCase();
@@ -132,6 +141,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   if (node.keyed && !(table.keys && table.keys.length > 0)) {
     throw new Error(`Fichier ${name} déclaré KEYED sans "keys" dans context/tables.json`);
   }
+  const memberRows = memberProvider(table, dataName, name, node.extmbr);
   const fields = tableFields(description, descName);
   let format = (description.format ?? descName + 'F').toUpperCase();
   const realFormat = format;
@@ -175,7 +185,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   // Seul le moteur SQL modifie les données pendant l'exécution : il incrémente table.revision
   // Les écritures natives font avancer la revision (changed) ; les verrous sont partagés par toutes les ouvertures
   table.locks ??= new WeakMap();
-  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => table.data,
+  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], memberRows,
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0,
       updatable: node.usage.update || node.usage.delete, uniqueKeys: table.unique ? table.keys : undefined,
       descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });

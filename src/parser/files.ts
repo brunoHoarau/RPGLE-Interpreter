@@ -15,6 +15,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let prefix: FileDeclarationNode['prefix'];
   let extfile: string | undefined;
   let extdesc: string | undefined;
+  let extmbr: string | undefined;
   let workstn = false;
   let qualified = false;
   let template = false;
@@ -102,6 +103,19 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       }
       const name = isExtdescValue ? '*EXTDESC' : parts[parts.length - 1];
       if (lower === 'extfile') extfile = name; else extdesc = name;
+    } else if (lower === 'extmbr') {
+      p.expect(TokenType.LPAREN);
+      const value = p.advance();
+      if (value.type !== TokenType.STRING) throw unsupported('EXTMBR(variable)', value);
+      if (!p.check(TokenType.RPAREN)) throw unsupported('EXTMBR de DCL-F mal formé', p.peek());
+      p.advance();
+      const member = value.value.trim();
+      if (member.toUpperCase() === '*ALL') throw unsupported("EXTMBR('*ALL') (lecture de tous les membres)", value);
+      if (member === '' || /[s/]/.test(member)) throw new Error(`EXTMBR('${member}') du fichier ${key} : nom de membre mal formé (ligne ${value.line})`);
+      if (member !== '*FIRST' && /[a-z]/.test(member)) {
+        throw new Error(`EXTMBR('${member}') du fichier ${key} : entre apostrophes, le nom est sensible à la casse et les noms de membres sont en majuscules : écrivez '${member.toUpperCase()}' (ligne ${value.line})`);
+      }
+      extmbr = member;
     } else if (lower === 'workstn') {
       workstn = true;
     } else if (lower === 'indds') {
@@ -149,7 +163,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     if (usage?.update || usage?.delete) {
       throw new Error(`USAGE *UPDATE ou *DELETE impossible sur un fichier écran ${key} : *INPUT et *OUTPUT seulement (ligne ${given.get('usage')?.line ?? start.line})`);
     }
-    for (const word of ['block', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile']) {
+    for (const word of ['block', 'extmbr', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile']) {
       const token = given.get(word);
       if (token) throw unsupported(`${word.toUpperCase()} sur un fichier écran`, token);
     }
@@ -168,6 +182,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     rename = likefile.rename;
     prefix = likefile.prefix;
     qualified = true;
+    extmbr ??= likefile.extmbr;   // hérité du modèle, surchargeable
   }
   p.expect(TokenType.SEMICOLON);
   if (infds !== undefined) p.infdsNames.set(infds.toLowerCase(), key);
@@ -189,6 +204,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   if (prefix) node.prefix = prefix;
   if (extfile !== undefined) node.extfile = extfile;
   if (extdesc !== undefined) node.extdesc = extdesc;
+  if (extmbr !== undefined) node.extmbr = extmbr;
   return node;
 }
 

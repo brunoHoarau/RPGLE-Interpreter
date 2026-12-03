@@ -10,6 +10,7 @@ export interface ColumnDefinition {
 export interface TableDefinition {
   columns: ColumnDefinition[];
   data: any[];
+  members?: { [member: string]: any[] };  // Membres (EXTMBR) : lignes de chacun, premier membre = data (celui que voit le SQL)
   keys?: string[];   // Clés du fichier logique/physique, en majuscules
   pfile?: string;    // Fichier logique : nom du fichier physique dont il partage zones, données, verrous (columns et data absents)
   descend?: string[]; // Zones clés triées en ordre décroissant (DESCEND de DDS), en majuscules
@@ -91,6 +92,24 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
   return result;
 }
 
+// "members" : { nom: lignes } ; exclut "data" ; noms en majuscules, distincts ; le premier membre sert de table au SQL
+function membersOf(table: any, tableName: string, sourcePath: string): { [member: string]: any[] } | undefined {
+  if (table.members === undefined) return undefined;
+  const where = `Table '${tableName}' de ${sourcePath}`;
+  if (table.data !== undefined) throw new Error(`${where} : "members" exclut "data" (le premier membre tient lieu de table)`);
+  if (typeof table.members !== 'object' || table.members === null || Array.isArray(table.members) || Object.keys(table.members).length === 0) {
+    throw new Error(`${where} : "members" doit déclarer au moins un membre ({ "NOM": [lignes] })`);
+  }
+  const result: { [member: string]: any[] } = {};
+  for (const [name, rows] of Object.entries(table.members)) {
+    const key = name.toUpperCase();
+    if (!Array.isArray(rows)) throw new Error(`${where} : le membre ${key} doit être un tableau de lignes`);
+    if (key in result) throw new Error(`${where} : membre ${key} en double`);
+    result[key] = rows;
+  }
+  return result;
+}
+
 // Normalise le format des tables : tableau de lignes, ou { schema, data }
 function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableDefinition } {
   const result: { [name: string]: TableDefinition } = {};
@@ -101,13 +120,15 @@ function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableD
 
     if (table && table.pfile !== undefined) {
       logical[tableName.toUpperCase()] = table;
-    } else if (table && table.schema && Array.isArray(table.data)) {
+    } else if (table && table.schema && (Array.isArray(table.data) || table.members !== undefined)) {
       const columns: ColumnDefinition[] = [];
       for (const colName in table.schema) {
         // Le type reste un texte : il n'est validé qu'à la déclaration DCL-F
         columns.push({ name: colName.toUpperCase(), type: table.schema[colName] });
       }
-      const definition: TableDefinition = { columns, data: table.data };
+      const members = membersOf(table, tableName, sourcePath);
+      const definition: TableDefinition = { columns, data: members ? Object.values(members)[0] : table.data };
+      if (members) definition.members = members;
       if (table.keys !== undefined) {
         if (!Array.isArray(table.keys) || !table.keys.every((k: any) => typeof k === 'string')) {
           throw new Error(`Table '${tableName}' de ${sourcePath} : "keys" doit être une liste de noms de colonnes`);
