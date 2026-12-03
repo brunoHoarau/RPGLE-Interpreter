@@ -268,3 +268,29 @@ test('BOM UTF-8 en tête de source ignoré (analyseur et conversion)', () => {
   assert.equal(parseDds(s, 'b.dspf')[0].kind, 'record');
   assert.equal(imp(s).ECR.formats.F1.fields.length, 1);
 });
+
+const CTL = (...more) => src(REC('S'), KW('SFL'), L({ name: 'X', len: 3, type: 'A', usage: 'O', row: 7, col: 3 }), REC('C'), KW('SFLCTL(S) SFLSIZ(10) SFLPAG(5)'), ...more);
+
+test('SFLRCDNBR : la zone du contrôle devient recordNumber', () => {
+  const f = one(CTL(L({ name: 'RRN', len: 4, type: 'S', dec: 0, usage: 'H', area: 'SFLRCDNBR' })));
+  assert.equal(f.C.control.recordNumber, 'RRN');
+});
+
+test('SFLRCDNBR : refus précis (CURSOR, hors contrôle, deux fois, zone non numérique ou décimale)', () => {
+  const rrn = (name, area = 'SFLRCDNBR', o = {}) => L({ name, len: 4, type: 'S', dec: 0, usage: 'H', area, ...o });
+  assert.throws(() => one(CTL(rrn('RRN', 'SFLRCDNBR(CURSOR)'))), /SFLRCDNBR\(CURSOR\) non géré/);
+  assert.throws(() => one(src(REC('F'), rrn('RRN'))), /SFLRCDNBR hors d'un format SFLCTL/);
+  assert.throws(() => one(CTL(rrn('A'), rrn('B'))), /SFLRCDNBR déclaré deux fois/);
+  assert.throws(() => one(CTL(L({ name: 'RRN', len: 4, type: 'A', usage: 'H', area: 'SFLRCDNBR' }))), /recordNumber.*numérique.*sans décimales/);
+  assert.throws(() => one(CTL(rrn('RRN', 'SFLRCDNBR', { dec: 2 }))), /recordNumber.*numérique.*sans décimales/);
+});
+
+test('SFLCSRRRN : la zone doit être cachée, numérique, sans décimales et déclarée', () => {
+  const z = o => L({ name: 'Z', len: 5, type: 'S', dec: 0, usage: 'H', ...o });
+  const csr = (...f) => src(REC('S'), KW('SFL'), L({ name: 'X', len: 3, type: 'A', usage: 'O', row: 7, col: 3 }), REC('C'), KW('SFLCTL(S) SFLSIZ(10) SFLPAG(5) SFLCSRRRN(&Z)'), ...f);
+  assert.equal(one(csr(z({}))).C.control.cursorRrn, 'Z');
+  assert.throws(() => one(csr()), /cursorRrn.*zone cachée/);
+  assert.throws(() => one(csr(z({ usage: 'B', row: 3, col: 3 }))), /cursorRrn.*zone cachée/);
+  assert.throws(() => one(csr(z({ dec: 2 }))), /cursorRrn.*zone cachée/);
+  assert.throws(() => one(csr(z({ type: 'A', dec: undefined }))), /cursorRrn.*zone cachée/);
+});
