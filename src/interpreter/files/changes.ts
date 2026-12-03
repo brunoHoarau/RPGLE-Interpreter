@@ -1,4 +1,5 @@
 import { FileOperationNode } from '../../types';
+import { encodeProgramRecord } from './program-io';
 import { fitsField } from '../../files';
 import { describeType } from '../../datatypes';
 import { isDateTime, isDateTimeType, parseIso } from '../../datetime';
@@ -87,7 +88,7 @@ export function executeFileChange(s: InterpreterState, node: FileOperationNode, 
       file.unlock();
       return;
     case 'write': {
-      const result = file.write(recordValues(s, state, node.resultDs));
+      const result = file.write(state.record ? { RECORD: encodeProgramRecord(s, node.resultDs!, state.record.length) } : recordValues(s, state, node.resultDs));
       if (result.failure === 'duplicate') {
         throw new RpgError(1021, `Clé en double dans le fichier ${file.name} (RNX1021)`);
       }
@@ -96,7 +97,7 @@ export function executeFileChange(s: InterpreterState, node: FileOperationNode, 
     case 'update': {
       // %FIELDS : seules les zones citées sont transmises, les autres gardent la valeur de l'enregistrement en base
       const zones = fieldsToUpdate(s, node, state);
-      const values = recordValues(s, state, node.resultDs);
+      const values = state.record ? { RECORD: encodeProgramRecord(s, node.resultDs!, state.record.length) } : recordValues(s, state, node.resultDs);
       if (zones) for (const zone of Object.keys(values)) if (!zones.has(zone)) delete values[zone];
       const result = file.update(values);
       if (result.failure === 'noCurrent') throw noCurrent();
