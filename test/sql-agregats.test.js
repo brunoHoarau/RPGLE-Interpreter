@@ -62,9 +62,14 @@ test('erreurs SQL : colonne inconnue (-206), SUM d\'un texte (-402), colonne ave
   assert.deepEqual(sql('select name, count(*) into :s, :n from customers', 'dsply %char(sqlcod); dsply sqlstt;'), ['-122', '42803']);
 });
 
-test('refus : DISTINCT, expression en argument, ORDER BY avec agrégat, SUM(*)', () => {
+test('ORDER BY avec un agrégat et sans GROUP BY : une seule ligne, tri sans effet ; une colonne non groupée = -122', () => {
+  assert.deepEqual(sql('select count(*) into :n from customers order by 1', 'dsply %char(n);'), ['3']);
+  assert.deepEqual(sql('select count(*) into :n from customers order by name', 'dsply %char(sqlcod);'), ['-122']);
+});
+
+test('refus : DISTINCT, expression en argument, SUM(*)', () => {
   for (const statement of ['select count(distinct city) into :n from customers', 'select sum(balance + 1) into :t from customers',
-    'select count(*) into :n from customers order by 1', 'select upper(name) into :s from customers']) {
+    'select upper(name) into :s from customers']) {
     assert.throws(() => sql(statement), /pas encore support/i, statement);
   }
   assert.deepEqual(sql('select sum(*) into :t from customers', 'dsply %char(sqlcod);'), ['-104']);

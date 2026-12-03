@@ -2,7 +2,8 @@
 import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
-import { aggregateRow, parseAggregate } from './aggregate';
+import { parseAggregate } from './aggregate';
+import { groupRows } from './group';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import { isReservedSqlWord } from './reserved';
 import { columnNames, getTable, resultFor } from './support';
@@ -22,7 +23,7 @@ export function selectedColumns(plan: SelectPlan): string[] {
 }
 
 // Coupe la fin d'un SELECT : [WHERE ...] [ORDER BY ...] [FETCH FIRST n ROWS ONLY] [FOR READ ONLY | FOR FETCH ONLY]
-function splitTail(tail: string): { where: string; orderBy?: string; fetchFirst?: string } {
+function splitTail(tail: string): { where: string; groupBy?: string; having?: string; orderBy?: string; fetchFirst?: string } {
   let rest = tail;
   const cut = (word: string): string | undefined => {
     const at = findTopLevelWord(rest, word);
@@ -44,7 +45,14 @@ function splitTail(tail: string): { where: string; orderBy?: string; fetchFirst?
   const orderPart = cut('ORDER');
   const orderBy = orderPart === undefined ? undefined : /^ORDER\s+BY\s+(.+)$/i.exec(orderPart)?.[1];
   if (orderPart !== undefined && orderBy === undefined) throw new NotSupportedError(`Clause '${orderPart}'`);
-  return { where: rest, ...(orderBy !== undefined ? { orderBy } : {}), ...(fetchFirst !== undefined ? { fetchFirst } : {}) };
+  const havingPart = cut('HAVING');
+  const having = havingPart === undefined ? undefined : /^HAVING\s+(.+)$/i.exec(havingPart)?.[1];
+  if (havingPart !== undefined && having === undefined) throw new NotSupportedError(`Clause '${havingPart}'`);
+  const groupPart = cut('GROUP');
+  const groupBy = groupPart === undefined ? undefined : /^GROUP\s+BY\s+(.+)$/i.exec(groupPart)?.[1];
+  if (groupPart !== undefined && groupBy === undefined) throw new NotSupportedError(`Clause '${groupPart}'`);
+  return { where: rest, ...(groupBy !== undefined ? { groupBy } : {}), ...(having !== undefined ? { having } : {}),
+    ...(orderBy !== undefined ? { orderBy } : {}), ...(fetchFirst !== undefined ? { fetchFirst } : {}) };
 }
 
 export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SelectPlan {
@@ -84,13 +92,10 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   let rows = [...table.data];
   if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars));
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
-  if (aggregates.some(a => a !== undefined)) {
-    // Sans GROUP BY, un agrégat dans la liste interdit toute autre colonne (SQL0122) ; le résultat est une seule ligne
-    if (aggregates.some(a => a === undefined)) throw new SqlError('Colonne ou expression de la liste du SELECT non valide avec une fonction d\'agrégat sans GROUP BY', -122, '42803');
-    if (parts.orderBy !== undefined) throw new NotSupportedError('ORDER BY avec une fonction d\'agrégat');
-    plan.rows = [aggregateRow(table, rows, aggregates as NonNullable<typeof aggregates[number]>[])];
-  }
-  if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
+  if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
+    // Groupes (GROUP BY, HAVING, agrégats) : une ligne par groupe ; sans GROUP BY, un seul groupe, toujours présent
+    plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars });
+  } else if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
   return plan;
 }
