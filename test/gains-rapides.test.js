@@ -165,8 +165,9 @@ test('DS d\'indicateurs avec POS', () => {
   assert.deepEqual(out, ['sortie', 'xy12.50']);
 });
 
-test('POS : chevauchement refusé, valeur invalide, POS hors DS', () => {
-  assert.throws(() => parse(`dcl-ds d; a char(4) pos(1); b char(2) pos(3); end-ds;`),
+test('POS : chevauchement refusé (sauf DS texte), valeur invalide, POS hors DS', () => {
+  assert.doesNotThrow(() => parse(`dcl-ds d; a char(4) pos(1); b char(2) pos(3); end-ds;`));   // DS texte : octets partagés (ds-overlay.test.js)
+  assert.throws(() => parse(`dcl-ds d; a packed(7:2) pos(1); b char(2) pos(3); end-ds;`),
     err => NOT_SUPPORTED.test(err.message) && /chevauch/i.test(err.message));
   assert.throws(() => parse(`dcl-ds d; a packed(7:2); b ind pos(4); end-ds;`), /chevauch/i);
   assert.throws(() => parse(`dcl-ds d; a ind pos(0); end-ds;`), /POS/);
@@ -192,8 +193,8 @@ test('POS : champ sans longueur refusé dans une DS avec POS', () => {
 });
 
 test('POS : cas de chevauchement et de syntaxe complémentaires', () => {
-  assert.throws(() => parse(`dcl-ds d; a char(10) pos(1); b char(1) pos(20); c char(2) pos(5); end-ds;`), /chevauch/i);
-  assert.throws(() => parse(`dcl-ds d; a char(2) pos(10); b char(2); c char(1) pos(12); end-ds;`), /chevauch/i);
+  assert.throws(() => parse(`dcl-ds d; a packed(9:0) pos(1); b char(1) pos(20); c char(2) pos(5); end-ds;`), /chevauch/i);
+  assert.throws(() => parse(`dcl-ds d; a zoned(2:0) pos(10); b char(2); c char(1) pos(12); end-ds;`), /chevauch/i);
   assert.doesNotThrow(() => parse(`dcl-ds d; a char(2) pos(10); b char(2); c char(1) pos(14); end-ds;`));
   assert.deepEqual(run(`
     dcl-ds d qualified; a char(2) inz('xy') pos(5); end-ds;

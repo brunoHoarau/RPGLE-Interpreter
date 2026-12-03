@@ -9,7 +9,7 @@ import { parseDim } from './dim';
 // Mots-clés d'une déclaration jusqu'au ';' : INZ, et POS pour un champ de DS (rangé dans fieldPos).
 // DIM(...) n'est reçu que si dimOut est fourni (DCL-S) ; ailleurs, DIM est refusé.
 // Renvoie la valeur de INZ(...), undefined pour INZ seul (valeur par défaut du type).
-export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number }, fieldName = '', dimOut?: { dim?: DimNode }): ExpressionNode | undefined {
+export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number; overlay?: { target: string; pos?: number | '*next' } }, fieldName = '', dimOut?: { dim?: DimNode }): ExpressionNode | undefined {
   let initialValue: ExpressionNode | undefined;
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const token = p.peek();
@@ -24,6 +24,10 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
       p.advance();
       if (dimOut.dim) throw new Error(`DIM indiqué deux fois à la ligne ${token.line}`);
       dimOut.dim = parseDim(p);
+    } else if (fieldPos && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'overlay' && p.peekNext()?.type === TokenType.LPAREN) {
+      p.advance();
+      if (fieldPos.overlay) throw new Error(`OVERLAY indiqué deux fois pour le champ ${fieldName.toUpperCase()} à la ligne ${token.line}`);
+      fieldPos.overlay = parseOverlay(p, fieldName, token.line);
     } else if (fieldPos && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'pos') {
       p.advance();
       if (fieldPos.pos !== undefined) throw new Error(`POS indiqué deux fois pour le champ ${fieldName.toUpperCase()} à la ligne ${token.line}`);
@@ -39,6 +43,23 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
     }
   }
   return initialValue;
+}
+
+// OVERLAY(cible) | OVERLAY(cible : pos) | OVERLAY(cible : *NEXT) ; la cible est un identifiant simple (sous-zone ou DS)
+function parseOverlay(p: ParserState, fieldName: string, line: number): { target: string; pos?: number | '*next' } {
+  p.expect(TokenType.LPAREN);
+  const target = p.advance();
+  if (target.type !== TokenType.IDENTIFIER) throw new Error(`OVERLAY de ${fieldName.toUpperCase()} à la ligne ${line} : un nom de sous-zone ou de DS est attendu`);
+  let pos: number | '*next' | undefined;
+  if (p.check(TokenType.COLON)) {
+    p.advance();
+    const arg = p.advance();
+    if (arg.type === TokenType.SPECIAL_VALUE && arg.value.toLowerCase() === '*next') pos = '*next';
+    else if (arg.type === TokenType.NUMBER && /^[0-9]+$/.test(arg.value) && parseInt(arg.value) >= 1 && arg.value.length <= 8) pos = parseInt(arg.value);
+    else throw new Error(`OVERLAY(${target.value.toUpperCase()} : ${arg.value}) invalide à la ligne ${arg.line} : un entier supérieur ou égal à 1 ou *NEXT est attendu`);
+  }
+  p.expect(TokenType.RPAREN);
+  return { target: target.value.toLowerCase(), ...(pos !== undefined ? { pos } : {}) };
 }
 
 export function parseDataType(p: ParserState): any {

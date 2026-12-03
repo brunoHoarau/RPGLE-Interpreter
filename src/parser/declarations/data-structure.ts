@@ -94,6 +94,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
 
   // 2. Champs jusqu'à 'end-ds'
   let nextStart = 1;
+  const cursors = new Map<string, number>();   // *NEXT : position relative suivante, par cible d'OVERLAY
+  let overlaid = false;
   while (!p.check(TokenType.END_DS) && !p.isAtEnd()) {
     const fieldToken = p.peek();
     const fieldName = p.expectName().value;
@@ -101,12 +103,20 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     const fieldType = special ? special.type : parseDataType(p);
     rememberDateTime(p, `${name}.${fieldName}`, fieldType);
     if (!isQualified) rememberDateTime(p, fieldName, fieldType);
-    const position: { pos?: number } = {};
+    const position: { pos?: number; overlay?: { target: string; pos?: number | '*next' } } = {};
     const initialValue = parseDeclarationKeywords(p, 'champ de DS', fieldType, position, fieldName);
     p.expect(TokenType.SEMICOLON);
-    layout.push({ name: fieldName, type: fieldType, pos: position.pos, token: fieldToken });
     // Position de début (1-based) : POS explicite, sinon l'octet qui suit le champ précédent
     let start = position.pos ?? nextStart;
+    if (position.overlay) {
+      if (position.pos !== undefined) throw new Error(`POS et OVERLAY ne peuvent pas être combinés sur le champ ${fieldName.toUpperCase()} (ligne ${fieldToken.line})`);
+      start = overlayStart(name, fieldName, fieldType, position.overlay, fields, cursors, fieldToken);
+      overlaid = true;
+      layout.push({ name: fieldName, type: fieldType, pos: start, token: fieldToken });
+    } else if (overlaid && position.pos === undefined) {
+      throw unsupported(`Champ ${fieldName.toUpperCase()} sans POS ni OVERLAY après une sous-zone OVERLAY : position ambiguë, indiquez POS`, fieldToken);
+    }
+    if (!position.overlay) layout.push({ name: fieldName, type: fieldType, pos: position.pos, token: fieldToken });
     let infds: string | undefined;
     if (special) {
       if (position.pos !== undefined && position.pos !== special.start) throw unsupported(`POS(${position.pos}) sur un mot-clé spécial de l'INFDS`, fieldToken);
@@ -120,15 +130,16 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
 
   p.expect(TokenType.END_DS);
   p.skipToSemicolon(); // end-ds peut répéter le nom
-  if (!isInfds(p, name)) checkFieldLayout(p, layout);
+  if (!isInfds(p, name)) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
 
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);
   return { type: 'DataStructure', name, isQualified, fields, ...(length !== undefined ? { length } : {}) };
 }
 
-// Les champs sont des valeurs indépendantes : un recouvrement d'octets (via POS) ne serait pas fidèle
-export function checkFieldLayout(p: ParserState, layout: { name: string; type: DataTypeNode; pos?: number; token: Token }[]): void {
+// Les champs sont des valeurs indépendantes : un recouvrement d'octets (via POS) n'est fidèle que dans une DS texte
+// (toutes les sous-zones CHAR : tampon unique, voir ds-text.ts)
+export function checkFieldLayout(p: ParserState, layout: { name: string; type: DataTypeNode; pos?: number; token: Token }[], allowOverlap = false): void {
   if (!layout.some(f => f.pos !== undefined)) return;
   const placed: { name: string; start: number; end: number }[] = [];
   let nextByte = 1;
@@ -147,7 +158,7 @@ export function checkFieldLayout(p: ParserState, layout: { name: string; type: D
     const start = field.pos ?? nextByte;
     const end = start + byteLength(type) - 1;
     const clash = placed.find(p => start <= p.end && p.start <= end);
-    if (clash) throw unsupported(`Champs de DS qui se chevauchent (${clash.name.toUpperCase()} et ${field.name.toUpperCase()})`, field.token);
+    if (clash && !allowOverlap) throw unsupported(`Champs de DS qui se chevauchent (${clash.name.toUpperCase()} et ${field.name.toUpperCase()})`, field.token);
     placed.push({ name: field.name, start, end });
     nextByte = end + 1;
     maxEnd = Math.max(maxEnd, end);
@@ -182,4 +193,24 @@ function checkDsLength(name: string, length: number, fields: { dataType: DataTyp
   if (length < end) {
     throw new Error(`RNF3434 : DS ${name.toUpperCase()} : longueur ${length} inférieure à la fin de la dernière sous-zone (fin ${end}) (ligne ${token.line})`);
   }
+}
+
+// Position de début (1-based) d'une sous-zone OVERLAY(cible {: pos | *NEXT}) : la cible est la DS elle-même (équivalent à POS)
+// ou une sous-zone déclarée avant ; *NEXT suit un curseur par cible (après la dernière sous-zone qui l'a recouverte)
+function overlayStart(dsName: string, fieldName: string, type: DataTypeNode, overlay: { target: string; pos?: number | '*next' },
+                      fields: { name: string; dataType: DataTypeNode; start?: number }[], cursors: Map<string, number>, token: Token): number {
+  const here = `champ ${fieldName.toUpperCase()} (ligne ${token.line})`;
+  const onDs = overlay.target === dsName.toLowerCase();
+  const target = onDs ? undefined : fields.find(f => f.name.toLowerCase() === overlay.target);
+  if (!onDs && !target) {
+    throw new Error(`OVERLAY(${overlay.target.toUpperCase()}) du ${here} : cible inconnue (sous-zone de la même DS déclarée avant, ou nom de la DS)`);
+  }
+  const base = target ? target.start ?? 1 : 1;
+  const pos = overlay.pos === '*next' ? cursors.get(overlay.target) ?? 1 : overlay.pos ?? 1;
+  const size = byteLength(type);
+  if (target && pos + size - 1 > byteLength(target.dataType)) {
+    throw new Error(`OVERLAY(${overlay.target.toUpperCase()} : ${pos}) du ${here} : la sous-zone (${size} octets) déborde de sa cible (${byteLength(target.dataType)} octets)`);
+  }
+  cursors.set(overlay.target, pos + size);
+  return base + pos - 1;
 }

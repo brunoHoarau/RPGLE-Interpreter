@@ -34,7 +34,7 @@ export interface FieldDeclaration {
   name: string;
   type: DataTypeNode;
   value: any;
-  start?: number; // position de début (1-based) ; absente : octet qui suit le champ précédent
+  start?: number; inz?: boolean; // start : début (1-based), sinon l'octet qui suit le champ précédent ; inz faux : aucun INZ écrit (DS texte)
 }
 
 export class Runtime {
@@ -123,7 +123,7 @@ export class Runtime {
       this.assertUndeclared(name);
       this.currentScope.arrays.set(name.toLowerCase(), { values: [], max: dim.max, auto: dim.auto, type: DS_ELEMENT_TYPE, fresh: () => ({ ...shape.initial }) });
     } else {
-      this.declareVariable(name, isTextShape(shape) ? createTextDs(shape, shape.initial) : ds);
+      this.declareVariable(name, isTextShape(shape) ? createTextDs(shape, shape.initial, fields) : ds);
     }
     this.currentScope.shapes.set(name.toLowerCase(), shape);
   }
