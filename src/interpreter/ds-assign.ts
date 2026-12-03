@@ -4,6 +4,8 @@ import { DsShape } from '../ds-shape';
 import { NotSupportedError } from '../errors';
 import { elementIndex, elementTarget } from './evaluate/element';
 import { InterpreterState } from './state';
+import { evaluate } from './evaluate/evaluate';
+import { textDsOf } from '../ds-text';
 
 // Source d'une affectation de DS : une DS, ou un élément entier d'une DS tableau
 interface DsSource {
@@ -25,6 +27,18 @@ function dsSource(s: InterpreterState, expr: ExpressionNode): DsSource | undefin
   return undefined;
 }
 
+// Texte à copier dans une DS texte : celui d'une autre DS texte, ou une valeur caractère ; undefined si la source est
+// une autre DS (chemin champ par champ, ou refus) ; une valeur non caractère est refusée
+function textSource(s: InterpreterState, expr: ExpressionNode, target: string): string | undefined {
+  if (expr.valueType === 'identifier' && !String(expr.value).includes('.') && isDataStructure(s.runtime.lookup(String(expr.value)))) {
+    return textDsOf(s.runtime.getVariable(String(expr.value)))?.text();
+  }
+  if (expr.valueType === 'element' && !expr.value.field && s.runtime.isDsArray(expr.value.name)) return undefined;
+  const value = evaluate(s, expr);
+  if (typeof value === 'string') return value;
+  throw new NotSupportedError(`Affectation à la DS texte ${target.toUpperCase()} d'une valeur qui n'est pas caractère (copie d'octets non simulée)`);
+}
+
 // Mêmes types dans le même ordre (les noms des sous-zones sont indifférents)
 export const sameLayout = (to: DsShape, from: DsShape): boolean =>
   to.fields.length === from.fields.length && to.fields.every((f, i) => sameDeclaredType(f.type, from.fields[i].type));
@@ -34,6 +48,9 @@ export const sameLayout = (to: DsShape, from: DsShape): boolean =>
 export function assignDataStructure(s: InterpreterState, node: any): void {
   const target: string = node.target ? node.target.name : node.variable;
   const label = node.target ? `${target}(…)` : target;
+  const text = node.target ? undefined : textDsOf(s.runtime.getVariable(target));
+  const copy = text ? textSource(s, node.value, target) : undefined;
+  if (text && copy !== undefined) return text.setText(copy);
   const refuse = (reason: string) => new NotSupportedError(`Affectation à la structure de données ${label.toUpperCase()} : ${reason} (copie d'octets non simulée)`);
   const source = dsSource(s, node.value);
   if (!source) throw refuse("la valeur n'est pas une structure de données");

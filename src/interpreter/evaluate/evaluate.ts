@@ -10,6 +10,7 @@ import { DURATION_BUILTINS, WHOLE_NUMBER_BUILTINS, DATE_AWARE_BUILTINS, NOT_YET_
 import { FILE_BUILTINS, fileBuiltin } from '../files/builtins';
 import { callProcedure, declaredType } from '../calls';
 import { dataStructureAsValue } from '../statements';
+import { textDsOf } from '../../ds-text';
 import { executeOperator } from './operators';
 import { elementIndex } from './element';
 import { lookup } from '../array-ops';
@@ -55,7 +56,11 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (s.runtime.isArray(expr.value)) throw s.runtime.wholeArray(expr.value);
     if (s.runtime.hasVariable(expr.value)) {
         const value = s.runtime.getVariable(expr.value);
-        if (isDataStructure(value)) throw dataStructureAsValue(s, expr.value);
+        if (isDataStructure(value)) {
+          const text = textDsOf(value);   // DS texte : lue comme un CHAR de la longueur de la DS
+          if (text) return text.text();
+          throw dataStructureAsValue(s, expr.value);
+        }
         return value;
     }
     try {
