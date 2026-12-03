@@ -30,7 +30,7 @@ export interface Screen {
   message?: string;                                                    // erreur de saisie, ligne 24
   formats?: string[];                                                  // formats affichés (composition), du plus ancien au dernier écrit
   subfile?: ScreenSubfile;                                             // page affichée du sous-fichier
-  window?: { row: number; col: number; height: number; width: number; title?: string; border?: CellStyle };   // format fenêtre : positions relatives
+  window?: { row: number; col: number; height: number; width: number; title?: string; border?: CellStyle };   // format fenêtre : cadre ; ses zones et constantes sont déjà en positions d'écran
   underlying?: Screen;                                                 // écran dessous (lui-même éventuellement une fenêtre)
 }
 
