@@ -1,5 +1,6 @@
 import { TokenType, Token, ASTNode, FileOperationNode, ExpressionNode } from '../../types';
 import { ParserState } from '../state';
+import { isCommitOpcode, parseCommit } from './commitment';
 import { UNSUPPORTED_OPCODES, unsupported, COMPOUND_OPERATORS } from '../constants';
 import { parseDateTimeSpecial } from '../declarations/variables';
 import { requireFile } from '../file-operations';
@@ -83,6 +84,7 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
       p.pos = end + 1;
     }
   }
+  if ((lower === 'commit' || lower === 'rolbk') && isCommitOpcode(p)) return parseCommit(p, nameToken, lower);
   const isNameUse = p.check(TokenType.EQUALS) || checkCompound(p) || p.check(TokenType.DOT) || p.check(TokenType.LPAREN);
   // UNLOCK fichier : le fichier doit être déclaré
   if (lower === 'unlock' && !isNameUse && !p.check(TokenType.SEMICOLON)) {

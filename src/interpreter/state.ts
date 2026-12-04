@@ -1,3 +1,4 @@
+import { setCommitmentEnabled } from './commitment';
 import { SubroutineNode, ProcedureNode, PrototypeNode, DataTypeNode, FileDeclarationNode } from '../types';
 import { NativeFile } from '../files';
 import { Runtime } from '../runtime';
@@ -30,6 +31,8 @@ export interface InterpreterOptions {
   onOutput?: (line: string) => void;
   // Horloge de *SYS, *JOB, %DATE()... ; les tests la figent
   clock?: () => Date;
+  // Contrôle d'engagement actif implicitement (COMMIT/ROLBK, fichiers COMMIT, SQL) ; false : COMMIT/ROLBK en erreur, rien d'annulable
+  commitmentControl?: boolean;
   // Contexte du job simulé, lu par la PSDS (priorité sur les variables IBMI_JOB_NAME, IBMI_JOB_USER, IBMI_JOB_NUMBER, IBMI_PGM_LIB)
   jobContext?: JobContext;
   // Fabrique de la routine SPECIAL d'un fichier écran (un simulateur par fichier) ; absente : écrans refusés
@@ -70,6 +73,8 @@ export interface FileState {
   qualified?: boolean;        // QUALIFIED : pas de zones, format nommé fichier.format
   member?: MemberState;       // fichier à membres (EXTMBR littéral, *ALL ou variable)
   record?: { length: number; keyLoc: number; keyLength: number; columns?: RecordColumn[] };   // DISK(n) : fichier décrit par programme (enregistrement RECORD)
+  commit?: { indicator?: string }; // mot-clé COMMIT[(indicateur)] du DCL-F
+  committing?: boolean;       // participe à la transaction (fixé à l'OPEN)
   local?: boolean;            // DCL-F d'une procédure : pas de zones, DS résultat obligatoire
 }
 
@@ -125,6 +130,7 @@ export class InterpreterState {
     this.context = context ?? emptyContext();
     this.options = options;
     this.runtime = new Runtime(this.context, options.clock, options.onOutput);
+    setCommitmentEnabled(this);
     this.maxIterations = options.maxIterations ?? DEFAULT_MAX_ITERATIONS;
     this.maxCallDepth = options.maxCallDepth ?? DEFAULT_MAX_CALL_DEPTH;
   }

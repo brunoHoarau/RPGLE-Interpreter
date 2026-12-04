@@ -13,6 +13,7 @@ export function write(f: NativeFile, values: { [zone: string]: any }): { failure
   for (const key of f.keys) dataKey(f, key, valueOfRow(f, row, key));
   if (f.current !== undefined) f.blockedBy = 'WRITE';
   if (duplicates(f, rows, values, undefined)) return { failure: 'duplicate' };
+  f.options.beforeChange?.();
   rows.push(row);
   f.sorted = undefined;
   f.options.changed?.();
@@ -45,6 +46,7 @@ export function update(f: NativeFile, values: { [zone: string]: any }): { failur
   const keyChanged = f.keys.some(key => updated(key) !== valueOfRow(f, row, key));
   const revision = f.options.revision?.();
   const fresh = f.sorted !== undefined && revision !== undefined && f.sorted.revision === revision;
+  f.options.beforeChange?.();
   for (const [zone, value] of Object.entries(values)) row[column(zone)] = value;
   f.options.changed?.();
   // Ordre de ce fichier inchangé si ses zones clés le sont : le tri reste valable à la nouvelle revision
@@ -65,6 +67,7 @@ export function deleteCurrent(f: NativeFile): { failure?: 'noCurrent' | 'reposit
     drop(f);
     return { failure: 'gone' };
   }
+  f.options.beforeChange?.();
   rows.splice(index, 1);
   f.sorted = undefined;
   f.options.changed?.();
@@ -84,6 +87,7 @@ export function deleteByKey(f: NativeFile, key: any[]): { found: boolean } {
   if (!item) return { found: false };
   checkLock(f, item.row);
   const rows = observe(f);
+  f.options.beforeChange?.();
   rows.splice(rows.indexOf(item.row), 1);
   f.sorted = undefined;
   f.options.changed?.();

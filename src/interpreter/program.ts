@@ -1,3 +1,4 @@
+import { executeCommit, endTransaction } from './commitment';
 import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
@@ -128,6 +129,7 @@ export function finishProgram(s: InterpreterState, failing: boolean): void {
   s.subroutines.pop();
   for (const state of s.files.values()) state.file.release();
   closeDisplayFiles(s, failing);
+  endTransaction(s, failing);
   s.initialized = false;
 }
 
@@ -245,6 +247,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       // Prototype local à une procédure
       s.prototypes.set(node.name.toLowerCase(), node);
       return;
+    case 'Commit':
+      return executeCommit(s, node as any);
     case 'Exsr':
       return executeSubroutine(s, (node as any).name);
     case 'Leavesr':

@@ -1,3 +1,4 @@
+import { openCommit } from '../commitment';
 import { FileOperationNode } from '../../types';
 import { FileResult } from '../../files';
 import { RpgError, NotSupportedError, incompatibleTypes } from '../../errors';
@@ -88,6 +89,7 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
   if (node.operation === 'open') {
     if (state.open) throw new RpgError(1215, `Fichier ${file.name} déjà ouvert (RNX1215)`);
     openMember(s, state);
+    openCommit(s, state);
     state.open = true;
     state.eof = state.found = state.equal = false;
     file.reset();

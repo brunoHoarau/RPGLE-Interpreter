@@ -32,6 +32,7 @@ export type ASTNode =
   | IterNode
   | SubroutineNode
   | ExsrNode
+  | CommitNode
   | LeavesrNode
   | DsplyNode;
 
@@ -246,6 +247,7 @@ export interface FileDeclarationNode {
   extmbrVariable?: string;                         // EXTMBR(variable) : nom de la variable, en majuscules (évaluée à l'OPEN, USROPN exigé)
   extmbr?: string;                                 // EXTMBR : nom de membre en majuscules, ou '*FIRST'
   infds?: string;                                  // INFDS(nom) : DS d'information du fichier, en majuscules
+  commit?: { indicator?: string };                 // COMMIT[(indicateur)] : participe à la transaction (indicateur en minuscules, lu à l'OPEN)
   line: number;
 }
 
@@ -281,6 +283,15 @@ export interface SubroutineNode {
 export interface ExsrNode {
   type: 'Exsr';
   name: string;
+  line: number;
+}
+
+// COMMIT / ROLBK : validation ou annulation de la transaction
+export interface CommitNode {
+  type: 'Commit';
+  rollback: boolean;
+  extender?: boolean;              // (E)
+  boundary?: ExpressionNode;       // identifiant de frontière de COMMIT, évalué sans effet
   line: number;
 }
 

@@ -1,3 +1,4 @@
+import { participationHook, openCommit } from '../commitment';
 // DCL-F DISK(n) : fichier décrit par programme. L'enregistrement est une zone RECORD ; la clé KEYED(*CHAR:k) KEYLOC(p)
 // est exposée comme k zones virtuelles d'un octet (K1..Kk), pour qu'une clé partielle soit un préfixe d'octets.
 import { FileDeclarationNode, DataTypeNode } from '../../types';
@@ -37,9 +38,12 @@ export function declareProgramDescribedFile(s: InterpreterState, node: FileDecla
   const file = new NativeFile(name, name, fields, zones, () => table.data,
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0, updatable: node.usage.update || node.usage.delete,
       uniqueKeys: table.unique && zones.length > 0 ? zones : undefined, locks: table.locks as WeakMap<object, NativeFile>,
-      changed: () => { table.revision = (table.revision ?? 0) + 1; }, virtualKeys });
+      changed: () => { table.revision = (table.revision ?? 0) + 1; }, virtualKeys,
+      beforeChange: participationHook(s, table, () => state) });
   const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables: new Map(),
     realFormat: name, name, status: 0, infds: node.infds, local, record: { length, keyLoc: loc, keyLength: node.keyLength ?? 0, columns } };
+  if (node.commit) state.commit = node.commit;
+  if (!node.usropn) openCommit(s, state);
   s.files.set(name, state);
 }
 
