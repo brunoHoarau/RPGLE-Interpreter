@@ -45,3 +45,20 @@ test('SQL SELECT : expressions dans la liste, alias AS, INTO et curseur', () => 
 test('SQL SELECT : expression avec agrégat refusée', () => {
   assert.throws(() => run(`${decl} exec sql select upper(name), count(*) into :n, :l from customers;`, ctx()), /pas encore support/i);
 });
+
+test('SQL SET avec CASE : le = des WHEN ne coupe pas l\'affectation', () => {
+  const out = run(`${decl}
+    exec sql update customers set name = case when id = 1 then 'premier' else name end, city = 'X' where id <= 2;
+    exec sql select name into :n from customers where id = 1;
+    dsply n;
+    exec sql select name into :n from customers where id = 2;
+    dsply n;`, ctx());
+  assert.deepEqual(out, ['premier', 'Martin']);
+});
+
+test('SQL SELECT avec CASE dans la liste', () => {
+  const out = run(`${decl}
+    exec sql select case when balance > 1000 then 'riche' else 'ok' end into :n from customers where id = 1;
+    dsply n;`, ctx());
+  assert.deepEqual(out, ['riche']);
+});

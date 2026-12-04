@@ -95,6 +95,16 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return result === null ? null : result !== expr.negated;
     }
     case 'call': return callFunction(expr, ev);
+    case 'case': {
+      // Les WHEN sont évalués dans l'ordre ; seule la branche retenue est évaluée, NULL sans ELSE
+      const operand = expr.operand ? ev(expr.operand) : undefined;
+      for (const { when, then } of expr.whens) {
+        const w = ev(when);
+        const hit = operand === undefined ? truth(w) === true : !isNull(operand) && !isNull(w) && compare(operand, '=', w);
+        if (hit) return ev(then);
+      }
+      return expr.else ? ev(expr.else) : null;
+    }
   }
 }
 

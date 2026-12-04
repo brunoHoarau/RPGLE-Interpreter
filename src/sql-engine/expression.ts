@@ -14,7 +14,8 @@ export type SqlExpr =
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
   | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean }
-  | { kind: 'between'; operand: SqlExpr; low: SqlExpr; high: SqlExpr; negated: boolean };
+  | { kind: 'between'; operand: SqlExpr; low: SqlExpr; high: SqlExpr; negated: boolean }
+  | { kind: 'case'; operand?: SqlExpr; whens: { when: SqlExpr; then: SqlExpr }[]; else?: SqlExpr };   // CASE recherché (sans operand) ou simple
 
 export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr };
 
@@ -81,7 +82,7 @@ function tokenize(text: string): Token[] {
 }
 
 const COMPARISONS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
-const NOT_COLUMN = new Set(['AND', 'OR', 'NOT', 'IS', 'LIKE', 'IN', 'BETWEEN', 'ESCAPE']);
+const NOT_COLUMN = new Set(['AND', 'OR', 'NOT', 'IS', 'LIKE', 'IN', 'BETWEEN', 'ESCAPE', 'WHEN', 'THEN', 'ELSE', 'END']);
 const TRIM_MODES = ['BOTH', 'LEADING', 'TRAILING'] as const;
 
 // `columns` (noms en majuscules) distingue une colonne nommée DATE ou USER d'un registre spécial
@@ -234,6 +235,28 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     return call;
   }
 
+  // CASE [expr] WHEN ... THEN ... [WHEN ...] [ELSE ...] END
+  function parseCase(): SqlExpr {
+    pos++;
+    const node: SqlExpr & { kind: 'case' } = { kind: 'case', whens: [] };
+    if (!isWord('WHEN')) node.operand = parseOr();
+    while (isWord('WHEN')) {
+      pos++;
+      const when = parseOr();
+      if (!isWord('THEN')) unsupported();
+      pos++;
+      node.whens.push({ when, then: parseOr() });
+    }
+    if (node.whens.length === 0) unsupported();
+    if (isWord('ELSE')) {
+      pos++;
+      node.else = parseOr();
+    }
+    if (!isWord('END')) unsupported();
+    pos++;
+    return node;
+  }
+
   function parseCall(name: string): SqlExpr {
     pos += 2;
     let call: CallExpr;
@@ -278,6 +301,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         return { kind: 'literal', value: null };
       }
       if (tokens[pos + 1]?.kind === 'lparen') return parseCall(name);
+      if (name === 'CASE') return parseCase();
       // CASE, CAST, CURRENT DATE, SELECT... : constructions hors périmètre
       if (isReservedSqlWord(name, columns)) unsupported();
       pos++;
@@ -300,6 +324,7 @@ export function childrenOf(e: SqlExpr): SqlExpr[] {
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
     case 'in': return [e.operand, ...e.list];
     case 'between': return [e.operand, e.low, e.high];
+    case 'case': return [...(e.operand ? [e.operand] : []), ...e.whens.flatMap(w => [w.when, w.then]), ...(e.else ? [e.else] : [])];
     default: return [];
   }
 }

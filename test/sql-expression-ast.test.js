@@ -68,7 +68,6 @@ test('TRIM avec BOTH/LEADING/TRAILING, caractère et FROM', () => {
 });
 
 test('constructions non supportées refusées explicitement', () => {
-  assert.throws(() => parseExpression('case when a = 1 then 2 end'), /pas encore supporté/);
   assert.throws(() => parseExpression('(select 1)'), /pas encore supporté/);
   assert.throws(() => parseExpression('current date'), /pas encore supporté/);
   assert.throws(() => parseExpression('a +'), /près de fin/);

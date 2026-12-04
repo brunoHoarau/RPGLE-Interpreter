@@ -99,3 +99,20 @@ test('COALESCE : premier non NULL, évaluation court-circuitée', () => {
 test('fonction inconnue refusée', () => {
   assert.throws(() => ev("REPLACE('a', 'b', 'c')"), /REPLACE/);
 });
+
+test('CASE recherché : première condition vraie, NULL sans ELSE, branche non retenue non évaluée', () => {
+  assert.equal(ev("CASE WHEN 1 = 2 THEN 'a' WHEN 2 = 2 THEN 'b' ELSE 'c' END"), 'b');
+  assert.equal(ev("CASE WHEN 1 = 2 THEN 'a' END"), null);
+  assert.equal(ev("CASE WHEN NULL = 1 THEN 'a' ELSE 'c' END"), 'c');
+  assert.equal(ev("CASE WHEN 1 = 1 THEN 'ok' ELSE SUBSTR('x', 9) END"), 'ok');
+});
+
+test('CASE simple : comparaison à l\'opérande, NULL ne correspond jamais', () => {
+  assert.equal(ev("CASE x WHEN 1 THEN 'un' WHEN 2 THEN 'deux' ELSE 'autre' END", { x: 2 }), 'deux');
+  assert.equal(ev("CASE x WHEN NULL THEN 'nul' ELSE 'autre' END", { x: null }), 'autre');
+});
+
+test('CASE imbriqué dans une expression', () => {
+  assert.equal(ev("UPPER(CASE WHEN 1 = 1 THEN 'a' END) || 'b'"), 'Ab');
+  assert.throws(() => ev('CASE WHEN 1 = 1 THEN 2'), /pas encore support/);
+});
