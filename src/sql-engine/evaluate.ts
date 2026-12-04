@@ -5,7 +5,7 @@ import type { SqlExpr, CallExpr } from './expression';
 import { getHostVariable } from './support';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
-import { compare, likeMatches } from './where';
+import { compare, likeMatches } from './compare';
 
 export type SqlValue = string | number | boolean | null;
 type Ev = (e: SqlExpr) => SqlValue;

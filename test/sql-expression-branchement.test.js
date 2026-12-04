@@ -19,3 +19,12 @@ test('SQL VALUES : COALESCE et NULL', () => {
     dsply n;`, ctx());
   assert.deepEqual(out, ['zoe']);
 });
+
+test('SQL WHERE : fonctions scalaires, logique ternaire (NULL jamais retenu)', () => {
+  const out = run(`${decl}
+    exec sql select id into :l from customers where upper(substr(name, 1, 3)) = 'MAR' and length(trim(name)) = 6;
+    dsply l;
+    exec sql select count(*) into :l from customers where name || null = 'x' or not (balance > 1000);
+    dsply l;`, ctx());
+  assert.deepEqual(out, ['2', '2']);
+});

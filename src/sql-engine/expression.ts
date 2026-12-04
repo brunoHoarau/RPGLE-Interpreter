@@ -56,6 +56,8 @@ function tokenize(text: string): Token[] {
     } else if ((m = rest.match(/^:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/))) {
       tokens.push({ kind: 'host', name: m[1] });
       i += m[0].length;
+    } else if (rest.startsWith('--')) {
+      throw new NotSupportedError(`Commentaire SQL dans l'expression : ${text}`);   // jamais lu comme deux signes moins
     } else if ((m = rest.match(/^(<=|>=|<>|!=|\|\||=|<|>|\+|-|\*|\/)/))) {
       tokens.push({ kind: 'op', value: m[0] });
       i += m[0].length;

@@ -97,7 +97,7 @@ test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER
     'select name into :s from customers c where c.id = 1',
     'select name into :s from customers where name sounds like \'D\'',
     'select name into :s from customers where id in (select id from customers)',
-    'select name into :s from customers where upper(name) = \'DUPONT\'',
+    'select name into :s from customers where cast(name as varchar(10)) = \'DUPONT\'',
     'update customers set city = \'X\' where id in (select id from customers)',
     'delete from customers where name sounds like \'D\'',
     'delete from customers where id = 1 -- commentaire',
