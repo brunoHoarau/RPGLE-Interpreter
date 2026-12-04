@@ -67,3 +67,22 @@ test('buildTestCommand : vitest absent du projet, message d installation', () =>
     /vitest n'est pas installé dans le projet : lancez npm install vitest \(et installez rpgle-test en lien local : voir packages\/rpgle-test\/README\.md\)/,
   );
 });
+
+test('buildTestCommand : lettre de lecteur en minuscule (VS Code) ramenée à la casse réelle', { skip: process.platform !== 'win32' }, () => {
+  const racine = fs.realpathSync.native(projet('QRPGLE', true));
+  const vitestBin = avecVitest(racine, './vitest.mjs');
+  const testFile = path.join(racine, 'JSTEST', 'x.test.js');
+  const minuscule = testFile[0].toLowerCase() + testFile.slice(1);
+  const c = buildTestCommand(minuscule, {});
+  assert.deepStrictEqual(c.args, [vitestBin, 'run', testFile]);
+  assert.strictEqual(c.cwd, racine);
+});
+
+test('buildTestCommand : sortie sans codes couleur (le canal VS Code ne les interprète pas)', () => {
+  const racine = projet('QRPGLE', true);
+  avecVitest(racine, './vitest.mjs');
+  const c = buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), { FORCE_COLOR: '1', A: '1' });
+  assert.strictEqual(c.env.NO_COLOR, '1');
+  assert.strictEqual(c.env.FORCE_COLOR, undefined);
+  assert.strictEqual(c.env.A, '1');
+});

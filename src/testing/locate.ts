@@ -39,6 +39,10 @@ function resolveVitestBin(racine: string): string {
 
 // Lance vitest via node (sans shell) depuis la racine du projet (parent de JSTEST)
 export function buildTestCommand(testFile: string, env: NodeJS.ProcessEnv = process.env): TestCommand {
+  // VS Code donne un chemin à lettre de lecteur minuscule : Vitest chargerait deux copies de lui-même (une par casse)
+  testFile = fs.realpathSync.native(testFile);
   const cwd = path.dirname(path.dirname(testFile));
-  return { cmd: process.execPath, args: [resolveVitestBin(cwd), 'run', testFile], cwd, env };
+  const sansCouleur: NodeJS.ProcessEnv = { ...env, NO_COLOR: '1' };
+  delete sansCouleur.FORCE_COLOR;
+  return { cmd: process.execPath, args: [resolveVitestBin(cwd), 'run', testFile], cwd, env: sansCouleur };
 }
