@@ -271,7 +271,7 @@ const isNull = (v: any) => v === null || v === undefined;
 // Motif LIKE : % = suite quelconque, _ = un caractère ; ESCAPE rend le caractère suivant littéral
 const escapeRegex = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function likeMatches(value: string, pattern: string, escape?: string): boolean {
+export function likeMatches(value: string, pattern: string, escape?: string): boolean {
   if (escape !== undefined && escape.length !== 1) throw new SqlError('ESCAPE doit contenir un seul caractère', -130, '22019');
   let source = '^';
   for (let i = 0; i < pattern.length; i++) {
@@ -295,7 +295,7 @@ function operandValue(operand: Operand, row: any): any {
 
 // Une comparaison avec NULL n'est jamais vraie. Un nombre comparé à une chaîne
 // numérique est comparé numériquement ; les chaînes ignorent les blancs de fin.
-function compare(left: any, op: string, right: any): boolean {
+export function compare(left: any, op: string, right: any): boolean {
   if (left === null || left === undefined || right === null || right === undefined) return false;
 
   let a: any = left;
