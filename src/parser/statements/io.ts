@@ -50,6 +50,8 @@ export function parseDsply(p: ParserState): ASTNode {
   } as any;
 }
 
+import { refuseSqlTransactionControl } from './commitment';
+
 export function parseSQL(p: ParserState): ASTNode {
   p.expect(TokenType.EXEC_SQL);
 
@@ -89,6 +91,8 @@ export function parseSQL(p: ParserState): ASTNode {
           : token.value;
       previousTokenType = token.type;
   }
+
+  refuseSqlTransactionControl(sql, p.peek());
 
   // DECLARE CURSOR : non exécutable, lu à la compilation
   if (/^\s*declare\b/i.test(sql)) {

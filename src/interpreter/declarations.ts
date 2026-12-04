@@ -10,6 +10,7 @@ import { evaluate } from './evaluate/evaluate';
 import { DsOrigin } from '../ds-shape';
 import { InterpreterState } from './state';
 import { rememberInitial } from './reset';
+import { declarePsds } from './psds';
 
 export const isZeroOrBlank = (expr: ExpressionNode | undefined) =>
   expr?.valueType === 'special' && /^\*(zero|blank)s?$/.test(expr.value);
@@ -84,6 +85,7 @@ export function executeDataStructure(s: InterpreterState, node: any): void {
   declareDataStructure(s, node);
   const special = node.fields.filter((f: any) => f.infds).map((f: any) => ({ name: f.name, special: f.infds }));
   if (special.length > 0) s.infdsFields.set(node.name.toUpperCase(), special);
+  if (node.psds) declarePsds(s, node);
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
   rememberInitial(s, [node.name, ...fields]);
 }

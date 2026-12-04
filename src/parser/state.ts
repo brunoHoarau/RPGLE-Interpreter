@@ -40,6 +40,7 @@ export class ParserState {
   // INFDS des fichiers déclarés (nom de la DS en minuscules -> nom du fichier en majuscules)
   infdsNames = new Map<string, string>();
   infdsWorkstn = new Set<string>(); // parmi elles, celles d'un fichier écran (DS en minuscules)
+  psdsDeclared = false; // une PSDS a déjà été déclarée
   inProcedure = false;
   localInfds = new Set<string>(); // INFDS (DS en minuscules) de fichiers locaux à la procédure en cours
 

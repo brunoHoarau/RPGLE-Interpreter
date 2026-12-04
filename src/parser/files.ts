@@ -1,6 +1,7 @@
 import { Token, TokenType, FileDeclarationNode } from '../types';
 import { ParserState } from './state';
 import { unsupported } from './constants';
+import { parseCommitKeyword } from './statements/commitment';
 
 // dcl-f nom [DISK] [USAGE(*INPUT)] [KEYED] [USROPN];
 export function parseFileDeclaration(p: ParserState, local = false): FileDeclarationNode {
@@ -23,6 +24,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let workstn = false;
   let qualified = false;
   let template = false;
+  let commit: FileDeclarationNode['commit'];
   let likefile: FileDeclarationNode | undefined;
   let indds: string | undefined;
   let infds: string | undefined;
@@ -161,6 +163,8 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       if (!p.check(TokenType.LPAREN) || p.tokens[end]?.type !== TokenType.RPAREN) throw new Error(`KEYLOC de DCL-F mal formé (ligne ${word.line})`);
       keyLoc = integerArgument(p, text, 'KEYLOC', 1, 32766, word);
       p.pos = end + 1;
+    } else if (lower === 'commit') {
+      commit = parseCommitKeyword(p, word);
     } else if (lower === 'printer' || lower === 'special') {
       throw unsupported(`DCL-F ${lower.toUpperCase()}`, word);
     } else {
@@ -178,7 +182,7 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     if (usage?.update || usage?.delete) {
       throw new Error(`USAGE *UPDATE ou *DELETE impossible sur un fichier écran ${key} : *INPUT et *OUTPUT seulement (ligne ${given.get('usage')?.line ?? start.line})`);
     }
-    for (const word of ['block', 'extmbr', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile']) {
+    for (const word of ['block', 'extmbr', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile', 'commit']) {
       const token = given.get(word);
       if (token) throw unsupported(`${word.toUpperCase()} sur un fichier écran`, token);
     }
@@ -209,7 +213,14 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   const finalUsage = usage ?? (workstn ? { input: true, output: true, update: false, delete: false }
     : { input: true, output: false, update: false, delete: false });
   p.fileUsage.set(key, finalUsage);
+  if (commit) {
+    if (template) throw unsupported('COMMIT sur un fichier TEMPLATE (non hérité par LIKEFILE)', given.get('commit')!);
+    if (!finalUsage.output && !finalUsage.update && !finalUsage.delete) {
+      throw unsupported('COMMIT sur un fichier sans USAGE modifiant (*OUTPUT, *UPDATE ou *DELETE)', given.get('commit')!);
+    }
+  }
   const node: FileDeclarationNode = { type: 'FileDeclaration', name: nameToken.value, keyed, usropn, usage: finalUsage, line: start.line };
+  if (commit) node.commit = commit;
   if (workstn) node.device = 'workstn';
   if (indds !== undefined) node.indds = indds;
   if (infds !== undefined) node.infds = infds;

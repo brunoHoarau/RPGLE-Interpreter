@@ -1,3 +1,4 @@
+import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
 import { isDateTimeType, isDuration } from '../datetime';
@@ -106,6 +107,14 @@ export function executeSQL(s: InterpreterState, node: any): void {
   // OPEN : les variables hôtes sont celles du SELECT du curseur, lues à l'ouverture
   const open = /^\s*open\s+(\w+)\s*$/i.exec(node.sql);
   const sql: string = (open && s.runtime.cursorSelect(open[1])) || node.sql;
+  const transaction = /^\s*(commit|rollback)\s*$/i.exec(node.sql);
+  if (transaction) {
+    executeSqlTransaction(s, transaction[1]);
+    s.runtime.setVariable('SQLCOD', 0);
+    s.runtime.setVariable('SQLSTT', '00000');
+    s.runtime.addOutput('[SQL] Succès - 0 ligne(s) traitée(s)');
+    return;
+  }
   // Variables hôtes date/heure : les dates en SQL font l'objet d'un incrément à venir
   for (const [, name] of sql.matchAll(/:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/g)) {
     if (s.runtime.isArray(name.split('.')[0])) throw s.runtime.wholeArray(name);

@@ -65,7 +65,7 @@ class Program extends Inspectable {
     const context = buildContext(this.options);
     addDisplays(context, this.options);
     const screens = this.options.screens ? createScreens(this.options.screens) : undefined;
-    const interpreter = new Interpreter(context, { readableDsply: true, clock: this.options.clock, screens: screens && screens.factory });
+    const interpreter = new Interpreter(context, { readableDsply: true, clock: this.options.clock, jobContext: { programName: path.basename(this.file), ...this.options.jobContext }, commitmentControl: this.options.commitmentControl, screens: screens && screens.factory });
     return { interpreter, screens };
   }
 

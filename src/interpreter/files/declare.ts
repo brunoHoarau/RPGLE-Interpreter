@@ -1,3 +1,4 @@
+import { participationHook, openCommit } from '../commitment';
 import { ProgramNode, ParameterNode, DataTypeNode, FileDeclarationNode, ExpressionNode } from '../../types';
 import { NativeFile, parseFieldType } from '../../files';
 import { TableDefinition } from '../../context';
@@ -183,7 +184,8 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => holder.provider(),
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0,
       updatable: node.usage.update || node.usage.delete, uniqueKeys: table.unique ? table.keys : undefined,
-      descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });
+      descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; },
+      beforeChange: participationHook(s, table, () => state) });
   const duplicate = file.duplicateKey();
   if (duplicate) {
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
@@ -191,6 +193,8 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   }
   const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, likefile: node.likefile, template: node.template,
     ...(node.extmbr !== undefined || node.extmbrVariable !== undefined ? { member: { holder, selection, variable: node.extmbrVariable, table, tableName: dataName } } : {}) };
+  if (node.commit) state.commit = node.commit;
+  if (!node.usropn) openCommit(s, state);
   s.files.set(name, state);
   s.files.set(node.qualified ? `${name}.${format}` : format, state);
 

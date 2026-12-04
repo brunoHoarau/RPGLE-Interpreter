@@ -88,8 +88,6 @@ test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER
     'set option commit = *none',
     'set :n = 1',
     'values 1 into :n',
-    'commit',
-    'rollback',
     'call proc(1)',
     'with t as (select id from customers) select id from t',
     'merge into customers using x on 1 = 1',
