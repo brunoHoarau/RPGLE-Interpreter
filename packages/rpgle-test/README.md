@@ -10,7 +10,7 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 ## Convention
 
-`QRPGLE/x.rpgle` est testé par `JSTEST/x.test.js`. Lancez Vitest depuis la racine du projet : les chemins se résolvent par rapport au répertoire courant.
+`QRPGLE/x.rpgle` est testé par `JSTEST/x.test.js`. Pour les commandes VS Code, le source peut être dans n'importe quel dossier : le test est cherché dans `../JSTEST/x.test.js`, puis `JSTEST/x.test.js`, puis `x.test.js` à côté du source (Vitest est alors lancé depuis le dossier du test). Lancez Vitest depuis la racine du projet : les chemins se résolvent par rapport au répertoire courant.
 
 ## Dans VS Code
 
