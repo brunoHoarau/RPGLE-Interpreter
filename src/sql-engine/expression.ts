@@ -288,3 +288,16 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   if (pos < tokens.length) unsupported();
   return expr;
 }
+
+// Sous-expressions directes d'un nœud (pour parcourir l'arbre)
+export function childrenOf(e: SqlExpr): SqlExpr[] {
+  switch (e.kind) {
+    case 'unary': case 'not': case 'isNull': return [e.operand];
+    case 'binary': return [e.left, e.right];
+    case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
+    case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
+    case 'in': return [e.operand, ...e.list];
+    case 'between': return [e.operand, e.low, e.high];
+    default: return [];
+  }
+}

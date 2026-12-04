@@ -100,13 +100,12 @@ export class Lexer {
           this.advance();
         }
       } else if (char === '>') {
-        if (this.peek(1) === '=') {
-          this.addToken(TokenType.GREATER_EQ, '>=');
-          this.advance(2);
-        } else {
-          this.addToken(TokenType.GREATER, '>');
-          this.advance();
-        }
+        const orEqual = this.peek(1) === '=';
+        this.addToken(orEqual ? TokenType.GREATER_EQ : TokenType.GREATER, orEqual ? '>=' : '>');
+        this.advance(orEqual ? 2 : 1);
+      } else if (char === '|' && this.peek(1) === '|') {
+        this.addToken(TokenType.SQL_CONCAT, '||');
+        this.advance(2);
       } else if (char === "'" || char === '"') {
         this.readString(char);
       } else if (char === '.') {
