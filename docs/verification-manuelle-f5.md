@@ -63,10 +63,10 @@ Contexte : lors d'un premier essai, VS Code transmettait aussi F5 à ses raccour
 
 ## 6. Tests depuis VS Code (`rpgle.test` et `rpgle.testSee`)
 
-Prérequis : un projet de test selon `packages/rpgle-test/README.md` (`QRPGLE/x.rpgle` testé par `JSTEST/x.test.js`, `npm install vitest` puis le paquet en lien local).
+Ne pas lancer ces programmes avec Ctrl+Maj+R (leurs écrans sont décrits dans le test, pas dans `context/`) : utiliser la palette de commandes (Ctrl+Maj+P), fichier `.rpgle` ouvert. Prérequis : un projet de test selon `packages/rpgle-test/README.md` (`QRPGLE/x.rpgle` testé par `JSTEST/x.test.js`, `npm install vitest` puis le paquet en lien local).
 
 - [ ] Ouvrir `QRPGLE/x.rpgle` > « RPGLE: Tester ce fichier » : **Attendu :** résultats Vitest dans le canal « RPGLE Tests ».
-- [ ] Avec un test qui utilise `screens: [...]` : « RPGLE: Tester ce fichier (voir les écrans) » : **Attendu :** le panneau 5250 rejoue les écrans du test, à la fin message de fin et plus de fichier temporaire de trace (`rpgle-trace-*` dans le dossier temporaire).
+- [ ] Avec un test qui utilise `screens: [...]` : « RPGLE: Tester ce fichier (voir les écrans) » : **Attendu :** le panneau 5250 s'ouvre avec le titre « ESSAI DE SAISIE » et l'étiquette « Code » ; une notification en bas à droite propose **Suivant** / **Arrêter** (cliquer Suivant pour passer à l'écran suivant : tant qu'on ne clique pas, rien ne bouge). À la fin message de fin et plus de fichier temporaire de trace (`rpgle-trace-*` dans le dossier temporaire).
 - [ ] Lancer deux fois de suite rapidement : **Attendu :** « Des tests sont déjà en cours ».
 
 ## 7. À noter (écarts constatés)
