@@ -60,6 +60,26 @@ describe('écrans de rejeu (un par EXFMT)', () => {
     expect(line.screens.length).toBe(1);
   });
 
+  it("la trace d'une fenêtre garde l'écran dessous (underlying)", async () => {
+    process.env.RPGLE_TRACE_FILE = tmp;
+    const fenetres = {
+      ECRAN: {
+        formats: {
+          SAISIE: displays.ECRAN.formats.SAISIE,
+          POPUP: { window: { row: 5, col: 10, height: 8, width: 40, title: 'Choix' }, fields: [{ name: 'CHOIX', usage: 'B', type: 'char(2)', row: 2, col: 4 }] },
+        },
+      },
+    };
+    await rpg.load(path.join(__dirname, 'fixtures', 'fenetre.rpgle'), {
+      displays: fenetres,
+      screens: [{ format: 'SAISIE', fields: { CODE: 'A1' } }, { format: 'POPUP', fields: { CHOIX: '01' } }],
+    }).call();
+    const line = JSON.parse(fs.readFileSync(tmp, 'utf8').trim());
+    expect(line.screens.length).toBe(2);
+    expect(line.screens[1].window).toMatchObject({ row: 5, col: 10, title: 'Choix' });
+    expect(line.screens[1].underlying.format).toBe('SAISIE');
+  });
+
   it("une erreur d'écriture de trace ne masque pas le résultat du call", async () => {
     process.env.RPGLE_TRACE_FILE = path.join(os.tmpdir(), 'rpgle-absent-dir-xyz', 't.jsonl');
     const result = await rpg.load(fixture).call({ A: 1 });

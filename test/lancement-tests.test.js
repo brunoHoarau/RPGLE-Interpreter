@@ -24,9 +24,35 @@ test('findTestFile : la casse du dossier qrpgle est acceptée', () => {
   assert.strictEqual(findTestFile(path.join(racine, 'qrpgle', 'x.rpgle')), path.join(racine, 'JSTEST', 'x.test.js'));
 });
 
-test('findTestFile : source hors du dossier QRPGLE refusée', () => {
+test('findTestFile : source hors QRPGLE, JSTEST frère du dossier du source', () => {
   const racine = projet('AUTRE', true);
-  assert.throws(() => findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), /dossier QRPGLE/);
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'JSTEST', 'x.test.js'));
+});
+
+test('findTestFile : source hors QRPGLE, JSTEST dans le dossier du source', () => {
+  const racine = projet('AUTRE', false);
+  fs.mkdirSync(path.join(racine, 'AUTRE', 'JSTEST'));
+  fs.writeFileSync(path.join(racine, 'AUTRE', 'JSTEST', 'x.test.js'), '');
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'AUTRE', 'JSTEST', 'x.test.js'));
+});
+
+test('findTestFile : source hors QRPGLE, test à côté du source', () => {
+  const racine = projet('AUTRE', false);
+  fs.writeFileSync(path.join(racine, 'AUTRE', 'x.test.js'), '');
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'AUTRE', 'x.test.js'));
+});
+
+test('findTestFile : le message cite les emplacements cherchés', () => {
+  const racine = projet('AUTRE', false);
+  assert.throws(() => findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), /x\.test\.js[\s\S]*x\.test\.js/);
+});
+
+test('buildTestCommand : test à côté du source, lancé depuis son dossier', () => {
+  const racine = projet('AUTRE', false);
+  avecVitest(racine, { vitest: './vitest.mjs' });
+  const testFile = path.join(racine, 'AUTRE', 'x.test.js');
+  fs.writeFileSync(testFile, '');
+  assert.strictEqual(buildTestCommand(testFile, {}).cwd, path.join(racine, 'AUTRE'));
 });
 
 test('findTestFile : test absent, le message nomme le fichier attendu', () => {
