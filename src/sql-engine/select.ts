@@ -3,10 +3,14 @@ import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { parseAggregate } from './aggregate';
+import { evaluateExpression } from './evaluate';
+import { childrenOf, parseExpression } from './expression';
+import type { SqlExpr } from './expression';
 import { groupRows } from './group';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
+import type { OrderKey } from './order';
 import { isReservedSqlWord } from './reserved';
-import { columnNames, getTable, resultFor } from './support';
+import { columnNames, getHostVariable, getTable, resultFor } from './support';
 import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
@@ -17,9 +21,13 @@ export interface SelectPlan { table: TableDefinition; items: string[]; targets: 
 
 // Colonnes d'une liste de SELECT : celles de la liste, ou toutes celles de la table pour *
 export function selectedColumns(plan: SelectPlan): string[] {
-  if (plan.items[0] !== '*') return plan.items;
-  return plan.table.columns.length > 0 ? plan.table.columns.map(c => c.name.toUpperCase())
-    : Object.keys(plan.rows[0] ?? plan.table.data[0] ?? {}).map(k => k.toUpperCase());
+  return plan.items[0] !== '*' ? plan.items : tableColumnNames(plan.table, plan.rows[0]);
+}
+
+// Colonnes d'une table dans l'ordre ; sans définition, celles de la première ligne
+function tableColumnNames(table: TableDefinition, firstRow?: any): string[] {
+  return table.columns.length > 0 ? table.columns.map(c => c.name.toUpperCase())
+    : Object.keys(firstRow ?? table.data[0] ?? {}).map(k => k.toUpperCase());
 }
 
 // Coupe la fin d'un SELECT : [WHERE ...] [ORDER BY ...] [FETCH FIRST n ROWS ONLY] [FOR READ ONLY | FOR FETCH ONLY]
@@ -55,6 +63,51 @@ function splitTail(tail: string): { where: string; groupBy?: string; having?: st
     ...(orderBy !== undefined ? { orderBy } : {}), ...(fetchFirst !== undefined ? { fetchFirst } : {}) };
 }
 
+// Colonne inconnue ou variable hôte non déclarée : erreur dès l'analyse
+function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables): void {
+  if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
+  if (e.kind === 'host') getHostVariable(e.name, hostVars);
+  childrenOf(e).forEach(c => checkExpression(c, known, hostVars));
+}
+
+// Ajoute à chaque ligne les colonnes calculées (clé : l'alias AS, sinon EXPRn où n est le rang dans la liste)
+function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables): any[] {
+  const computed = rawItems.flatMap((raw, i) => {
+    if (!isExpression[i]) return [];
+    const alias = /^(.*\S)\s+AS\s+([A-Za-z_][\w$#@]*)$/is.exec(raw);
+    const expr = parseExpression(alias ? alias[1] : raw, known);
+    checkExpression(expr, known, hostVars);
+    items[i] = alias ? alias[2].toUpperCase() : `EXPR${i + 1}`;
+    return [{ key: items[i], expr }];
+  });
+  return rows.map(row => {
+    const out = { ...row };
+    for (const { key, expr } of computed) {
+      const value = evaluateExpression(expr, row, hostVars);
+      if (typeof value === 'boolean') throw new NotSupportedError(`Prédicat dans la liste d'un SELECT '${key}'`);
+      out[key] = value;
+    }
+    return out;
+  });
+}
+
+// Trie, après avoir calculé les clés cachées des termes ORDER BY qui sont des expressions (retirées ensuite des lignes)
+function sortWithExpressions(rows: any[], keys: OrderKey[], known: Set<string>, hostVars: HostVariables): any[] {
+  const computed = keys.filter(k => k.expr);
+  if (computed.length === 0) return sortRows(rows, keys);
+  for (const { expr } of computed) checkExpression(expr!, known, hostVars);
+  const withKeys = rows.map(row => {
+    const out = { ...row };
+    for (const k of computed) out[k.column] = evaluateExpression(k.expr!, row, hostVars);
+    return out;
+  });
+  return sortRows(withKeys, keys).map(row => {
+    const out = { ...row };
+    for (const k of computed) delete out[k.column];
+    return out;
+  });
+}
+
 export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SelectPlan {
   // 1. Découpe : SELECT liste [INTO variables] FROM table [WHERE ...] [ORDER BY ...] [FETCH FIRST ...]
   const fromAt = findTopLevelWord(sql, 'FROM');
@@ -69,12 +122,15 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   if (parts.where !== '' && !/^WHERE\s/i.test(parts.where)) throw new NotSupportedError(`Clause SELECT '${parts.where}'`);
 
   // La liste ne contient que *, des colonnes ou des agrégats COUNT/SUM/AVG/MIN/MAX(colonne) ; INTO que des variables hôtes sans indicateur
-  const aggregates = splitTopLevel(listText, ',').map(c => parseAggregate(c));
-  const items = splitTopLevel(listText, ',').map((c, i) => aggregates[i]?.text ?? c.trim().toUpperCase());
-  for (const item of items) {
-    if (item !== '*' && !/^\w+$/.test(item) && !items.some((_, i) => aggregates[i]?.text === item)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
-  }
-  if (items.includes('*') && items.length > 1) throw new NotSupportedError(`Liste de SELECT '${listText}'`);
+  // * mêlé à d'autres éléments : remplacé par les colonnes de la table, dans l'ordre
+  const listed = splitTopLevel(listText, ',').map(c => c.trim());
+  const rawItems = listed.length > 1 && listed.includes('*')
+    ? listed.flatMap(c => c === '*' ? tableColumnNames(getTable(tables, after[1])) : [c])
+    : listed;
+  const aggregates = rawItems.map(c => parseAggregate(c));
+  const items = rawItems.map((c, i) => aggregates[i]?.text ?? c.toUpperCase());
+  // Ni * ni colonne ni agrégat : expression (fonctions, ||, calcul), évaluée ligne par ligne plus bas
+  const isExpression = items.map((item, i) => item !== '*' && !/^\w+$/.test(item) && !aggregates[i]);
   const targets = intoAt < 0 ? [] : splitTopLevel(intoText, ',').map(v => v.trim());
   for (const target of targets) {
     if (!target.startsWith(':') || !HOST_NAME.test(target.slice(1))) throw new NotSupportedError(`INTO '${target}'`);
@@ -87,15 +143,25 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const knownColumns = columnNames(table);
   // CURRENT_DATE & co ne sont pas des colonnes : registre spécial, non supporté
   for (const [i, item] of items.entries()) {
-    if (item !== '*' && !aggregates[i] && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
+    if (item !== '*' && !aggregates[i] && !isExpression[i] && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   let rows = [...table.data];
   if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars));
+  if (isExpression.includes(true)) {
+    if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
+      throw new NotSupportedError(`Expression dans la liste d'un SELECT avec agrégat ou GROUP BY '${listText}'`);
+    }
+    rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars);
+  }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
   if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
     // Groupes (GROUP BY, HAVING, agrégats) : une ligne par groupe ; sans GROUP BY, un seul groupe, toujours présent
     plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars });
-  } else if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
+  } else if (parts.orderBy !== undefined) {
+    // Les colonnes calculées de la liste (alias) sont des clés de tri valables
+    const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);
+    plan.rows = sortWithExpressions(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), known), known, hostVars);
+  }
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
   return plan;
 }

@@ -62,6 +62,7 @@ export function parseSQL(p: ParserState): ASTNode {
 
   let sql = '';
   let previousTokenType: TokenType | null = null;
+  let previousToken: Token | undefined;
 
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
       const token = p.advance();
@@ -69,6 +70,11 @@ export function parseSQL(p: ParserState): ASTNode {
         throw unsupported('Un littéral date ou heure dans EXEC SQL', token);
       }
       if (token.type === TokenType.COLON) refuseDateHostVariable(p, token);
+      // `--` collé est un commentaire SQL, jamais deux signes moins
+      if (token.type === TokenType.MINUS && previousToken?.type === TokenType.MINUS && token.column === previousToken.column + 1) {
+        throw unsupported('Un commentaire SQL (--) dans EXEC SQL', token);
+      }
+      previousToken = token;
 
       // 🔥 CORRECTION DE LA LOGIQUE :
       // - noSpaceBefore : le token ACTUEL doit-il être collé au précédent ?

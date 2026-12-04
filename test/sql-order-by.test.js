@@ -30,8 +30,8 @@ test('fin de SELECT DB2 for i : FOR READ ONLY, OPTIMIZE FOR n ROWS, WITH isolati
   assert.throws(() => run(HEAD + `exec sql select name into :nm from customers with zz;`, customersContext()), /pas encore support/i);
 });
 
-test('refus : ORDER BY sur une expression, clauses non gérées', () => {
-  for (const clause of ['order by balance + 1', 'order by upper(name)', 'fetch first 0 rows only', 'for update of name']) {
+test('refus : NULLS LAST, GROUP BY sur expression, clauses non gérées', () => {
+  for (const clause of ['order by name nulls last', 'group by upper(name)', 'fetch first 0 rows only', 'for update of name']) {
     assert.throws(() => run(HEAD + `exec sql select name into :nm from customers ${clause};`, customersContext()), /pas encore support/i, clause);
   }
 });

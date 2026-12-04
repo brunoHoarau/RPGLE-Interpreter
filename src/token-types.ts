@@ -67,6 +67,7 @@ export enum TokenType {
   EQUALS = 'EQUALS',
   NOT_EQUALS = 'NOT_EQUALS',
   LESS = 'LESS',
+  SQL_CONCAT = 'SQL_CONCAT',   // || (concaténation SQL, seulement dans EXEC SQL)
   LESS_EQ = 'LESS_EQ',
   GREATER = 'GREATER',
   GREATER_EQ = 'GREATER_EQ',
