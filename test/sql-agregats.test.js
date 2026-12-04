@@ -69,7 +69,7 @@ test('ORDER BY avec un agrégat et sans GROUP BY : une seule ligne, tri sans eff
 
 test('refus : DISTINCT, expression en argument, SUM(*)', () => {
   for (const statement of ['select count(distinct city) into :n from customers', 'select sum(balance + 1) into :t from customers',
-    'select upper(name) into :s from customers']) {
+    'select cast(name as varchar(10)) into :s from customers']) {
     assert.throws(() => sql(statement), /pas encore support/i, statement);
   }
   assert.deepEqual(sql('select sum(*) into :t from customers', 'dsply %char(sqlcod);'), ['-104']);

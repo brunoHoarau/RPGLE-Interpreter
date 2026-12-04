@@ -28,3 +28,20 @@ test('SQL WHERE : fonctions scalaires, logique ternaire (NULL jamais retenu)', (
     dsply l;`, ctx());
   assert.deepEqual(out, ['2', '2']);
 });
+
+test('SQL SELECT : expressions dans la liste, alias AS, INTO et curseur', () => {
+  const out = run(`${decl} dcl-s m varchar(20);
+    exec sql select upper(name) || '!', length(trim(city)) into :n, :l from customers where id = 2;
+    dsply n;
+    dsply l;
+    exec sql declare c cursor for select substr(name, 1, 3) as court, balance * 2 from customers order by id;
+    exec sql open c;
+    exec sql fetch c into :m, :l;
+    dsply m;
+    exec sql close c;`, ctx());
+  assert.deepEqual(out, ['MARTIN!', '4', 'Dup']);
+});
+
+test('SQL SELECT : expression avec agrégat refusée', () => {
+  assert.throws(() => run(`${decl} exec sql select upper(name), count(*) into :n, :l from customers;`, ctx()), /pas encore support/i);
+});
