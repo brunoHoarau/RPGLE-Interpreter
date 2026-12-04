@@ -6,6 +6,7 @@ import { rememberDateTime } from './variables';
 import { parseDeclarationKeywords, parseDataType } from './keywords';
 import { parseDim } from './dim';
 import { isInfds, checkInfdsDeclaration, parseSpecialField, ordinaryInfdsField } from './infds';
+import { checkPsdsDeclaration, parsePsdsKeyword, ordinaryPsdsField } from './psds';
 import { parseLikeDs, parseLikeRec, parseExtname, rememberDsLike } from './ds-like';
 
 export function parseDataStructure(p: ParserState): ASTNode {
@@ -22,6 +23,7 @@ export function parseDataStructure(p: ParserState): ASTNode {
 
 function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode }): ASTNode {
   let isQualified = false;
+  let psdsToken: Token | undefined;
   let like: DsLike | undefined;
   let inlineEnd = false;
   let inzLike: Token | undefined;
@@ -35,7 +37,10 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     const token = p.peek();
     const word = token.type === TokenType.IDENTIFIER ? token.value.toLowerCase() : '';
     const next = p.peekNext();
-    if (word === 'qualified') {
+    if (word === 'psds') {
+      p.advance();
+      psdsToken = token;
+    } else if (word === 'qualified') {
       p.advance();
       isQualified = true;
     } else if (word === 'len' && next?.type === TokenType.LPAREN) {
@@ -70,6 +75,10 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     throw new Error(`La DS ${name.toUpperCase()} déclarée avec DIM doit porter le mot-clé QUALIFIED (ligne ${p.tokens[p.pos - 1].line})`);
   }
   checkInfdsDeclaration(p, name, isQualified, nameToken);
+  if (psdsToken) {
+    if (like || dimOut.dim || length !== undefined || inzLike) throw unsupported('PSDS combinée à LIKEDS, LIKEREC, EXTNAME, DIM, LEN ou INZ(*LIKEDS)', psdsToken);
+    checkPsdsDeclaration(p, psdsToken);
+  }
   if (length !== undefined && like) throw unsupported(`LEN(${length}) avec ${like.kind.toUpperCase()} sur la DS ${name.toUpperCase()} (la longueur vient du modèle)`, lenToken!);
   if (inzLike && like?.kind !== 'likeds') {
     throw new Error(`INZ(*LIKEDS) sans le mot-clé LIKEDS sur la DS ${name.toUpperCase()} (ligne ${inzLike.line})`);
@@ -99,7 +108,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   while (!p.check(TokenType.END_DS) && !p.isAtEnd()) {
     const fieldToken = p.peek();
     const fieldName = p.expectName().value;
-    const special = parseSpecialField(p, name);
+    const psdsKeyword = psdsToken ? parsePsdsKeyword(p) : undefined;
+    const special = psdsKeyword ?? parseSpecialField(p, name);
     const fieldType = special ? special.type : parseDataType(p);
     rememberDateTime(p, `${name}.${fieldName}`, fieldType);
     if (!isQualified) rememberDateTime(p, fieldName, fieldType);
@@ -118,23 +128,31 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     }
     if (!position.overlay) layout.push({ name: fieldName, type: fieldType, pos: position.pos, token: fieldToken });
     let infds: string | undefined;
-    if (special) {
+    let psds: string | undefined;
+    if (psdsToken) {
+      if (psdsKeyword) {
+        if (position.pos !== undefined) throw unsupported(`POS(${position.pos}) sur un mot-clé spécial de la PSDS`, fieldToken);
+        ({ start, special: psds } = { start: psdsKeyword.start, special: psdsKeyword.special });
+      } else {
+        ({ start, special: psds } = ordinaryPsdsField(fieldName, fieldType, position.pos, fieldToken));
+      }
+    } else if (special) {
       if (position.pos !== undefined && position.pos !== special.start) throw unsupported(`POS(${position.pos}) sur un mot-clé spécial de l'INFDS`, fieldToken);
       ({ start, special: infds } = { start: special.start, special: special.special });
     } else if (isInfds(p, name)) {
       ({ start, special: infds } = ordinaryInfdsField(fieldName, fieldType, position.pos, fieldToken, p.infdsWorkstn.has(name.toLowerCase())));
     }
     nextStart = start + byteLength(fieldType);
-    fields.push({ name: fieldName, dataType: fieldType, initialValue, start, ...(infds ? { infds } : {}) });
+    fields.push({ name: fieldName, dataType: fieldType, initialValue, start, ...(infds ? { infds } : {}), ...(psds ? { psds } : {}) });
   }
 
   p.expect(TokenType.END_DS);
   p.skipToSemicolon(); // end-ds peut répéter le nom
-  if (!isInfds(p, name)) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
+  if (!isInfds(p, name) && !psdsToken) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
 
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);
-  return { type: 'DataStructure', name, isQualified, fields, ...(length !== undefined ? { length } : {}) };
+  return { type: 'DataStructure', name, isQualified, fields, ...(psdsToken ? { psds: true } : {}), ...(length !== undefined ? { length } : {}) };
 }
 
 // Les champs sont des valeurs indépendantes : un recouvrement d'octets (via POS) n'est fidèle que dans une DS texte

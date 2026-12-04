@@ -3,7 +3,7 @@ import { ExecutionContext } from '../context';
 import { InterpreterOptions, InterpreterState } from './state';
 import { runProgram, callProcFromTest, finishProgram } from './program';
 
-export { InterpreterOptions } from './state';
+export { InterpreterOptions, JobContext } from './state';
 
 export class Interpreter {
   private state: InterpreterState;

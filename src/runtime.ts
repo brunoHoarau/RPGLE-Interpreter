@@ -41,7 +41,10 @@ export class Runtime {
   private globals: Scope = newScope();
   private frames: Scope[] = [];
   private output: string[] = [];
-  public status = 0; // Code de la dernière erreur interceptée par MONITOR (%STATUS)
+  private currentStatus = 0; // Code de la dernière erreur interceptée par MONITOR (%STATUS)
+  public previousStatus = 0; public onStatusChange?: () => void; // PSDS : statut précédent (pos. 16), rafraîchissement
+  get status(): number { return this.currentStatus; }
+  set status(v: number) { if (v === this.currentStatus) return; this.previousStatus = this.currentStatus; this.currentStatus = v; this.onStatusChange?.(); }
   private callStack: string[] = [];
   private context: ExecutionContext;
   private sqlEngine: SQLEngine;
@@ -385,7 +388,7 @@ export class Runtime {
   reset(): void {
     this.globals = newScope();
     this.frames = [];
-    this.status = 0;
+    this.currentStatus = this.previousStatus = 0; this.onStatusChange = undefined;
     this.output = [];
     this.callStack = [];
     // Note: on ne réinitialise pas this.context car il est en lecture seule pour la session

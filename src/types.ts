@@ -83,6 +83,7 @@ export interface DataStructureNode {
     dataType: DataTypeNode;
     initialValue?: ExpressionNode;
     start?: number;
+    psds?: string;
   }[];
 }
 
@@ -323,10 +324,12 @@ export interface DataStructureNode {
   length?: number;               // LEN(n) : longueur déclarée de la DS
   dim?: DimNode;                 // DS tableau : DIM(n) ou DIM(*AUTO : n)
   like?: DsLike;                 // LIKEDS / LIKEREC / EXTNAME : fields est alors vide
+  psds?: boolean;                // PSDS : structure d'état du programme (sous-zones spéciales, voir parser/declarations/psds.ts)
   fields: {
     name: string;
     dataType: DataTypeNode;
     initialValue?: ExpressionNode;
     start?: number;              // position de début (1-based) : POS explicite, sinon octet suivant
+    psds?: string;               // sous-zone spéciale de PSDS (PsdsSpecial)
   }[];
 }

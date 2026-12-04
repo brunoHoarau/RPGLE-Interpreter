@@ -7,6 +7,12 @@ import { CopyResolver } from '../copybooks';
 import { DisplayFileDefinition } from '../screens/definition';
 import { SpecialRoutine } from '../screens/protocol';
 
+// Valeurs fournies aux sous-zones de la PSDS ; toutes facultatives
+export interface JobContext {
+  jobName?: string; jobUser?: string; currentUser?: string; jobNumber?: number | string; programLibrary?: string;
+  programName?: string; sourceFile?: string; sourceLibrary?: string; sourceMember?: string;
+}
+
 export interface InterpreterOptions {
   // Nombre total d'itérations de boucle autorisées avant d'arrêter l'exécution
   maxIterations?: number;
@@ -24,6 +30,8 @@ export interface InterpreterOptions {
   onOutput?: (line: string) => void;
   // Horloge de *SYS, *JOB, %DATE()... ; les tests la figent
   clock?: () => Date;
+  // Contexte du job simulé, lu par la PSDS (priorité sur les variables IBMI_JOB_NAME, IBMI_JOB_USER, IBMI_JOB_NUMBER, IBMI_PGM_LIB)
+  jobContext?: JobContext;
   // Fabrique de la routine SPECIAL d'un fichier écran (un simulateur par fichier) ; absente : écrans refusés
   screens?: (file: string, definition: DisplayFileDefinition, clock?: () => Date) => SpecialRoutine;
 }
@@ -99,6 +107,8 @@ export class InterpreterState {
   context: ExecutionContext;
   options: InterpreterOptions;
   programDepth = 0; // Niveau d'imbrication des appels de programmes source
+  psds?: { name: string; fields: { name: string; special: string }[] }; // PSDS déclarée (nom en majuscules)
+  programName?: string; // nom du programme appelé (source), pour la PSDS ; sinon jobContext.programName
   parmCounts: number[] = []; // %PARMS : nombre de paramètres passés, au programme puis à chaque procédure en cours
   files = new Map<string, FileState>();          // Par nom de fichier et par nom de format, en majuscules
   displays = new Map<string, DisplayState>();    // Fichiers écran, par nom de fichier et par nom de format, en majuscules

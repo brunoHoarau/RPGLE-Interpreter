@@ -7,6 +7,7 @@ import { Parser } from '../parser';
 import { RpgError, NotSupportedError, STATUS_CALL_FAILED, STATUS_CALL_NOT_FOUND, incompatibleTypes } from '../errors';
 import { fromMock, valueFor } from './declarations';
 import { runProgram, executeBlock } from './program';
+import { refreshPsds } from './psds';
 import { assignTo } from './statements';
 import { DEFAULT_MAX_CALL_DEPTH, InterpreterState } from './state';
 import { splitSubroutines } from './subroutines';
@@ -104,6 +105,7 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   s.subroutines.push(subs);
   s.runtime.pushFrame(proc.name);
   s.routines.push(proc.name);
+  refreshPsds(s, ['routine']);
   s.parmCounts.push(argExprs.length);
   s.returnTypes.push(proc.returnType);
   const closeLocal: (() => void)[] = [];
@@ -135,6 +137,7 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
     s.returnTypes.pop();
     s.runtime.popFrame();
     s.routines.pop();
+    refreshPsds(s, ['routine']);
     s.parmCounts.pop();
   }
 
@@ -288,6 +291,7 @@ export function callSourceProgram(s: InterpreterState, proto: PrototypeNode, tar
 
   const callee = new InterpreterState(s.context, s.options);
   callee.programDepth = s.programDepth + 1;
+  callee.programName = target;
   callee.runtime.onOutput = line => s.runtime.addOutput(line);   // sortie du programme appelé : directement dans celle de l'appelant, au fil de l'eau
   let finalValues: any[];
   try {

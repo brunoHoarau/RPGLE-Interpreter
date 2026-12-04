@@ -23,6 +23,7 @@ import { splitSubroutines, executeSubroutine } from './subroutines';
 export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]): ASTNode[] {
   if (s.initialized) finishProgram(s, false);   // session callProc précédente non terminée : libérer ses verrous
   s.initialized = false;
+  s.psds = undefined;
   s.runtime.reset();
   s.runtime.declareCursors(ast.cursors ?? []);
   s.runtime.clearOutput();
