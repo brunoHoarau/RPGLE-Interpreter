@@ -72,3 +72,13 @@ test('SQL ORDER BY sur expression et sur alias calculé ; NULLS FIRST refusé', 
   assert.deepEqual(out, ['Bernard', 'artin']);
   assert.throws(() => run(`${decl} exec sql select name into :n from customers order by name nulls first fetch first 1 row only;`, ctx()), /pas encore support/i);
 });
+
+test('SQL SELECT * mêlé à des expressions : colonnes dans l\'ordre, puis les calculées', () => {
+  const out = run(`${decl} dcl-s c varchar(20); dcl-s b packed(9:2);
+    exec sql declare k cursor for select *, upper(name) as maj from customers where id = 2;
+    exec sql open k;
+    exec sql fetch k into :l, :n, :c, :b, :c;
+    dsply n;
+    dsply c;`, ctx());
+  assert.deepEqual(out, ['Martin', 'MARTIN']);
+});

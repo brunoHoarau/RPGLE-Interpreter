@@ -21,9 +21,13 @@ export interface SelectPlan { table: TableDefinition; items: string[]; targets: 
 
 // Colonnes d'une liste de SELECT : celles de la liste, ou toutes celles de la table pour *
 export function selectedColumns(plan: SelectPlan): string[] {
-  if (plan.items[0] !== '*') return plan.items;
-  return plan.table.columns.length > 0 ? plan.table.columns.map(c => c.name.toUpperCase())
-    : Object.keys(plan.rows[0] ?? plan.table.data[0] ?? {}).map(k => k.toUpperCase());
+  return plan.items[0] !== '*' ? plan.items : tableColumnNames(plan.table, plan.rows[0]);
+}
+
+// Colonnes d'une table dans l'ordre ; sans définition, celles de la première ligne
+function tableColumnNames(table: TableDefinition, firstRow?: any): string[] {
+  return table.columns.length > 0 ? table.columns.map(c => c.name.toUpperCase())
+    : Object.keys(firstRow ?? table.data[0] ?? {}).map(k => k.toUpperCase());
 }
 
 // Coupe la fin d'un SELECT : [WHERE ...] [ORDER BY ...] [FETCH FIRST n ROWS ONLY] [FOR READ ONLY | FOR FETCH ONLY]
@@ -118,12 +122,15 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   if (parts.where !== '' && !/^WHERE\s/i.test(parts.where)) throw new NotSupportedError(`Clause SELECT '${parts.where}'`);
 
   // La liste ne contient que *, des colonnes ou des agrégats COUNT/SUM/AVG/MIN/MAX(colonne) ; INTO que des variables hôtes sans indicateur
-  const aggregates = splitTopLevel(listText, ',').map(c => parseAggregate(c));
-  const rawItems = splitTopLevel(listText, ',').map(c => c.trim());
+  // * mêlé à d'autres éléments : remplacé par les colonnes de la table, dans l'ordre
+  const listed = splitTopLevel(listText, ',').map(c => c.trim());
+  const rawItems = listed.length > 1 && listed.includes('*')
+    ? listed.flatMap(c => c === '*' ? tableColumnNames(getTable(tables, after[1])) : [c])
+    : listed;
+  const aggregates = rawItems.map(c => parseAggregate(c));
   const items = rawItems.map((c, i) => aggregates[i]?.text ?? c.toUpperCase());
   // Ni * ni colonne ni agrégat : expression (fonctions, ||, calcul), évaluée ligne par ligne plus bas
   const isExpression = items.map((item, i) => item !== '*' && !/^\w+$/.test(item) && !aggregates[i]);
-  if (items.includes('*') && items.length > 1) throw new NotSupportedError(`Liste de SELECT '${listText}'`);
   const targets = intoAt < 0 ? [] : splitTopLevel(intoText, ',').map(v => v.trim());
   for (const target of targets) {
     if (!target.startsWith(':') || !HOST_NAME.test(target.slice(1))) throw new NotSupportedError(`INTO '${target}'`);
