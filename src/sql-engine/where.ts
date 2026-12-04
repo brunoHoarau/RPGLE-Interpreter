@@ -4,6 +4,7 @@ import { NotSupportedError } from '../errors';
 import { isReservedSqlWord } from './reserved';
 import { getHostVariable } from './support';
 import type { HostVariables } from './types';
+import { SqlError } from './types';
 
 // === Clause WHERE : tokens et arbre ===
 
@@ -14,7 +15,8 @@ export type WhereToken =
   | { kind: 'word'; value: string }   // colonne ou mot-clé (AND, OR, NOT, IS, NULL)
   | { kind: 'op'; value: string }     // = <> != < > <= >=
   | { kind: 'lparen' }
-  | { kind: 'rparen' };
+  | { kind: 'rparen' }
+  | { kind: 'comma' };
 
 export type Operand =
   | { kind: 'column'; name: string }
@@ -24,7 +26,10 @@ export type Condition =
   | { kind: 'or' | 'and'; left: Condition; right: Condition }
   | { kind: 'not'; operand: Condition }
   | { kind: 'compare'; op: string; left: Operand; right: Operand }
-  | { kind: 'isNull'; operand: Operand; negated: boolean };
+  | { kind: 'isNull'; operand: Operand; negated: boolean }
+  | { kind: 'like'; operand: Operand; pattern: Operand; escape?: Operand; negated: boolean }
+  | { kind: 'in'; operand: Operand; list: Operand[]; negated: boolean }
+  | { kind: 'between'; operand: Operand; low: Operand; high: Operand; negated: boolean };
 
 // === Clause WHERE ===
 // Analyse la clause une seule fois et renvoie un prédicat par ligne.
@@ -48,6 +53,7 @@ export function compileWhere(clause: string, table: TableDefinition, hostVars: H
     if (!t) return 'fin de clause';
     if (t.kind === 'lparen') return "'('";
     if (t.kind === 'rparen') return "')'";
+    if (t.kind === 'comma') return "','";
     if (t.kind === 'host') return `':${t.name}'`;
     return `'${t.value}'`;
   };
@@ -97,6 +103,40 @@ export function compileWhere(clause: string, table: TableDefinition, hostVars: H
       pos++;
       return { kind: 'isNull', operand: left, negated };
     }
+    // Prédicats LIKE, IN, BETWEEN, éventuellement précédés de NOT
+    const negated = isWord('NOT');
+    if (negated) pos++;
+    if (isWord('LIKE')) {
+      pos++;
+      const pattern = parseOperand();
+      let escape: Operand | undefined;
+      if (isWord('ESCAPE')) {
+        pos++;
+        escape = parseOperand();
+      }
+      return { kind: 'like', operand: left, pattern, escape, negated };
+    }
+    if (isWord('IN')) {
+      pos++;
+      if (peek()?.kind !== 'lparen') unsupported();
+      pos++;
+      const list = [parseOperand()];
+      while (peek()?.kind === 'comma') {
+        pos++;
+        list.push(parseOperand());
+      }
+      if (peek()?.kind !== 'rparen') unsupported();
+      pos++;
+      return { kind: 'in', operand: left, list, negated };
+    }
+    if (isWord('BETWEEN')) {
+      pos++;
+      const low = parseOperand();
+      if (!isWord('AND')) unsupported();
+      pos++;
+      return { kind: 'between', operand: left, low, high: parseOperand(), negated };
+    }
+    if (negated) unsupported();
     const t = peek();
     if (t?.kind !== 'op') return unsupported();
     pos++;
@@ -175,6 +215,9 @@ function tokenizeWhere(clause: string): WhereToken[] {
     } else if (ch === ')') {
       tokens.push({ kind: 'rparen' });
       i++;
+    } else if (ch === ',') {
+      tokens.push({ kind: 'comma' });
+      i++;
     } else if ((m = rest.match(/^[A-Za-z_][\w$#@]*/))) {
       tokens.push({ kind: 'word', value: m[0] });
       i += m[0].length;
@@ -196,9 +239,52 @@ function evaluateCondition(cond: Condition, row: any): boolean {
       const isNull = value === null || value === undefined;
       return cond.negated ? !isNull : isNull;
     }
+    case 'like': {
+      const value = operandValue(cond.operand, row);
+      const pattern = operandValue(cond.pattern, row);
+      const escape = cond.escape ? operandValue(cond.escape, row) : undefined;
+      if (isNull(value) || isNull(pattern) || isNull(escape === undefined ? '' : escape)) return false;
+      return likeMatches(String(value).trimEnd(), String(pattern), escape === undefined ? undefined : String(escape)) !== cond.negated;
+    }
+    case 'in': {
+      const value = operandValue(cond.operand, row);
+      if (isNull(value)) return false;
+      const items = cond.list.map(o => operandValue(o, row));
+      // x IN (...) vaut « = ANY » ; x NOT IN n'est vrai que si aucune comparaison n'est vraie ni inconnue
+      if (!cond.negated) return items.some(v => compare(value, '=', v));
+      return items.every(v => !isNull(v) && !compare(value, '=', v));
+    }
+    case 'between': {
+      const value = operandValue(cond.operand, row);
+      const low = operandValue(cond.low, row);
+      const high = operandValue(cond.high, row);
+      if (isNull(value) || isNull(low) || isNull(high)) return false;
+      return (compare(value, '>=', low) && compare(value, '<=', high)) !== cond.negated;
+    }
     case 'compare':
       return compare(operandValue(cond.left, row), cond.op, operandValue(cond.right, row));
   }
+}
+
+const isNull = (v: any) => v === null || v === undefined;
+
+// Motif LIKE : % = suite quelconque, _ = un caractère ; ESCAPE rend le caractère suivant littéral
+const escapeRegex = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function likeMatches(value: string, pattern: string, escape?: string): boolean {
+  if (escape !== undefined && escape.length !== 1) throw new SqlError('ESCAPE doit contenir un seul caractère', -130, '22019');
+  let source = '^';
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (escape !== undefined && ch === escape) {
+      const next = pattern[++i];
+      if (next === undefined || !'%_'.concat(escape).includes(next)) throw new SqlError('Motif LIKE : séquence ESCAPE invalide', -130, '22025');
+      source += escapeRegex(next);
+    } else if (ch === '%') source += '[\\s\\S]*';
+    else if (ch === '_') source += '[\\s\\S]';
+    else source += escapeRegex(ch);
+  }
+  return new RegExp(source + '$').test(value);
 }
 
 function operandValue(operand: Operand, row: any): any {
