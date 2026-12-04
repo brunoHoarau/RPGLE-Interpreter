@@ -8,6 +8,7 @@ import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import { groupRows } from './group';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
+import type { OrderKey } from './order';
 import { isReservedSqlWord } from './reserved';
 import { columnNames, getHostVariable, getTable, resultFor } from './support';
 import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
@@ -58,18 +59,20 @@ function splitTail(tail: string): { where: string; groupBy?: string; having?: st
     ...(orderBy !== undefined ? { orderBy } : {}), ...(fetchFirst !== undefined ? { fetchFirst } : {}) };
 }
 
+// Colonne inconnue ou variable hôte non déclarée : erreur dès l'analyse
+function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables): void {
+  if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
+  if (e.kind === 'host') getHostVariable(e.name, hostVars);
+  childrenOf(e).forEach(c => checkExpression(c, known, hostVars));
+}
+
 // Ajoute à chaque ligne les colonnes calculées (clé : l'alias AS, sinon EXPRn où n est le rang dans la liste)
 function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables): any[] {
   const computed = rawItems.flatMap((raw, i) => {
     if (!isExpression[i]) return [];
     const alias = /^(.*\S)\s+AS\s+([A-Za-z_][\w$#@]*)$/is.exec(raw);
     const expr = parseExpression(alias ? alias[1] : raw, known);
-    const check = (e: SqlExpr): void => {
-      if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
-      if (e.kind === 'host') getHostVariable(e.name, hostVars);
-      childrenOf(e).forEach(check);
-    };
-    check(expr);
+    checkExpression(expr, known, hostVars);
     items[i] = alias ? alias[2].toUpperCase() : `EXPR${i + 1}`;
     return [{ key: items[i], expr }];
   });
@@ -80,6 +83,23 @@ function addComputedColumns(rows: any[], items: string[], rawItems: string[], is
       if (typeof value === 'boolean') throw new NotSupportedError(`Prédicat dans la liste d'un SELECT '${key}'`);
       out[key] = value;
     }
+    return out;
+  });
+}
+
+// Trie, après avoir calculé les clés cachées des termes ORDER BY qui sont des expressions (retirées ensuite des lignes)
+function sortWithExpressions(rows: any[], keys: OrderKey[], known: Set<string>, hostVars: HostVariables): any[] {
+  const computed = keys.filter(k => k.expr);
+  if (computed.length === 0) return sortRows(rows, keys);
+  for (const { expr } of computed) checkExpression(expr!, known, hostVars);
+  const withKeys = rows.map(row => {
+    const out = { ...row };
+    for (const k of computed) out[k.column] = evaluateExpression(k.expr!, row, hostVars);
+    return out;
+  });
+  return sortRows(withKeys, keys).map(row => {
+    const out = { ...row };
+    for (const k of computed) delete out[k.column];
     return out;
   });
 }
@@ -130,7 +150,11 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
     // Groupes (GROUP BY, HAVING, agrégats) : une ligne par groupe ; sans GROUP BY, un seul groupe, toujours présent
     plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars });
-  } else if (parts.orderBy !== undefined) plan.rows = sortRows(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), knownColumns));
+  } else if (parts.orderBy !== undefined) {
+    // Les colonnes calculées de la liste (alias) sont des clés de tri valables
+    const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);
+    plan.rows = sortWithExpressions(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), known), known, hostVars);
+  }
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
   return plan;
 }

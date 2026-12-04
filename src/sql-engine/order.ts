@@ -2,17 +2,21 @@
 // de fichiers natifs) ; NULL considéré plus grand que toute valeur (dernier en ordre croissant).
 import { NotSupportedError } from '../errors';
 import { ebcdicKey } from '../files/ebcdic';
+import { parseExpression } from './expression';
+import type { SqlExpr } from './expression';
 import { splitTopLevel } from './text';
 import { SqlError } from './types';
 
-export interface OrderKey { column: string; descending: boolean }
+export interface OrderKey { column: string; descending: boolean; expr?: SqlExpr }
 
-// "col [ASC|DESC] {, ...}" : noms de colonnes de la table ou numéros de colonnes de la liste du SELECT
+// "terme [ASC|DESC] {, ...}" : nom de colonne, numéro de colonne de la liste du SELECT, ou expression scalaire.
+// Une expression devient une clé cachée (column) que l'appelant calcule avant le tri.
 export function parseOrderBy(text: string, selected: string[], known: Set<string>): OrderKey[] {
-  return splitTopLevel(text, ',').map(part => {
-    const m = /^(\w+)(?:\s+(ASC|DESC))?$/i.exec(part.trim());
-    if (!m) throw new NotSupportedError(`ORDER BY '${part.trim()}' (seuls des noms ou numéros de colonnes sont permis)`);
+  return splitTopLevel(text, ',').map((part, index) => {
+    if (/NULLS\s+(FIRST|LAST)\s*$/i.test(part)) throw new NotSupportedError(`ORDER BY '${part.trim()}' (NULLS FIRST / NULLS LAST)`);
+    const m = /^(.*?)(?:\s+(ASC|DESC))?$/is.exec(part.trim())!;
     const descending = m[2]?.toUpperCase() === 'DESC';
+    if (!/^\w+$/.test(m[1])) return { column: `ORDER#${index}`, descending, expr: parseExpression(m[1], known) };
     if (/^\d+$/.test(m[1])) {
       const column = selected[Number(m[1]) - 1];
       if (column === undefined) throw new SqlError(`ORDER BY ${m[1]} : numéro de colonne hors de la liste du SELECT`, -125, '42805');

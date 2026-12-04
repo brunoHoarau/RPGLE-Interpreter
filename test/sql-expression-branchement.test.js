@@ -62,3 +62,13 @@ test('SQL SELECT avec CASE dans la liste', () => {
     dsply n;`, ctx());
   assert.deepEqual(out, ['riche']);
 });
+
+test('SQL ORDER BY sur expression et sur alias calculé ; NULLS FIRST refusé', () => {
+  const out = run(`${decl}
+    exec sql select name into :n from customers order by length(name) desc, name fetch first 1 row only;
+    dsply n;
+    exec sql select substr(name, 2) as fin into :n from customers order by fin fetch first 1 row only;
+    dsply n;`, ctx());
+  assert.deepEqual(out, ['Bernard', 'artin']);
+  assert.throws(() => run(`${decl} exec sql select name into :n from customers order by name nulls first fetch first 1 row only;`, ctx()), /pas encore support/i);
+});
