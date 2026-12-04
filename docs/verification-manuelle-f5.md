@@ -29,19 +29,24 @@ Cette vérification n'a jamais été faite à la main (les couleurs et attributs
 
 ## 3. Touches captées par VS Code
 
-Dans le panneau, avec le focus dans une zone de saisie, essayer chaque touche et noter ce qui se passe :
+**But :** vérifier que les touches de fonction vont au programme et que VS Code ne les intercepte pas (palette de commandes, « Sélectionner le débogueur », aller à la définition…).
 
-| Touche | Attendu dans le programme | Constaté |
-|---|---|---|
-| Entrée | valide l'écran | |
-| F3 | quitte (`*in03`) | |
-| F5 | réaffiche (`*in05`) | |
-| F1 | touche non déclarée : message « non autorisée » en ligne 24, **la palette de commandes de VS Code ne s'ouvre pas** | |
-| F12 | touche non déclarée : message « non autorisée », pas d'aller à la définition | |
-| Maj+F1 | envoie F13 (rien de déclaré) | |
-| Page suiv. / Page préc. | PAGEDOWN / PAGEUP | |
+**Préparation :** relancer `ecran_commande.rpgle` (Ctrl+Maj+R), cliquer dans la zone `CODE` du panneau pour lui donner le focus. Sur cet écran, seules F3 et F5 sont déclarées ; toute autre touche de fonction est refusée par l'écran.
 
-Constaté lors d'un premier essai : VS Code transmettait aussi F5 à ses raccourcis (« Sélectionner le débogueur » s'ouvrait en plus). L'extension neutralise désormais F1 à F12 et Maj+F1 à Maj+F12 tant que le panneau a le focus (raccourcis vers `rpgle.panelKey`, sans effet). Relancer F5 après `npm run compile` pour le vérifier : **aucune** barre de VS Code ne doit apparaître. Si l'une s'ouvre encore, la noter avec la touche.
+Pour chaque touche ci-dessous, la presser avec le focus dans le panneau, puis cocher si **les deux** conditions sont vraies : (a) le résultat décrit apparaît ; (b) **aucune** barre ou liste de VS Code ne s'ouvre (palette, sélecteur de débogueur, etc.). Sinon, noter la touche et ce qui s'est ouvert.
+
+Touches refusées (le programme ne bouge pas, le panneau reste en attente) :
+- [ ] **F1** : « non autorisée » en ligne 24 du panneau, la palette de commandes ne s'ouvre pas.
+- [ ] **F12** : « non autorisée » en ligne 24, pas d'« aller à la définition ».
+- [ ] **Maj+F1** (envoie F13) : « non autorisée » en ligne 24.
+- [ ] **Page suiv.** puis **Page préc.** : « non autorisée » en ligne 24 (aucun sous-fichier sur cet écran).
+
+Touches acceptées :
+- [ ] **Entrée** avec `CODE` vide : l'écran est validé, « Code article inconnu » apparaît en rouge (le programme a lu l'écran).
+- [ ] **F5** : l'écran est réaffiché vide, **sans** que « Sélectionner le débogueur » s'ouvre.
+- [ ] **F3** (en dernier) : le programme se termine, le panneau indique « terminé ».
+
+Contexte : lors d'un premier essai, VS Code transmettait aussi F5 à ses raccourcis. L'extension neutralise maintenant F1 à F12 et Maj+F1 à Maj+F12 tant que le panneau a le focus (raccourcis vers `rpgle.panelKey`, sans effet). Si une barre de VS Code s'ouvre encore, noter la touche. Relancer F5 après `npm run compile` avant de tester.
 
 ## 4. Arrêt et reprise
 
