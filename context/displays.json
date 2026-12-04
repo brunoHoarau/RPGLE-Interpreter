@@ -6,6 +6,9 @@
         "keys": { "CF05": "05" },
         "constants": [
           { "row": 1, "col": 2, "text": "SAISIE DE COMMANDE", "attributes": [{ "attributes": ["HI"], "color": "BLU" }] },
+          { "row": 5, "col": 2, "text": "Code article" },
+          { "row": 6, "col": 2, "text": "Libelle" },
+          { "row": 7, "col": 2, "text": "Quantite" },
           { "row": 22, "col": 2, "text": "Code article inconnu", "if": "31", "attributes": [{ "attributes": ["HI"], "color": "RED" }] },
           { "row": 23, "col": 2, "text": "F3=Quitter  F5=Reafficher", "attributes": [{ "attributes": ["RI"], "color": "TRQ" }] }
         ],

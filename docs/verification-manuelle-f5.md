@@ -18,13 +18,13 @@ Cette vérification n'a jamais été faite à la main (les couleurs et attributs
 ## 2. Écran simple (`ecran_commande.rpgle`)
 
 - [ ] Ouvrir `fichiers_test/ecran_commande.rpgle`, Ctrl+Maj+R.
-- [ ] **Attendu :** un panneau s'ouvre à côté (noir, vert par défaut, 24 lignes), titre « SAISIE DE COMMANDE » en haut **en bleu**, « F3=Quitter  F5=Reafficher » en ligne 23 **en turquoise, vidéo inverse** (fond turquoise, texte noir), zone `CODE` **jaune soulignée**. Comparer avec ton terminal 5250 : le bleu, le jaune et le turquoise doivent y ressembler (palette mesurée sur tes captures).
+- [ ] **Attendu :** un panneau s'ouvre à côté (noir, vert par défaut, 24 lignes), titre « SAISIE DE COMMANDE » en haut **en bleu**, « F3=Quitter  F5=Reafficher » en ligne 23 **en turquoise, vidéo inverse** (fond turquoise, texte noir), zone `CODE` **jaune soulignée**, avec les étiquettes « Code article » (ligne 5), « Libelle » (ligne 6, zone en sortie seule, non saisissable) et « Quantite » (ligne 7). Comparer avec ton terminal 5250 : le bleu, le jaune et le turquoise doivent y ressembler (palette mesurée sur tes captures).
 - [ ] Code inconnu : « Code article inconnu » apparaît **en rouge**.
 - [ ] Le curseur est dans la zone `CODE`. Tab passe à `QTE` (`LIBELLE` n'est pas saisissable), Maj+Tab revient.
 - [ ] Taper `a100` dans `CODE` : **Attendu :** converti en majuscules `A100`.
 - [ ] Dans `QTE`, taper `1a2` : **Attendu :** seuls les chiffres sont gardés (`12`).
 - [ ] Entrée : **Attendu :** `LIBELLE` affiche `Vis inox`, une ligne DSPLY `Commande A100 : Vis inox x 12` apparaît **au fil de l'eau** (dans la sortie, sans attendre la fin).
-- [ ] Taper un code inconnu (`ZZZ`), Entrée : **Attendu :** « Code article inconnu » en ligne 22, `LIBELLE` vidé.
+- [ ] Taper un code inconnu (`ZZZ`), Entrée : **Attendu :** « Code article inconnu » en ligne 22, `LIBELLE` (ligne 6) vidé ; `CODE` garde `ZZZ` (le programme ne le vide pas).
 - [ ] F5 : écran réaffiché vide. F3 : le programme se termine, le panneau indique « terminé ».
 
 ## 3. Touches captées par VS Code
