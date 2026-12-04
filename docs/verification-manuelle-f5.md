@@ -18,30 +18,35 @@ Cette vérification n'a jamais été faite à la main (les couleurs et attributs
 ## 2. Écran simple (`ecran_commande.rpgle`)
 
 - [ ] Ouvrir `fichiers_test/ecran_commande.rpgle`, Ctrl+Maj+R.
-- [ ] **Attendu :** un panneau s'ouvre à côté (noir, vert par défaut, 24 lignes), titre « SAISIE DE COMMANDE » en haut **en bleu**, « F3=Quitter  F5=Reafficher » en ligne 23 **en turquoise, vidéo inverse** (fond turquoise, texte noir), zone `CODE` **jaune soulignée**. Comparer avec ton terminal 5250 : le bleu, le jaune et le turquoise doivent y ressembler (palette mesurée sur tes captures).
+- [ ] **Attendu :** un panneau s'ouvre à côté (noir, vert par défaut, 24 lignes), titre « SAISIE DE COMMANDE » en haut **en bleu**, « F3=Quitter  F5=Reafficher » en ligne 23 **en turquoise, vidéo inverse** (fond turquoise, texte noir), zone `CODE` **jaune soulignée**, avec les étiquettes « Code article » (ligne 5), « Libelle » (ligne 6, zone en sortie seule, non saisissable) et « Quantite » (ligne 7). Comparer avec ton terminal 5250 : le bleu, le jaune et le turquoise doivent y ressembler (palette mesurée sur tes captures).
 - [ ] Code inconnu : « Code article inconnu » apparaît **en rouge**.
 - [ ] Le curseur est dans la zone `CODE`. Tab passe à `QTE` (`LIBELLE` n'est pas saisissable), Maj+Tab revient.
 - [ ] Taper `a100` dans `CODE` : **Attendu :** converti en majuscules `A100`.
 - [ ] Dans `QTE`, taper `1a2` : **Attendu :** seuls les chiffres sont gardés (`12`).
 - [ ] Entrée : **Attendu :** `LIBELLE` affiche `Vis inox`, une ligne DSPLY `Commande A100 : Vis inox x 12` apparaît **au fil de l'eau** (dans la sortie, sans attendre la fin).
-- [ ] Taper un code inconnu (`ZZZ`), Entrée : **Attendu :** « Code article inconnu » en ligne 22, `LIBELLE` vidé.
+- [ ] Taper un code inconnu (`ZZZ`), Entrée : **Attendu :** « Code article inconnu » en ligne 22, `LIBELLE` (ligne 6) vidé ; `CODE` garde `ZZZ` (le programme ne le vide pas).
 - [ ] F5 : écran réaffiché vide. F3 : le programme se termine, le panneau indique « terminé ».
 
 ## 3. Touches captées par VS Code
 
-Dans le panneau, avec le focus dans une zone de saisie, essayer chaque touche et noter ce qui se passe :
+**But :** vérifier que les touches de fonction vont au programme et que VS Code ne les intercepte pas (palette de commandes, « Sélectionner le débogueur », aller à la définition…).
 
-| Touche | Attendu dans le programme | Constaté |
-|---|---|---|
-| Entrée | valide l'écran | |
-| F3 | quitte (`*in03`) | |
-| F5 | réaffiche (`*in05`) | |
-| F1 | touche non déclarée : message « non autorisée » en ligne 24, **la palette de commandes de VS Code ne s'ouvre pas** | |
-| F12 | touche non déclarée : message « non autorisée », pas d'aller à la définition | |
-| Maj+F1 | envoie F13 (rien de déclaré) | |
-| Page suiv. / Page préc. | PAGEDOWN / PAGEUP | |
+**Préparation :** relancer `ecran_commande.rpgle` (Ctrl+Maj+R), cliquer dans la zone `CODE` du panneau pour lui donner le focus. Sur cet écran, seules F3 et F5 sont déclarées ; toute autre touche de fonction est refusée par l'écran.
 
-Constaté lors d'un premier essai : VS Code transmettait aussi F5 à ses raccourcis (« Sélectionner le débogueur » s'ouvrait en plus). L'extension neutralise désormais F1 à F12 et Maj+F1 à Maj+F12 tant que le panneau a le focus (raccourcis vers `rpgle.panelKey`, sans effet). Relancer F5 après `npm run compile` pour le vérifier : **aucune** barre de VS Code ne doit apparaître. Si l'une s'ouvre encore, la noter avec la touche.
+Pour chaque touche ci-dessous, la presser avec le focus dans le panneau, puis cocher si **les deux** conditions sont vraies : (a) le résultat décrit apparaît ; (b) **aucune** barre ou liste de VS Code ne s'ouvre (palette, sélecteur de débogueur, etc.). Sinon, noter la touche et ce qui s'est ouvert.
+
+Touches refusées (le programme ne bouge pas, le panneau reste en attente) :
+- [ ] **F1** : « non autorisée » en ligne 24 du panneau, la palette de commandes ne s'ouvre pas.
+- [ ] **F12** : « non autorisée » en ligne 24, pas d'« aller à la définition ».
+- [ ] **Maj+F1** (envoie F13) : « non autorisée » en ligne 24.
+- [ ] **Page suiv.** puis **Page préc.** : « non autorisée » en ligne 24 (aucun sous-fichier sur cet écran).
+
+Touches acceptées :
+- [ ] **Entrée** avec `CODE` vide : l'écran est validé, « Code article inconnu » apparaît en rouge (le programme a lu l'écran).
+- [ ] **F5** : l'écran est réaffiché vide, **sans** que « Sélectionner le débogueur » s'ouvre.
+- [ ] **F3** (en dernier) : le programme se termine, le panneau indique « terminé ».
+
+Contexte : lors d'un premier essai, VS Code transmettait aussi F5 à ses raccourcis. L'extension neutralise maintenant F1 à F12 et Maj+F1 à Maj+F12 tant que le panneau a le focus (raccourcis vers `rpgle.panelKey`, sans effet). Si une barre de VS Code s'ouvre encore, noter la touche. Relancer F5 après `npm run compile` avant de tester.
 
 ## 4. Arrêt et reprise
 
@@ -58,10 +63,10 @@ Constaté lors d'un premier essai : VS Code transmettait aussi F5 à ses raccour
 
 ## 6. Tests depuis VS Code (`rpgle.test` et `rpgle.testSee`)
 
-Prérequis : un projet de test selon `packages/rpgle-test/README.md` (`QRPGLE/x.rpgle` testé par `JSTEST/x.test.js`, `npm install vitest` puis le paquet en lien local).
+Ne pas lancer ces programmes avec Ctrl+Maj+R (leurs écrans sont décrits dans le test, pas dans `context/`) : utiliser la palette de commandes (Ctrl+Maj+P), fichier `.rpgle` ouvert. Prérequis : un projet de test selon `packages/rpgle-test/README.md` (`QRPGLE/x.rpgle` testé par `JSTEST/x.test.js`, `npm install vitest` puis le paquet en lien local).
 
 - [ ] Ouvrir `QRPGLE/x.rpgle` > « RPGLE: Tester ce fichier » : **Attendu :** résultats Vitest dans le canal « RPGLE Tests ».
-- [ ] Avec un test qui utilise `screens: [...]` : « RPGLE: Tester ce fichier (voir les écrans) » : **Attendu :** le panneau 5250 rejoue les écrans du test, à la fin message de fin et plus de fichier temporaire de trace (`rpgle-trace-*` dans le dossier temporaire).
+- [ ] Avec un test qui utilise `screens: [...]` : « RPGLE: Tester ce fichier (voir les écrans) » : **Attendu :** le panneau 5250 s'ouvre avec le titre « ESSAI DE SAISIE » et l'étiquette « Code » ; une notification en bas à droite propose **Suivant** / **Arrêter** (cliquer Suivant pour passer à l'écran suivant : tant qu'on ne clique pas, rien ne bouge). À la fin message de fin et plus de fichier temporaire de trace (`rpgle-trace-*` dans le dossier temporaire).
 - [ ] Lancer deux fois de suite rapidement : **Attendu :** « Des tests sont déjà en cours ».
 
 ## 7. À noter (écarts constatés)
