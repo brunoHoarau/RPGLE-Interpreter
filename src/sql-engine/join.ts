@@ -1,4 +1,5 @@
 // Noms de corrélation (alias de table) et qualification des colonnes : table.col, alias.col.
+import { NotSupportedError } from '../errors';
 import { SqlError } from './types';
 
 // Mots qui suivent une table dans un FROM et ne sont donc pas un alias
@@ -8,6 +9,7 @@ export interface FromTable { name: string; exposed: string; hasAlias: boolean; r
 
 // "table [[AS] alias] reste" : le nom exposé est l'alias s'il y en a un (il masque alors le nom de la table)
 export function parseFromTable(text: string): FromTable | undefined {
+  if (/^\w+\s*[./]\s*\w/.test(text)) throw new NotSupportedError(`Table qualifiée par un schéma ou une bibliothèque '${text.split(/\s/)[0]}'`);
   const m = /^(\w+)(?:\s+AS\s+(\w+)|\s+(\w+))?\s*(.*)$/is.exec(text);
   if (!m) return undefined;
   const alias = m[2] ?? (m[3] !== undefined && !NOT_AN_ALIAS.test(m[3]) ? m[3] : undefined);
