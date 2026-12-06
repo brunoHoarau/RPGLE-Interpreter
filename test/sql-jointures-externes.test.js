@@ -52,12 +52,3 @@ test('jointures enchaînées : INNER puis LEFT, LEFT puis LEFT', () => {
   assert.deepEqual(rows(`select c.name, coalesce(d.id, 0) from customers c left join orders o on c.id = o.custid left join customers d on d.id = o.custid + 1 order by c.id, o.id`),
     ['Dupont 2', 'Dupont 2', 'Martin 3', 'Bernard 0']);
 });
-
-test('LEFT / RIGHT JOIN sans ON : refus explicite ; FULL, EXCEPTION, NATURAL restent refusés', () => {
-  for (const clause of ['customers c left join orders o', 'customers c right join orders o']) {
-    assert.throws(() => run(HEAD + `exec sql select c.name into :nm from ${clause};`, ctx()), /ON/i, clause);
-  }
-  for (const clause of ['customers c full outer join orders o on c.id = o.custid', 'customers c left exception join orders o on c.id = o.custid']) {
-    assert.throws(() => run(HEAD + `exec sql select c.name into :nm from ${clause};`, ctx()), /pas encore support/i, clause);
-  }
-});

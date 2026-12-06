@@ -61,13 +61,6 @@ test('un littéral texte contenant "c.id" ou "id" n\'est pas réécrit', () => {
   assert.deepEqual(rows(`select o.id, c.name from customers c join orders o on c.id = o.custid where c.name <> 'c.id' and o.id = 12`), ['12 Martin']);
 });
 
-test('ON sans condition (JOIN sans ON) et jointures non gérées : refus explicite', () => {
-  for (const clause of ['customers c join orders o', 'customers c full join orders o on c.id = o.custid', 'customers c natural join orders o',
-    'customers c join orders o using (id)', 'customers c exception join orders o on c.id = o.custid']) {
-    assert.throws(() => run(HEAD + `exec sql select c.name into :nm from ${clause};`, ctx()), /(pas encore support|ON)/i, clause);
-  }
-});
-
 test('agrégats et FETCH FIRST sur une jointure : calculés sur les lignes jointes', () => {
   assert.deepEqual(one(`select sum(o.total) into :total from customers c join orders o on c.id = o.custid where c.id = 1`), ['', '150.00', '0']);
   assert.deepEqual(one(`select count(*) into :total from customers c, orders o`), ['', '9.00', '0']);

@@ -115,6 +115,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const join = planFrom(tables, sql.slice(fromAt + 4).trim(), hostVars);
   if (join) {
     const rawList = sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim();
+    if (/^(DISTINCT|ALL)\b/i.test(rawList)) throw new NotSupportedError(`SELECT ${rawList.split(/\s/)[0].toUpperCase()}`);
     const aliases = new Set([...rawList.matchAll(/\bAS\s+([A-Za-z_][\w$#@]*)/gi)].map(m => m[1].toUpperCase()));
     // ORDER BY : un nom nu est d'abord cherché parmi les alias de la liste, puis parmi les colonnes des tables
     const orderAt = findTopLevelWord(join.rest, 'ORDER');

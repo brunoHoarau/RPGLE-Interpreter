@@ -24,19 +24,17 @@ Approche retenue : **lignes composites internes à clés qualifiées** `ALIAS.CO
 - `select.ts` / `planSelect` : si le FROM n'est pas « une table nue », passer par `join.ts` ; la liste devient une suite de colonnes positionnelles (clé interne + nom affiché) pour que `*` garde deux `ID`. Chemin mono-table inchangé (zéro régression).
 - `where.ts`, `order.ts`, `cursor.ts`, INTO : consomment les clés qualifiées via la même résolution.
 
-## Étapes (TDD, un fichier de test `test/sql-jointures*.test.js`, ≤ 380 lignes chacun)
+## Réalisé (branche feat/sql-jointures)
 
-1. Alias seul : `FROM t [AS] a`, ombrage, `a.col` en liste/WHERE/ORDER BY.
-2. INNER JOIN / `FROM a, b` / CROSS JOIN, `corr.col`, ambiguïté et erreurs statiques.
-3. LEFT JOIN, ON vs WHERE (`WHERE t2.col IS NULL`), NULL de complément.
-4. `*` et `corr.*`, mélange avec expressions, interdiction `C.* AS X`.
-5. Curseurs + INTO sur jointure ; refus FULL/EXCEPTION/NATURAL/agrégats (`test/unsupported-sql-jointures.test.js`).
-6. (optionnel) RIGHT JOIN.
+Étapes 1 à 5 faites, plus RIGHT JOIN (fichiers : `src/sql-engine/join.ts` alias, `join-rows.ts` lignes composites).
+Tests : `sql-jointures-{alias,inner,externes,etoile,curseurs}` et `unsupported-sql-jointures`.
 
-Contrôle final : `npm run --silent check`.
+Écarts avec le plan initial :
+- COUNT/SUM/GROUP BY/HAVING sur jointure **supportés** (le SELECT s'exécute sur la table virtuelle des lignes jointes) ; seul DISTINCT est refusé.
+- Un alias `AS` de la liste prime sur une colonne ambiguë dans ORDER BY.
 
-## Points à trancher (hors doc)
+Codes SQL (vérifiés dans les notes IBM) : -203/42702 colonne ambiguë ; -206/42703 colonne ou qualifieur inconnu (y compris nom masqué par un alias) ;
+-212/42712 nom de corrélation en double ; -104/42601 `corr.*` hors élément entier de la liste ; -811 et -305 inchangés pour SELECT INTO.
 
-- SQLCODE colonne ambiguë : -203 (SQLSTATE 42702) — à confirmer ; colonne inconnue : -206 ; aujourd'hui le moteur lève une `Error` simple (« Colonne inconnue »).
-- SQLCODE de nom exposé en double : -199/-504 à vérifier ; à défaut, `SqlError` sans code inventé.
-- Colonne nue d'un `*` multi-tables dans `SELECT INTO` : alignement positionnel (comme IBM).
+Limites connues : FROM schema.table refusé ; noms internes `S<rang>__COL` visibles dans certains messages d'erreur de l'analyseur d'expressions ;
+l'ordre des lignes sans ORDER BY suit la boucle imbriquée (Db2 ne garantit aucun ordre).
