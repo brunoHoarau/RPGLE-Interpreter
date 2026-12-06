@@ -7,6 +7,7 @@ import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import { groupRows } from './group';
+import { parseFromTable, stripQualifier } from './join';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import type { OrderKey } from './order';
 import { isReservedSqlWord } from './reserved';
@@ -114,10 +115,11 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   if (fromAt < 0) throw new NotSupportedError('SELECT sans FROM');
   const intoAt = findTopLevelWord(sql, 'INTO');
   if (intoAt > fromAt) throw new NotSupportedError('INTO après FROM');
-  const listText = sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim();
   const intoText = intoAt < 0 ? '' : sql.slice(intoAt + 4, fromAt).trim();
-  const after = sql.slice(fromAt + 4).trim().match(/^(\w+)\s*(.*)$/);
-  if (!after) throw new NotSupportedError(`Clause FROM '${sql.slice(fromAt + 4).trim()}'`);
+  const from = parseFromTable(sql.slice(fromAt + 4).trim());
+  if (!from) throw new NotSupportedError(`Clause FROM '${sql.slice(fromAt + 4).trim()}'`);
+  const after = [from.name, from.name, stripQualifier(from.rest, from)];
+  const listText = stripQualifier(sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim(), from);
   const parts = splitTail(after[2]);
   if (parts.where !== '' && !/^WHERE\s/i.test(parts.where)) throw new NotSupportedError(`Clause SELECT '${parts.where}'`);
 
