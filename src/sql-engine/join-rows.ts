@@ -13,7 +13,7 @@ import { compileWhere } from './where';
 export const JOIN_TABLE = '__JOIN__';
 
 interface JoinSource { exposed: string; columns: string[] }
-export interface JoinPlan { table: TableDefinition; rest: string; rewrite(text: string, inList: boolean, aliases?: Set<string>): string }
+export interface JoinPlan { table: TableDefinition; rest: string; rewrite(text: string, inList: boolean, aliases?: Set<string>): string; explain(error: unknown): void }
 
 const internalName = (rank: number, column: string): string => `S${rank}__${column}`;
 const JOIN_START = /^(,|(INNER|CROSS|LEFT|RIGHT|FULL|NATURAL|EXCEPTION|JOIN)\b)/i;
@@ -113,7 +113,7 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
     if (!join) {
       const other = /^(?:LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b(?:\s+\w+)?/i.exec(rest);
       if (other) throw new NotSupportedError(`${other[0].toUpperCase()} JOIN`);
-      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => rewriteRefs(text, sources, inList, aliases) };
+      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => rewriteRefs(text, sources, inList, aliases), explain: error => explainNames(error, sources) };
     }
     const kind = join[3] === undefined ? 'CROSS' : (join[2]?.split(/\s/)[0].toUpperCase() ?? 'INNER');
     const ref = parseFromTable(rest.slice(join[0].length));
@@ -153,4 +153,13 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
 // Ligne dont toutes les colonnes des tables de rang >= from sont NULL (côté non apparié d'une jointure externe)
 function nullRow(sources: JoinSource[], from: number): any {
   return Object.fromEntries(sources.flatMap((s, rank) => rank < from ? [] : s.columns.map(c => [internalName(rank, c), null])));
+}
+
+// Un message d'erreur né de la table virtuelle cite le nom écrit (alias.COLONNE) et non la clé interne S<rang>__COLONNE
+function explainNames(error: unknown, sources: JoinSource[]): void {
+  if (!(error instanceof Error)) return;
+  error.message = error.message.replace(/\bS(\d+)__([A-Za-z0-9_$#@]+)/g, (all, rank: string, column: string) => {
+    const source = sources[Number(rank)];
+    return source ? `${source.exposed}.${column}` : all;
+  });
 }

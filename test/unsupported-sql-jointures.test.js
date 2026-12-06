@@ -41,3 +41,10 @@ test('UPDATE et DELETE avec jointure ou alias de table', () => {
   refused(`update customers c set name = 'X' from orders o where c.id = o.custid`);
   refused(`delete from customers c join orders o on c.id = o.custid`);
 });
+
+test('les messages d\'erreur citent le nom écrit (alias.COLONNE), jamais un nom interne', () => {
+  for (const text of [`select cast(c.name as varchar(10)) into :nm from customers c join orders o on c.id = o.custid`,
+    `select c.name into :nm from customers c join orders o on c.id = o.custid where cast(o.total as char(5)) = '1'`]) {
+    assert.throws(() => run(HEAD + `exec sql ${text};`, ctx()), (e) => /pas encore support/i.test(e.message) && !/S\d+__/.test(e.message) && /\b[CO]\.[A-Z]+/.test(e.message), text);
+  }
+});

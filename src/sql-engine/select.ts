@@ -122,7 +122,12 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
     const tail = orderAt < 0 ? join.rewrite(join.rest, false)
       : `${join.rewrite(join.rest.slice(0, orderAt), false)} ${join.rewrite(join.rest.slice(orderAt), false, aliases)}`;
     const rewritten = `SELECT ${join.rewrite(rawList, true)}${intoText === '' ? '' : ` INTO ${intoText}`} FROM ${JOIN_TABLE} ${tail}`;
-    return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars);
+    try {
+      return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars);
+    } catch (error) {
+      join.explain(error);
+      throw error;
+    }
   }
   const from = parseFromTable(sql.slice(fromAt + 4).trim());
   if (!from) throw new NotSupportedError(`Clause FROM '${sql.slice(fromAt + 4).trim()}'`);

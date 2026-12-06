@@ -36,5 +36,5 @@ Tests : `sql-jointures-{alias,inner,externes,etoile,curseurs}` et `unsupported-s
 Codes SQL (vérifiés dans les notes IBM) : -203/42702 colonne ambiguë ; -206/42703 colonne ou qualifieur inconnu (y compris nom masqué par un alias) ;
 -212/42712 nom de corrélation en double ; -104/42601 `corr.*` hors élément entier de la liste ; -811 et -305 inchangés pour SELECT INTO.
 
-Limites connues : FROM schema.table refusé ; noms internes `S<rang>__COL` visibles dans certains messages d'erreur de l'analyseur d'expressions ;
+Limites connues : FROM schema.table refusé ; messages d'erreur : les clés internes `S<rang>__COL` sont retraduites en `ALIAS.COLONNE` (`explainNames`) ;
 l'ordre des lignes sans ORDER BY suit la boucle imbriquée (Db2 ne garantit aucun ordre).
