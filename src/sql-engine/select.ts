@@ -114,8 +114,13 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   // Plusieurs tables : les lignes jointes forment une table virtuelle, sur laquelle le SELECT est analysé comme d'habitude
   const join = planFrom(tables, sql.slice(fromAt + 4).trim(), hostVars);
   if (join) {
-    const list = join.rewrite(sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim(), true);
-    const rewritten = `SELECT ${list}${intoText === '' ? '' : ` INTO ${intoText}`} FROM ${JOIN_TABLE} ${join.rewrite(join.rest, false)}`;
+    const rawList = sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim();
+    const aliases = new Set([...rawList.matchAll(/\bAS\s+([A-Za-z_][\w$#@]*)/gi)].map(m => m[1].toUpperCase()));
+    // ORDER BY : un nom nu est d'abord cherché parmi les alias de la liste, puis parmi les colonnes des tables
+    const orderAt = findTopLevelWord(join.rest, 'ORDER');
+    const tail = orderAt < 0 ? join.rewrite(join.rest, false)
+      : `${join.rewrite(join.rest.slice(0, orderAt), false)} ${join.rewrite(join.rest.slice(orderAt), false, aliases)}`;
+    const rewritten = `SELECT ${join.rewrite(rawList, true)}${intoText === '' ? '' : ` INTO ${intoText}`} FROM ${JOIN_TABLE} ${tail}`;
     return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars);
   }
   const from = parseFromTable(sql.slice(fromAt + 4).trim());

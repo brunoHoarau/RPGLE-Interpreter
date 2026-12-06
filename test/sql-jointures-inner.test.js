@@ -53,8 +53,8 @@ test('colonne ambiguë : -203 ; colonne ou qualifieur inconnu, nom masqué : -20
 });
 
 test('nom exposé en double : refusé à l\'analyse', () => {
-  assert.deepEqual(code(`select c.name into :nm from customers c join orders c on 1 = 1`), ['-104']);
-  assert.deepEqual(code(`select name into :nm from customers join customers on 1 = 1`), ['-104']);
+  assert.deepEqual(code(`select c.name into :nm from customers c join orders c on 1 = 1`), ['-212']);
+  assert.deepEqual(code(`select name into :nm from customers join customers on 1 = 1`), ['-212']);
 });
 
 test('un littéral texte contenant "c.id" ou "id" n\'est pas réécrit', () => {
@@ -72,4 +72,17 @@ test('agrégats et FETCH FIRST sur une jointure : calculés sur les lignes joint
   assert.deepEqual(one(`select sum(o.total) into :total from customers c join orders o on c.id = o.custid where c.id = 1`), ['', '150.00', '0']);
   assert.deepEqual(one(`select count(*) into :total from customers c, orders o`), ['', '9.00', '0']);
   assert.deepEqual(one(`select c.name into :nm from customers c join orders o on c.id = o.custid order by o.total desc fetch first 1 row only`), ['Dupont', '.00', '0']);
+});
+
+test('GROUP BY et agrégat sur une jointure : une ligne par groupe', () => {
+  const res = run(HEAD + `exec sql declare c1 cursor for select c.name, sum(o.total) from customers c join orders o on c.id = o.custid group by c.name order by c.name;\nexec sql open c1;\n`
+    + `exec sql fetch c1 into :nm, :total;\ndow sqlcod = 0;\n  dsply %trim(nm) + ' ' + %char(total);\n  exec sql fetch c1 into :nm, :total;\nenddo;\n`, ctx());
+  assert.deepEqual(res, ['Dupont 150.00', 'Martin 75.00']);
+});
+
+test('ORDER BY : un alias de la liste prime sur une colonne présente dans deux tables ; qualifié = colonne de la table', () => {
+  assert.deepEqual(rows(`select o.id, c.name from customers c join orders o on c.id = o.custid order by o.id desc`), ['12 Martin', '11 Dupont', '10 Dupont']);
+  assert.deepEqual(rows(`select o.total as id, c.name from customers c join orders o on c.id = o.custid order by id`), ['50 Dupont', '75 Martin', '100 Dupont']);
+  assert.deepEqual(rows(`select o.total as id, c.name from customers c join orders o on c.id = o.custid order by o.id desc`), ['75 Martin', '50 Dupont', '100 Dupont']);
+  assert.deepEqual(code(`select c.name into :nm from customers c join orders o on c.id = o.custid order by id fetch first 1 row only`), ['-203']);
 });

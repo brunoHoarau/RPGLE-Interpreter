@@ -13,7 +13,7 @@ import { compileWhere } from './where';
 export const JOIN_TABLE = '__JOIN__';
 
 interface JoinSource { exposed: string; columns: string[] }
-export interface JoinPlan { table: TableDefinition; rest: string; rewrite(text: string, inList: boolean): string }
+export interface JoinPlan { table: TableDefinition; rest: string; rewrite(text: string, inList: boolean, aliases?: Set<string>): string }
 
 const internalName = (rank: number, column: string): string => `S${rank}__${column}`;
 const JOIN_START = /^(,|(INNER|CROSS|LEFT|RIGHT|FULL|NATURAL|EXCEPTION|JOIN)\b)/i;
@@ -36,7 +36,8 @@ function endOfCondition(text: string): number {
 }
 
 // Remplace les références de colonnes (qualifiées ou nues) par les clés des lignes composites ; "corr.*" devient la liste des colonnes
-function rewriteRefs(text: string, sources: JoinSource[], inList: boolean): string {
+// aliases : noms (AS) de la liste du SELECT, prioritaires sur les colonnes quand le nom est nu (ORDER BY)
+function rewriteRefs(text: string, sources: JoinSource[], inList: boolean, aliases = new Set<string>()): string {
   let out = '';
   let prev = '';
   for (let i = 0; i < text.length;) {
@@ -65,7 +66,7 @@ function rewriteRefs(text: string, sources: JoinSource[], inList: boolean): stri
           if (!sources[rank].columns.includes(column)) throw new SqlError(`Colonne inconnue: ${name}.${column}`, -206, '42703');
           replacement = internalName(rank, column);
         }
-      } else if (!/^as$/i.test(prev) && !/^\s*\(/.test(after)) {
+      } else if (!/^as$/i.test(prev) && !/^\s*\(/.test(after) && !aliases.has(name)) {
         // Colonne nue : une seule table doit la posséder (vérification statique) ; sinon mot-clé ou nom d'alias, laissé tel quel
         const owners = sources.flatMap((s, rank) => s.columns.includes(name) ? [rank] : []);
         if (owners.length > 1) throw new SqlError(`Colonne ambiguë: ${name}`, -203, '42702');
@@ -90,7 +91,7 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
   const sources: JoinSource[] = [];
   const add = (ref: FromTable): any[] => {
     const table = getTable(tables, ref.name);
-    if (sources.some(s => s.exposed === ref.exposed)) throw new SqlError(`Nom de corrélation en double : ${ref.exposed}`, -104, '42601');
+    if (sources.some(s => s.exposed === ref.exposed)) throw new SqlError(`Nom de corrélation en double : ${ref.exposed}`, -212, '42712');
     const columns = tableColumnNames(table);
     const rank = sources.push({ exposed: ref.exposed, columns }) - 1;
     return table.data.map(row => {
@@ -108,7 +109,7 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
     if (!join) {
       const other = /^(LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b/i.exec(rest);
       if (other) throw new NotSupportedError(`${other[1].toUpperCase()} JOIN`);
-      return { table: virtual(rows), rest, rewrite: (text, inList) => rewriteRefs(text, sources, inList) };
+      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => rewriteRefs(text, sources, inList, aliases) };
     }
     const ref = parseFromTable(rest.slice(join[0].length));
     if (!ref) throw new NotSupportedError(`Clause FROM '${rest}'`);
