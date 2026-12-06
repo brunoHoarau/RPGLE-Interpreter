@@ -59,7 +59,11 @@ function rewriteRefs(text: string, sources: JoinSource[], inList: boolean, alias
         if (rank < 0) throw new SqlError(`Qualifieur inconnu : ${name}`, -206, '42703');
         length += qualified[0].length;
         if (qualified[1] === '*') {
-          if (!inList || /^\s*AS\b/i.test(rest.slice(length))) throw new SqlError(`${name}.* n'est pas valable ici`, -104, '42601');
+          // corr.* n'est valable qu'en élément entier, de premier niveau, de la liste : ni alias, ni dans une expression, ni ailleurs
+          const before = out.replace(/'(?:[^']|'')*'/g, '');
+          const depth = (before.match(/\(/g)?.length ?? 0) - (before.match(/\)/g)?.length ?? 0);
+          const wholeItem = inList && depth === 0 && /(^|,)\s*$/.test(out) && /^\s*(,|$)/.test(rest.slice(length));
+          if (!wholeItem) throw new SqlError(`${name}.* n'est pas valable ici`, -104, '42601');
           replacement = sources[rank].columns.map(c => internalName(rank, c)).join(', ');
         } else {
           const column = qualified[1].toUpperCase();
