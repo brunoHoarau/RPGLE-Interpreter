@@ -8,10 +8,11 @@ import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import { groupRows } from './group';
 import { parseFromTable, stripQualifier } from './join';
+import { JOIN_TABLE, planFrom } from './join-rows';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import type { OrderKey } from './order';
 import { isReservedSqlWord } from './reserved';
-import { columnNames, getHostVariable, getTable, resultFor } from './support';
+import { columnNames, getHostVariable, getTable, resultFor, tableColumnNames } from './support';
 import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
@@ -23,12 +24,6 @@ export interface SelectPlan { table: TableDefinition; items: string[]; targets: 
 // Colonnes d'une liste de SELECT : celles de la liste, ou toutes celles de la table pour *
 export function selectedColumns(plan: SelectPlan): string[] {
   return plan.items[0] !== '*' ? plan.items : tableColumnNames(plan.table, plan.rows[0]);
-}
-
-// Colonnes d'une table dans l'ordre ; sans définition, celles de la première ligne
-function tableColumnNames(table: TableDefinition, firstRow?: any): string[] {
-  return table.columns.length > 0 ? table.columns.map(c => c.name.toUpperCase())
-    : Object.keys(firstRow ?? table.data[0] ?? {}).map(k => k.toUpperCase());
 }
 
 // Coupe la fin d'un SELECT : [WHERE ...] [ORDER BY ...] [FETCH FIRST n ROWS ONLY] [FOR READ ONLY | FOR FETCH ONLY]
@@ -116,6 +111,13 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const intoAt = findTopLevelWord(sql, 'INTO');
   if (intoAt > fromAt) throw new NotSupportedError('INTO après FROM');
   const intoText = intoAt < 0 ? '' : sql.slice(intoAt + 4, fromAt).trim();
+  // Plusieurs tables : les lignes jointes forment une table virtuelle, sur laquelle le SELECT est analysé comme d'habitude
+  const join = planFrom(tables, sql.slice(fromAt + 4).trim(), hostVars);
+  if (join) {
+    const list = join.rewrite(sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim(), true);
+    const rewritten = `SELECT ${list}${intoText === '' ? '' : ` INTO ${intoText}`} FROM ${JOIN_TABLE} ${join.rewrite(join.rest, false)}`;
+    return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars);
+  }
   const from = parseFromTable(sql.slice(fromAt + 4).trim());
   if (!from) throw new NotSupportedError(`Clause FROM '${sql.slice(fromAt + 4).trim()}'`);
   const after = [from.name, from.name, stripQualifier(from.rest, from)];

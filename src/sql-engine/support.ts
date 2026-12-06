@@ -84,3 +84,9 @@ export function checkColumns(table: TableDefinition, columns: string[], tableNam
     if (!known.has(col)) throw new Error(`Colonne inconnue: ${col}`);
   }
 }
+
+// Colonnes d'une table dans l'ordre ; sans définition, celles de la première ligne
+export function tableColumnNames(table: TableDefinition, firstRow?: any): string[] {
+  return table.columns.length > 0 ? table.columns.map(c => c.name.toUpperCase())
+    : Object.keys(firstRow ?? table.data[0] ?? {}).map(k => k.toUpperCase());
+}
