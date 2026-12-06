@@ -109,18 +109,21 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
   let rows = add(first);
   let rest = first.rest;
   for (;;) {
-    const join = /^(,)\s*|^(?:(INNER)\s+)?(JOIN)\b\s*|^(CROSS)\s+JOIN\b\s*/i.exec(rest);
+    const join = /^(,)\s*|^(?:(INNER|(?:LEFT|RIGHT)(?:\s+OUTER)?)\s+)?(JOIN)\b\s*|^(CROSS)\s+JOIN\b\s*/i.exec(rest);
     if (!join) {
-      const other = /^(LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b/i.exec(rest);
-      if (other) throw new NotSupportedError(`${other[1].toUpperCase()} JOIN`);
+      const other = /^(?:LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b(?:\s+\w+)?/i.exec(rest);
+      if (other) throw new NotSupportedError(`${other[0].toUpperCase()} JOIN`);
       return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => rewriteRefs(text, sources, inList, aliases) };
     }
+    const kind = join[3] === undefined ? 'CROSS' : (join[2]?.split(/\s/)[0].toUpperCase() ?? 'INNER');
     const ref = parseFromTable(rest.slice(join[0].length));
     if (!ref) throw new NotSupportedError(`Clause FROM '${rest}'`);
+    const leftNull = nullRow(sources, 0);   // colonnes des tables déjà jointes, à NULL (RIGHT JOIN)
     const right = add(ref);
+    const rightNull = nullRow(sources, sources.length - 1);   // colonnes de la nouvelle table, à NULL (LEFT JOIN)
     let predicate: ((row: any) => boolean) | undefined;
     rest = ref.rest;
-    if (join[3] !== undefined) {
+    if (kind !== 'CROSS') {
       const on = /^ON\b\s*/i.exec(rest);
       if (!on) throw new NotSupportedError('JOIN sans condition ON (ou avec USING)');
       const end = endOfCondition(rest.slice(on[0].length));
@@ -128,6 +131,26 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
       predicate = compileWhere(condition, virtual([]), hostVars);
       rest = rest.slice(on[0].length + end).trim();
     }
-    rows = rows.flatMap(left => right.map(r => ({ ...left, ...r })).filter(row => !predicate || predicate(row)));
+    const matches = (left: any, r: any): any | undefined => {
+      const row = { ...left, ...r };
+      return !predicate || predicate(row) ? row : undefined;
+    };
+    // ON décide des paires ; une ligne sans paire est conservée, complétée de NULL, par LEFT (gauche) ou RIGHT (droite)
+    if (kind === 'RIGHT') {
+      rows = right.flatMap(r => {
+        const pairs = rows.flatMap(left => matches(left, r) ?? []);
+        return pairs.length > 0 ? pairs : [{ ...leftNull, ...r }];
+      });
+    } else {
+      rows = rows.flatMap(left => {
+        const pairs = right.flatMap(r => matches(left, r) ?? []);
+        return pairs.length > 0 || kind !== 'LEFT' ? pairs : [{ ...left, ...rightNull }];
+      });
+    }
   }
+}
+
+// Ligne dont toutes les colonnes des tables de rang >= from sont NULL (côté non apparié d'une jointure externe)
+function nullRow(sources: JoinSource[], from: number): any {
+  return Object.fromEntries(sources.flatMap((s, rank) => rank < from ? [] : s.columns.map(c => [internalName(rank, c), null])));
 }
