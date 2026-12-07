@@ -32,7 +32,3 @@ test('qualifieur inconnu : -206', () => {
 test('un littéral texte contenant "c." n\'est pas touché', () => {
   assert.deepEqual(run(HEAD + `exec sql select c.name into :nm from customers c where c.city = 'c.x' or c.id = 1; dsply %trim(nm);`, customersContext()), ['Dupont']);
 });
-
-test('FROM schema.table : refus explicite (pas de catalogue multi-schémas)', () => {
-  assert.throws(() => sql(`select name into :nm from bibli.customers where id = 1`), /schéma.*pas encore support/i);
-});

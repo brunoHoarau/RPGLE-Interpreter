@@ -9,13 +9,12 @@ export interface FromTable { name: string; exposed: string; hasAlias: boolean; r
 
 // "table [[AS] alias] reste" : le nom exposé est l'alias s'il y en a un (il masque alors le nom de la table)
 export function parseFromTable(text: string): FromTable | undefined {
-  if (/^\w+\s*[./]\s*\w/.test(text)) throw new NotSupportedError(`Table qualifiée par un schéma ou une bibliothèque '${text.split(/\s/)[0]}'`);
-  const m = /^(\w+)(?:\s+AS\s+(\w+)|\s+(\w+))?\s*(.*)$/is.exec(text);
+  const m = /^(\w+(?:\s*[./]\s*\w+)?)(?:\s+AS\s+(\w+)|\s+(\w+))?\s*(.*)$/is.exec(text);
   if (!m) return undefined;
   const alias = m[2] ?? (m[3] !== undefined && !NOT_AN_ALIAS.test(m[3]) ? m[3] : undefined);
   // Un mot de clause pris à tort pour un alias (m[3]) fait partie du reste
   const rest = m[2] === undefined && m[3] !== undefined && alias === undefined ? `${m[3]} ${m[4]}`.trim() : m[4];
-  return { name: m[1], exposed: (alias ?? m[1]).toUpperCase(), hasAlias: alias !== undefined, rest };
+  return { name: m[1], exposed: (alias ?? m[1].replace(/^.*[./]/, '')).toUpperCase(), hasAlias: alias !== undefined, rest };
 }
 
 // Retire le qualifieur "exposé." des colonnes (hors littéraux) ; un autre qualifieur (nom masqué par l'alias, inconnu) : -206

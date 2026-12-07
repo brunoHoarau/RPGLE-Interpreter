@@ -82,9 +82,8 @@ test('erreurs DB2 : colonne hors GROUP BY (-122), HAVING sur colonne non groupé
   assert.deepEqual(one('select cat, count(*) into :c, :n from art having count(*) > 1'), ['-122', '42803']);   // HAVING seul = GROUP BY sans colonne
 });
 
-test('refus : GROUP BY sur une expression ou un numéro, DISTINCT', () => {
-  for (const statement of ['select count(*) into :n from art group by upper(cat)', 'select count(*) into :n from art group by 1',
-    'select distinct cat from art group by cat']) {
+test('refus : GROUP BY sur une expression ou un numéro', () => {
+  for (const statement of ['select count(*) into :n from art group by upper(cat)', 'select count(*) into :n from art group by 1']) {
     assert.throws(() => run(HEAD + `exec sql ${statement};`, art(ROWS())), /pas encore support/i, statement);
   }
 });

@@ -2,7 +2,9 @@
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { planSelect, selectedColumns } from './select';
-import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
+import { findTopLevelWord, splitTopLevel } from './text';
+import { assignRow, parseIntoTargets } from './into';
+import type { IntoTarget } from './into';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError, SqlProgramError } from './types';
 
@@ -87,10 +89,7 @@ export class Cursors {
     const m = /^(\w+)\s+INTO\s+(.+)$/i.exec(rest);
     if (!m) throw new NotSupportedError(`FETCH '${rest}' (seul FETCH [NEXT] [FROM] curseur INTO :variables est géré)`);
     const name = this.known(m[1]);
-    const targets = splitTopLevel(m[2], ',').map(v => v.trim());
-    for (const target of targets) {
-      if (!target.startsWith(':') || !HOST_NAME.test(target.slice(1))) throw new NotSupportedError(`INTO '${target}'`);
-    }
+    const targets = parseIntoTargets(m[2]);
     const state = this.open.get(name);
     if (!state) throw new SqlError(`Curseur ${name} non ouvert`, -501, '24501');
     if (state.position + 1 >= state.rows.length) {
@@ -98,16 +97,14 @@ export class Cursors {
       return { rows: [], rowCount: 0, sqlCode: 100, sqlState: '02000' };
     }
     // Une seule cible qui est une structure de données : ses sous-zones, dans l'ordre, reçoivent les colonnes
-    const dsFields = targets.length === 1 ? hostVars.fields?.(targets[0].slice(1).toLowerCase()) : undefined;
-    const names = dsFields ? dsFields.map(f => `${targets[0].slice(1).toLowerCase()}.${f.toLowerCase()}`) : targets.map(t => t.slice(1).toLowerCase());
-    if (names.length !== state.columns.length) {
-      throw new SqlError(`FETCH : ${state.columns.length} colonne(s) pour ${names.length} variable(s) hôte(s)`, -313, '07001');
+    const dsFields = targets.length === 1 ? hostVars.fields?.(targets[0].name) : undefined;
+    const into: IntoTarget[] = dsFields ? dsFields.map(f => ({ name: `${targets[0].name}.${f.toLowerCase()}` })) : targets;
+    if (into.length !== state.columns.length) {
+      throw new SqlError(`FETCH : ${state.columns.length} colonne(s) pour ${into.length} variable(s) hôte(s)`, -313, '07001');
     }
     const row = state.rows[state.position + 1];
-    const nullAt = row.findIndex(v => v === null || v === undefined);
-    if (nullAt >= 0) throw new SqlError(`Valeur NULL de ${state.columns[nullAt]} sans variable indicatrice`, -305, '22002');
+    assignRow(into, state.columns, row, hostVars);
     state.position += 1;
-    names.forEach((target, i) => hostVars.set(target, row[i]));
     return ok(1);
   }
 }

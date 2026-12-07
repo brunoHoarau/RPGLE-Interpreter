@@ -13,13 +13,15 @@ import { parseFetchFirst, parseOrderBy, sortRows } from './order';
 import type { OrderKey } from './order';
 import { isReservedSqlWord } from './reserved';
 import { columnNames, getHostVariable, getTable, resultFor, tableColumnNames } from './support';
-import { HOST_NAME, findTopLevelWord, splitTopLevel } from './text';
+import { findTopLevelWord, splitTopLevel } from './text';
+import { assignRow, parseIntoTargets } from './into';
+import type { IntoTarget } from './into';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
 
 // Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
-export interface SelectPlan { table: TableDefinition; items: string[]; targets: string[]; hasInto: boolean; rows: any[] }
+export interface SelectPlan { table: TableDefinition; items: string[]; targets: IntoTarget[]; hasInto: boolean; rows: any[] }
 
 // Colonnes d'une liste de SELECT : celles de la liste, ou toutes celles de la table pour *
 export function selectedColumns(plan: SelectPlan): string[] {
@@ -104,7 +106,25 @@ function sortWithExpressions(rows: any[], keys: OrderKey[], known: Set<string>, 
   });
 }
 
-export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SelectPlan {
+// DISTINCT : une seule ligne par combinaison de valeurs sélectionnées (les NULL sont égaux entre eux), la première rencontrée
+function distinctRows(plan: SelectPlan): any[] {
+  const seen = new Set<string>();
+  const columns = selectedColumns(plan);
+  return plan.rows.filter(row => {
+    const key = JSON.stringify(columns.map(col => {
+      const actual = Object.keys(row).find(k => k.toUpperCase() === col.toUpperCase());
+      return actual === undefined ? null : row[actual];
+    }));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables, distinct = false): SelectPlan {
+  // SELECT DISTINCT | ALL : le quantificateur est retiré, DISTINCT s'appliquera avant FETCH FIRST
+  const quantifier = /^SELECT\s+(DISTINCT|ALL)\s+/i.exec(sql);
+  if (quantifier) return planSelect(tables, `SELECT ${sql.slice(quantifier[0].length)}`, hostVars, quantifier[1].toUpperCase() === 'DISTINCT');
   // 1. Découpe : SELECT liste [INTO variables] FROM table [WHERE ...] [ORDER BY ...] [FETCH FIRST ...]
   const fromAt = findTopLevelWord(sql, 'FROM');
   if (fromAt < 0) throw new NotSupportedError('SELECT sans FROM');
@@ -115,7 +135,6 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const join = planFrom(tables, sql.slice(fromAt + 4).trim(), hostVars);
   if (join) {
     const rawList = sql.slice(6, intoAt < 0 ? fromAt : intoAt).trim();
-    if (/^(DISTINCT|ALL)\b/i.test(rawList)) throw new NotSupportedError(`SELECT ${rawList.split(/\s/)[0].toUpperCase()}`);
     const aliases = new Set([...rawList.matchAll(/\bAS\s+([A-Za-z_][\w$#@]*)/gi)].map(m => m[1].toUpperCase()));
     // ORDER BY : un nom nu est d'abord cherché parmi les alias de la liste, puis parmi les colonnes des tables
     const orderAt = findTopLevelWord(join.rest, 'ORDER');
@@ -123,7 +142,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
       : `${join.rewrite(join.rest.slice(0, orderAt), false)} ${join.rewrite(join.rest.slice(orderAt), false, aliases)}`;
     const rewritten = `SELECT ${join.rewrite(rawList, true)}${intoText === '' ? '' : ` INTO ${intoText}`} FROM ${JOIN_TABLE} ${tail}`;
     try {
-      return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars);
+      return planSelect({ ...tables, [JOIN_TABLE]: join.table }, rewritten, hostVars, distinct);
     } catch (error) {
       join.explain(error);
       throw error;
@@ -145,12 +164,11 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const aggregates = rawItems.map(c => parseAggregate(c));
   const items = rawItems.map((c, i) => aggregates[i]?.text ?? c.toUpperCase());
   // Ni * ni colonne ni agrégat : expression (fonctions, ||, calcul), évaluée ligne par ligne plus bas
-  const isExpression = items.map((item, i) => item !== '*' && !/^\w+$/.test(item) && !aggregates[i]);
-  const targets = intoAt < 0 ? [] : splitTopLevel(intoText, ',').map(v => v.trim());
+  const isExpression = items.map((item, i) => item !== '*' && (!/^\w+$/.test(item) || /^\d+$/.test(item)) && !aggregates[i]);
+  const targets = intoAt < 0 ? [] : parseIntoTargets(intoText);
   for (const target of targets) {
-    if (!target.startsWith(':') || !HOST_NAME.test(target.slice(1))) throw new NotSupportedError(`INTO '${target}'`);
     // IBM remplit les sous-champs d'une DS entière : non simulé
-    if (isDataStructure(hostVars.get(target.slice(1).toLowerCase()))) throw new NotSupportedError(`INTO d'une structure de données entière '${target}'`);
+    if (isDataStructure(hostVars.get(target.name))) throw new NotSupportedError(`INTO d'une structure de données entière ':${target.name}'`);
   }
 
   // 2. Table, filtrage WHERE, tri, limite
@@ -177,6 +195,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
     const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);
     plan.rows = sortWithExpressions(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), known), known, hostVars);
   }
+  if (distinct) plan.rows = distinctRows(plan);
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
   return plan;
 }
@@ -196,17 +215,13 @@ export function executeSelect(tables: { [name: string]: TableDefinition }, sql: 
     }
     if (rows.length > 1) throw new SqlError('SELECT INTO : plusieurs lignes trouvées', -811, '21000');
 
-    // Toutes les colonnes sont validées, puis les NULL repérés (SQLCOD -305), avant d'affecter quoi que ce soit
+    // Toutes les colonnes sont validées, puis les NULL repérés (SQLCOD -305 sans indicateur), avant d'affecter quoi que ce soit
     const values = selected.map(targetCol => {
       const actualCol = Object.keys(firstRow).find(k => k.toUpperCase() === targetCol);
       if (actualCol === undefined) throw new Error(`Colonne inconnue: ${targetCol}`);
       return firstRow[actualCol];
     });
-    const nullAt = values.findIndex(v => v === null || v === undefined);
-    if (nullAt >= 0) {
-      throw new SqlError(`Valeur NULL de ${selected[nullAt]} sans variable indicatrice`, -305, '22002');
-    }
-    targets.forEach((target, idx) => hostVars.set(target.slice(1).toLowerCase(), values[idx]));
+    assignRow(targets, selected, values, hostVars);
   }
 
   return resultFor(rows, rows.length);

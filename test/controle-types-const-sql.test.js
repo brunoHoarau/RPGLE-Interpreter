@@ -83,9 +83,9 @@ test('SQL : expression non supportée, le programme s\'arrête', () => {
   }
 });
 
-test('SQL : une vraie erreur SQL reste un SQLCOD négatif', () => {
+test('SQL : une vraie erreur SQL (table inconnue, -204) reste un SQLCOD négatif', () => {
   const out = runRaw(`exec sql update inconnue set a = 1 where b = 2; dsply 'apres';`, customersContext());
-  assert.ok(out.some(l => /SQLCOD=-1/.test(l)));
+  assert.ok(out.some(l => /SQLCOD=-204/.test(l)));
   assert.ok(out.some(l => /apres/.test(l)));
 });
 

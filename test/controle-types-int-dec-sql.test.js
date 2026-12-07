@@ -93,7 +93,6 @@ test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER
     'merge into customers using x on 1 = 1',
     'select cast(name as varchar(10)) into :s from customers',
     'select name from customers group by name having name like (select 1)',
-    'select distinct name into :s from customers',
     'select name into :s from customers where name sounds like \'D\'',
     'select name into :s from customers where id in (select id from customers)',
     'select name into :s from customers where cast(name as varchar(10)) = \'DUPONT\'',
