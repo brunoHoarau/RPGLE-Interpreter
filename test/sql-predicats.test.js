@@ -73,12 +73,6 @@ test('NOT BETWEEN et AND ensuite dans la condition', () => {
   assert.deepEqual(names(ctx), ['Martin', 'Bernard']);
 });
 
-test('IN avec une sous-requête reste refusé', () => {
-  const ctx = customersContext();
-  assert.throws(() => run(`exec sql delete from customers where id in (select id from customers);`, ctx), /pas encore support/i);
-  assert.equal(ctx.tables.CUSTOMERS.data.length, 3);
-});
-
 test('SELECT INTO avec LIKE dans WHERE', () => {
   const ctx = customersContext();
   const out = run(`

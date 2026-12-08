@@ -8,7 +8,7 @@ import { aggregateRow, parseAggregate } from './aggregate';
 import type { Aggregate } from './aggregate';
 import { sortRows } from './order';
 import type { OrderKey } from './order';
-import { splitTopLevel } from './text';
+import { mapOutsideSubqueries, splitTopLevel } from './text';
 import type { HostVariables } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
@@ -32,6 +32,7 @@ export interface GroupQuery {
   orderBy?: string;
   known: Set<string>;                // colonnes connues de la table
   hostVars: HostVariables;
+  tables: { [name: string]: TableDefinition };
 }
 
 function parseGroupBy(text: string, known: Set<string>): string[] {
@@ -84,13 +85,15 @@ export function groupRows(q: GroupQuery): any[] {
   const placeholders = new Map<string, string>();
   let having: string | undefined;
   if (q.having !== undefined) {
-    having = q.having.replace(AGGREGATE_IN_TEXT, found => {
+    having = mapOutsideSubqueries(q.having, chunk => chunk.replace(AGGREGATE_IN_TEXT, found => {
       const aggregate = parseAggregate(found)!;
       add(aggregate);
       if (!placeholders.has(aggregate.text)) placeholders.set(aggregate.text, `AGG${placeholders.size}`);
       return placeholders.get(aggregate.text)!;
-    });
-    const outsideStrings = having.split(/('(?:[^']|'')*')/).filter((_, i) => i % 2 === 0).join(' ');
+    }));
+    const outside: string[] = [];   // texte hors sous-requêtes : leurs colonnes sont celles de la sous-requête
+    mapOutsideSubqueries(having, chunk => { outside.push(chunk); return chunk; });
+    const outsideStrings = outside.join(' ').split(/('(?:[^']|'')*')/).filter((_, i) => i % 2 === 0).join(' ');
     for (const [word] of outsideStrings.matchAll(/:?\b[A-Za-z_$#@][\w$#@]*/g)) {
       const name = word.toUpperCase();
       if (word.startsWith(':') || KEYWORDS.has(name) || /^AGG\d+$/.test(name)) continue;
@@ -117,7 +120,7 @@ export function groupRows(q: GroupQuery): any[] {
     const holder: TableDefinition = { columns: [...groupColumns, ...placeholders.values()].map(name => ({ name, type: 'AUTO' })), data: [] };
     const asRow = (result: any) => ({ ...result, ...Object.fromEntries([...placeholders].map(([text, name]) => [name, result[text]])) });
     holder.data = results.map(asRow);
-    const holds = compileWhere(having, holder, q.hostVars);
+    const holds = compileWhere(having, holder, q.hostVars, q.tables);
     kept = results.filter((_, i) => holds(holder.data[i]));
   }
   // Sans ORDER BY, l'ordre des groupes n'est pas garanti par DB2 for i : ordre croissant des colonnes de groupe (écrivez ORDER BY)

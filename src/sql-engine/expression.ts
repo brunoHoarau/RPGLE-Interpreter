@@ -13,13 +13,19 @@ export type SqlExpr =
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
-  | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean }
+  | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
+  | { kind: 'subquery'; sub: Subquery }                                                      // sous-requête scalaire
+  | { kind: 'exists'; sub: Subquery }
+  | { kind: 'quantified'; op: string; quant: 'ANY' | 'ALL'; left: SqlExpr; sub: Subquery }
   | { kind: 'between'; operand: SqlExpr; low: SqlExpr; high: SqlExpr; negated: boolean }
   | { kind: 'case'; operand?: SqlExpr; whens: { when: SqlExpr; then: SqlExpr }[]; else?: SqlExpr };   // CASE recherché (sans operand) ou simple
 
+// Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
+export type Subquery = { sql: string; values?: (string | number | boolean | null)[] };
+
 export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr };
 
-type Token =
+type Token = { start?: number } & (
   | { kind: 'string'; value: string }
   | { kind: 'number'; value: number }
   | { kind: 'host'; name: string }
@@ -27,7 +33,7 @@ type Token =
   | { kind: 'op'; value: string }
   | { kind: 'lparen' }
   | { kind: 'rparen' }
-  | { kind: 'comma' };
+  | { kind: 'comma' });
 
 function tokenize(text: string): Token[] {
   const tokens: Token[] = [];
@@ -35,6 +41,8 @@ function tokenize(text: string): Token[] {
   while (i < text.length) {
     const rest = text.slice(i);
     const ch = text[i];
+    const before = tokens.length;
+    const startAt = i;
     let m: RegExpMatchArray | null;
     if (/\s/.test(ch)) {
       i++;
@@ -77,6 +85,7 @@ function tokenize(text: string): Token[] {
     } else {
       throw new NotSupportedError(`Caractère '${ch}' dans l'expression SQL : ${text}`);
     }
+    if (tokens.length > before) tokens[before].start = startAt;
   }
   return tokens;
 }
@@ -108,6 +117,23 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   const expect = (kind: 'lparen' | 'rparen') => {
     if (peek()?.kind !== kind) unsupported();
     pos++;
+  };
+  // À la parenthèse ouvrante d'un (SELECT ...) : renvoie le texte de la sous-requête et se place après la parenthèse fermante
+  const isSelectAhead = () => {
+    const next = tokens[pos + 1];
+    return peek()?.kind === 'lparen' && next?.kind === 'word' && next.value.toUpperCase() === 'SELECT';
+  };
+  const takeSubquery = (): Subquery => {
+    const from = tokens[pos + 1].start!;
+    let depth = 0;
+    for (let i = pos; i < tokens.length; i++) {
+      if (tokens[i].kind === 'lparen') depth++;
+      if (tokens[i].kind === 'rparen' && --depth === 0) {
+        pos = i + 1;
+        return { sql: text.slice(from, tokens[i].start).trim() };
+      }
+    }
+    return unsupported();
   };
   const takeOp = () => (tokens[pos++] as { value: string }).value;
 
@@ -161,6 +187,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     }
     if (isWord('IN')) {
       pos++;
+      if (isSelectAhead()) return { kind: 'in', operand: left, list: [], negated, sub: takeSubquery() };
       expect('lparen');
       const list = [parseAdditive()];
       while (peek()?.kind === 'comma') {
@@ -181,6 +208,12 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     const t = peek();
     if (t?.kind === 'op' && COMPARISONS.has(t.value)) {
       pos++;
+      const quant = isWord('ANY') || isWord('SOME') ? 'ANY' : isWord('ALL') ? 'ALL' : undefined;
+      if (quant && tokens[pos + 1]?.kind === 'lparen') {
+        pos++;
+        if (!isSelectAhead()) unsupported();
+        return { kind: 'quantified', op: t.value, quant, left, sub: takeSubquery() };
+      }
       return { kind: 'binary', op: t.value, left, right: parseAdditive() };
     }
     return left;
@@ -288,6 +321,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       pos++;
       return { kind: 'host', name: t.name };
     }
+    if (isSelectAhead()) return { kind: 'subquery', sub: takeSubquery() };
     if (t.kind === 'lparen') {
       pos++;
       const inner = parseOr();
@@ -299,6 +333,11 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       if (name === 'NULL') {
         pos++;
         return { kind: 'literal', value: null };
+      }
+      if (name === 'EXISTS' && tokens[pos + 1]?.kind === 'lparen') {
+        pos++;
+        if (!isSelectAhead()) unsupported();
+        return { kind: 'exists', sub: takeSubquery() };
       }
       if (tokens[pos + 1]?.kind === 'lparen') return parseCall(name);
       if (name === 'CASE') return parseCase();
@@ -323,6 +362,7 @@ export function childrenOf(e: SqlExpr): SqlExpr[] {
     case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
     case 'in': return [e.operand, ...e.list];
+    case 'quantified': return [e.left];
     case 'between': return [e.operand, e.low, e.high];
     case 'case': return [...(e.operand ? [e.operand] : []), ...e.whens.flatMap(w => [w.when, w.then]), ...(e.else ? [e.else] : [])];
     default: return [];

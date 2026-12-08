@@ -91,3 +91,27 @@ export function findClosingParen(text: string, from: number): number {
   }
   return -1;
 }
+
+// Applique `fn` au texte situé hors des sous-requêtes `(SELECT ...)` ; les sous-requêtes sont conservées telles quelles.
+export function mapOutsideSubqueries(text: string, fn: (chunk: string) => string): string {
+  let out = '';
+  let from = 0;
+  const open = /\(\s*SELECT\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = open.exec(text)) !== null) {
+    if (m.index < from) continue;
+    let depth = 0;
+    let inString = false;
+    let end = text.length;
+    for (let i = m.index; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) { if (ch === "'") inString = false; }   // une quote doublée referme puis rouvre la chaîne
+      else if (ch === "'") inString = true;
+      else if (ch === '(') depth++;
+      else if (ch === ')' && --depth === 0) { end = i + 1; break; }
+    }
+    out += fn(text.slice(from, m.index)) + text.slice(m.index, end);
+    from = end;
+  }
+  return out + fn(text.slice(from));
+}

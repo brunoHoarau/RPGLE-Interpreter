@@ -67,8 +67,15 @@ test('TRIM avec BOTH/LEADING/TRAILING, caractère et FROM', () => {
     { kind: 'call', name: 'TRIM', args: [col('CODE')], trimMode: 'TRAILING' });
 });
 
+test('sous-requêtes : texte conservé, non évalué', () => {
+  assert.deepEqual(parseExpression('(select 1 from t)'), { kind: 'subquery', sub: { sql: 'select 1 from t' } });
+  assert.deepEqual(parseExpression('exists (select 1 from t where (a = 1))'), { kind: 'exists', sub: { sql: 'select 1 from t where (a = 1)' } });
+  assert.deepEqual(parseExpression('a not in (select b from t)'), { kind: 'in', operand: col('A'), list: [], negated: true, sub: { sql: 'select b from t' } });
+  assert.deepEqual(parseExpression('a >= all (select b from t)'), { kind: 'quantified', op: '>=', quant: 'ALL', left: col('A'), sub: { sql: 'select b from t' } });
+  assert.deepEqual(parseExpression('a = some (select b from t)').quant, 'ANY');
+});
+
 test('constructions non supportées refusées explicitement', () => {
-  assert.throws(() => parseExpression('(select 1)'), /pas encore supporté/);
   assert.throws(() => parseExpression('current date'), /pas encore supporté/);
   assert.throws(() => parseExpression('a +'), /près de fin/);
   assert.throws(() => parseExpression('a b'), /près de 'b'/);

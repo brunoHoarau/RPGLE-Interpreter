@@ -5,12 +5,14 @@ import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import { columnNames, getHostVariable } from './support';
+import { resolveSubqueries } from './subquery';
 import type { HostVariables } from './types';
 
 // Analyse la clause une seule fois et renvoie un prédicat par ligne.
 // Toute construction non reconnue lève une erreur : une condition mal comprise
 // ne doit jamais sélectionner (et donc modifier ou supprimer) toutes les lignes.
-export function compileWhere(clause: string, table: TableDefinition, hostVars: HostVariables): (row: any) => boolean {
+// `tables` : tables accessibles aux sous-requêtes ; sans lui, une sous-requête est refusée.
+export function compileWhere(clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }): (row: any) => boolean {
   const known = columnNames(table);
   const expr = parseExpression(clause, known);
   const check = (e: SqlExpr): void => {
@@ -19,6 +21,7 @@ export function compileWhere(clause: string, table: TableDefinition, hostVars: H
     childrenOf(e).forEach(check);
   };
   check(expr);
+  resolveSubqueries(expr, tables, hostVars);
   return (row: any) => {
     const value = evaluateExpression(expr, row, hostVars);
     if (value !== null && typeof value !== 'boolean') throw new NotSupportedError(`Clause WHERE non booléenne : ${clause}`);

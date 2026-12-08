@@ -59,7 +59,7 @@ export function executeUpdate(tables: { [name: string]: TableDefinition }, sql: 
   const setClause = whereAt < 0 ? rest : rest.slice(0, whereAt);
   const targets = whereAt < 0
     ? [...table.data]
-    : table.data.filter(compileWhere(rest.slice(whereAt + 5), table, hostVars));
+    : table.data.filter(compileWhere(rest.slice(whereAt + 5), table, hostVars, tables));
   const known = columnNames(table);
   const assignments = splitTopLevel(setClause, ',').map(assign => {
     const eq = splitTopLevel(assign, '=');
@@ -107,7 +107,7 @@ export function executeDelete(tables: { [name: string]: TableDefinition }, sql: 
   const before = table.data.length;
   const locked = () => new NotSupportedError("DELETE SQL d'un enregistrement verrouillé par une lecture native");
   if (match[2]) {
-    const matches = compileWhere(match[2], table, hostVars);
+    const matches = compileWhere(match[2], table, hostVars, tables);
     if (table.data.some((row: any) => table.locks?.has(row) && matches(row))) throw locked();
     table.data = table.data.filter((row: any) => !matches(row));
   } else {

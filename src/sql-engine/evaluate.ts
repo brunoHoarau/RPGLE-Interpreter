@@ -1,7 +1,7 @@
 // Évaluateur d'expressions SQL (AST de expression.ts) : logique ternaire, fonctions scalaires Db2 for i.
 // Une valeur est une chaîne, un nombre, un booléen (prédicat) ou null (NULL / inconnu).
 import { NotSupportedError } from '../errors';
-import type { SqlExpr, CallExpr } from './expression';
+import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
@@ -75,11 +75,13 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'in': {
       const value = ev(expr.operand);
+      const items = expr.sub ? resolved(expr.sub) : expr.list.map(ev);
+      if (items.length === 0 && expr.sub) return expr.negated;   // ensemble vide : IN est faux même pour NULL
       if (isNull(value)) return null;
       // x IN (...) vaut « = ANY » ; NOT IN en est la négation ternaire
       let unknown = false;
       let found = false;
-      for (const item of expr.list.map(ev)) {
+      for (const item of items) {
         if (isNull(item)) unknown = true;
         else if (compare(value, '=', item)) { found = true; break; }
       }
@@ -95,6 +97,9 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return result === null ? null : result !== expr.negated;
     }
     case 'call': return callFunction(expr, ev);
+    case 'subquery': return resolved(expr.sub)[0] ?? null;
+    case 'exists': return resolved(expr.sub).length > 0;
+    case 'quantified': return quantified(expr.op, expr.quant, ev(expr.left), resolved(expr.sub));
     case 'case': {
       // Les WHEN sont évalués dans l'ordre ; seule la branche retenue est évaluée, NULL sans ELSE
       const operand = expr.operand ? ev(expr.operand) : undefined;
@@ -106,6 +111,24 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return expr.else ? ev(expr.else) : null;
     }
   }
+}
+
+// Valeurs d'une sous-requête, calculées avant le balayage des lignes (subquery.ts)
+function resolved(sub: Subquery): SqlValue[] {
+  if (!sub.values) throw new Error(`Sous-requête non résolue : ${sub.sql}`);
+  return sub.values;
+}
+
+// x op ANY|SOME (...) : vrai si une comparaison l'est ; x op ALL (...) : vrai si toutes le sont (ensemble vide : ANY faux, ALL vrai)
+function quantified(op: string, quant: 'ANY' | 'ALL', left: SqlValue, values: SqlValue[]): SqlValue {
+  let unknown = false;
+  for (const item of values) {
+    if (isNull(left) || isNull(item)) { unknown = true; continue; }
+    const hit = compare(left, op, item);
+    if (quant === 'ANY' && hit) return true;
+    if (quant === 'ALL' && !hit) return false;
+  }
+  return unknown ? null : quant === 'ALL';
 }
 
 function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlValue {

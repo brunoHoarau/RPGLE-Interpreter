@@ -11,6 +11,9 @@ import type { HostVariables } from './types';
 export function compileValue(text: string, columns: Set<string> | null): (row: any, hostVars: HostVariables) => any {
   const expr = parseExpression(text, columns);
   const check = (e: SqlExpr): void => {
+    if (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || (e.kind === 'in' && e.sub)) {
+      throw new NotSupportedError(`Sous-requête dans une expression de valeur '${text.trim()}'`);
+    }
     if (e.kind === 'column') {
       if (!columns) throw new NotSupportedError(`Expression SQL '${text.trim()}'`);
       if (!columns.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);

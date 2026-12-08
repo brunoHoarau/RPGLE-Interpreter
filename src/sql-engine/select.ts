@@ -19,6 +19,7 @@ import type { IntoTarget } from './into';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
+import { resolveSubqueries } from './subquery';
 
 // Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
 export interface SelectPlan { table: TableDefinition; items: string[]; targets: IntoTarget[]; hasInto: boolean; rows: any[] }
@@ -69,12 +70,13 @@ function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables
 }
 
 // Ajoute à chaque ligne les colonnes calculées (clé : l'alias AS, sinon EXPRn où n est le rang dans la liste)
-function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables): any[] {
+function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables, tables: { [name: string]: TableDefinition }): any[] {
   const computed = rawItems.flatMap((raw, i) => {
     if (!isExpression[i]) return [];
     const alias = /^(.*\S)\s+AS\s+([A-Za-z_][\w$#@]*)$/is.exec(raw);
     const expr = parseExpression(alias ? alias[1] : raw, known);
     checkExpression(expr, known, hostVars);
+    resolveSubqueries(expr, tables, hostVars);
     items[i] = alias ? alias[2].toUpperCase() : `EXPR${i + 1}`;
     return [{ key: items[i], expr }];
   });
@@ -179,17 +181,17 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
     if (item !== '*' && !aggregates[i] && !isExpression[i] && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   let rows = [...table.data];
-  if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars));
+  if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars, tables));
   if (isExpression.includes(true)) {
     if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
       throw new NotSupportedError(`Expression dans la liste d'un SELECT avec agrégat ou GROUP BY '${listText}'`);
     }
-    rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars);
+    rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables);
   }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
   if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
     // Groupes (GROUP BY, HAVING, agrégats) : une ligne par groupe ; sans GROUP BY, un seul groupe, toujours présent
-    plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars });
+    plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars, tables });
   } else if (parts.orderBy !== undefined) {
     // Les colonnes calculées de la liste (alias) sont des clés de tri valables
     const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);
