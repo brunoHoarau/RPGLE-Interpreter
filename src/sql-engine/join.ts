@@ -3,7 +3,7 @@ import { NotSupportedError } from '../errors';
 import { SqlError } from './types';
 
 // Mots qui suivent une table dans un FROM et ne sont donc pas un alias
-const NOT_AN_ALIAS = /^(WHERE|GROUP|HAVING|ORDER|FETCH|FOR|WITH|OPTIMIZE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|EXCEPTION|UNION|EXCEPT|INTERSECT|ON|USING)$/i;
+export const NOT_AN_ALIAS = /^(WHERE|GROUP|HAVING|ORDER|FETCH|FOR|WITH|OPTIMIZE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|EXCEPTION|UNION|EXCEPT|INTERSECT|ON|USING)$/i;
 
 export interface FromTable { name: string; exposed: string; hasAlias: boolean; rest: string }
 

@@ -3,6 +3,7 @@ import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { parseAggregate } from './aggregate';
+import { materializeDerived } from './derived';
 import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
@@ -133,6 +134,12 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const intoAt = findTopLevelWord(sql, 'INTO');
   if (intoAt > fromAt) throw new NotSupportedError('INTO après FROM');
   const intoText = intoAt < 0 ? '' : sql.slice(intoAt + 4, fromAt).trim();
+  // Table dérivée (FROM (SELECT ...) corr) : exécutée d'abord, remplacée par une table temporaire
+  const derived = materializeDerived(tables, sql.slice(fromAt + 4).trim(), (all, inner) => {
+    const plan = planSelect(all, inner, hostVars);
+    return { columns: selectedColumns(plan), rows: plan.rows };
+  });
+  if (derived) return planSelect(derived.tables, `${sql.slice(0, fromAt + 4)} ${derived.from}`, hostVars, distinct);
   // Plusieurs tables : les lignes jointes forment une table virtuelle, sur laquelle le SELECT est analysé comme d'habitude
   const join = planFrom(tables, sql.slice(fromAt + 4).trim(), hostVars);
   if (join) {
@@ -185,7 +192,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const grouped = parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined) || rawItems.some(hasAggregate);
   if (isExpression.includes(true)) {
     // Groupé : les expressions sont évaluées par groupRows ; seule leur clé de sortie (alias AS, sinon EXPRn) est fixée ici
-    if (grouped) isExpression.forEach((isExpr, i) => { if (isExpr) items[i] = /sASs+([A-Za-z_][w$#@]*)$/i.exec(rawItems[i])?.[1].toUpperCase() ?? `EXPR${i + 1}`; });
+    if (grouped) isExpression.forEach((isExpr, i) => { if (isExpr) items[i] = /\sAS\s+([A-Za-z_][\w$#@]*)$/i.exec(rawItems[i])?.[1].toUpperCase() ?? `EXPR${i + 1}`; });
     else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables);
   }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };

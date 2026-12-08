@@ -27,9 +27,8 @@ test('JOIN sans ON, USING, ON avec CROSS JOIN', () => {
   refused(`select c.name into :nm from customers c cross join orders o on 1 = 1`);
 });
 
-test('jointure entre parenthèses, sous-requête dans FROM', () => {
+test('jointure entre parenthèses', () => {
   refused(`select c.name into :nm from (customers c join orders o on c.id = o.custid)`);
-  refused(`select c.name into :nm from customers c join (select * from orders) o on c.id = o.custid`);
 });
 
 test('UPDATE et DELETE avec jointure ou alias de table', () => {
