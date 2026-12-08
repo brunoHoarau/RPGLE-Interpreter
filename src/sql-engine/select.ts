@@ -71,13 +71,13 @@ function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables
 }
 
 // Ajoute à chaque ligne les colonnes calculées (clé : l'alias AS, sinon EXPRn où n est le rang dans la liste)
-function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables, tables: { [name: string]: TableDefinition }): any[] {
+function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables, tables: { [name: string]: TableDefinition }, exposed: string): any[] {
   const computed = rawItems.flatMap((raw, i) => {
     if (!isExpression[i]) return [];
     const alias = /^(.*\S)\s+AS\s+([A-Za-z_][\w$#@]*)$/is.exec(raw);
     const expr = parseExpression(alias ? alias[1] : raw, known);
     checkExpression(expr, known, hostVars);
-    resolveSubqueries(expr, tables, hostVars);
+    resolveSubqueries(expr, tables, hostVars, { exposed, columns: known });
     items[i] = alias ? alias[2].toUpperCase() : `EXPR${i + 1}`;
     return [{ key: items[i], expr }];
   });
@@ -188,12 +188,12 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
     if (item !== '*' && !aggregates[i] && !isExpression[i] && isReservedSqlWord(item, knownColumns)) throw new NotSupportedError(`Liste de SELECT '${item}'`);
   }
   let rows = [...table.data];
-  if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars, tables));
+  if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars, tables, from.exposed));
   const grouped = parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined) || rawItems.some(hasAggregate);
   if (isExpression.includes(true)) {
     // Groupé : les expressions sont évaluées par groupRows ; seule leur clé de sortie (alias AS, sinon EXPRn) est fixée ici
     if (grouped) isExpression.forEach((isExpr, i) => { if (isExpr) items[i] = /\sAS\s+([A-Za-z_][\w$#@]*)$/i.exec(rawItems[i])?.[1].toUpperCase() ?? `EXPR${i + 1}`; });
-    else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables);
+    else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables, from.exposed);
   }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
   if (grouped) {

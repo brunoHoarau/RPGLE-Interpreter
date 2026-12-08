@@ -75,7 +75,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'in': {
       const value = ev(expr.operand);
-      const items = expr.sub ? resolved(expr.sub) : expr.list.map(ev);
+      const items = expr.sub ? resolved(expr.sub, row) : expr.list.map(ev);
       if (items.length === 0 && expr.sub) return expr.negated;   // ensemble vide : IN est faux même pour NULL
       if (isNull(value)) return null;
       // x IN (...) vaut « = ANY » ; NOT IN en est la négation ternaire
@@ -97,9 +97,9 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return result === null ? null : result !== expr.negated;
     }
     case 'call': return callFunction(expr, ev);
-    case 'subquery': return resolved(expr.sub)[0] ?? null;
-    case 'exists': return resolved(expr.sub).length > 0;
-    case 'quantified': return quantified(expr.op, expr.quant, ev(expr.left), resolved(expr.sub));
+    case 'subquery': return resolved(expr.sub, row)[0] ?? null;
+    case 'exists': return resolved(expr.sub, row).length > 0;
+    case 'quantified': return quantified(expr.op, expr.quant, ev(expr.left), resolved(expr.sub, row));
     case 'case': {
       // Les WHEN sont évalués dans l'ordre ; seule la branche retenue est évaluée, NULL sans ELSE
       const operand = expr.operand ? ev(expr.operand) : undefined;
@@ -114,7 +114,8 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
 }
 
 // Valeurs d'une sous-requête, calculées avant le balayage des lignes (subquery.ts)
-function resolved(sub: Subquery): SqlValue[] {
+function resolved(sub: Subquery, row: any): SqlValue[] {
+  if (sub.bind) return sub.bind(row);
   if (!sub.values) throw new Error(`Sous-requête non résolue : ${sub.sql}`);
   return sub.values;
 }

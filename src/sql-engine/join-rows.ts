@@ -2,6 +2,7 @@
 // deux tables (ou deux occurrences d'une même table) ont chacune leurs colonnes, même de même nom. Les références du texte SQL
 // sont résolues vers ces clés avant l'analyse du SELECT, qui s'exécute ensuite sur la table virtuelle des lignes composites.
 import type { TableDefinition } from '../context';
+import { mapOutsideSubqueries } from './text';
 import { NotSupportedError } from '../errors';
 import { parseFromTable } from './join';
 import type { FromTable } from './join';
@@ -113,7 +114,7 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
     if (!join) {
       const other = /^(?:LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b(?:\s+\w+)?/i.exec(rest);
       if (other) throw new NotSupportedError(`${other[0].toUpperCase()} JOIN`);
-      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => rewriteRefs(text, sources, inList, aliases), explain: error => explainNames(error, sources) };
+      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => mapOutsideSubqueries(text, chunk => rewriteRefs(chunk, sources, inList, aliases)), explain: error => explainNames(error, sources) };
     }
     const kind = join[3] === undefined ? 'CROSS' : (join[2]?.split(/\s/)[0].toUpperCase() ?? 'INNER');
     const ref = parseFromTable(rest.slice(join[0].length));

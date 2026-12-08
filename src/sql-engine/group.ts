@@ -170,7 +170,7 @@ export function groupRows(q: GroupQuery): any[] {
   });
   let kept = outputs;
   if (having !== undefined) {
-    const holds = compileWhere(having, holder, q.hostVars, q.tables, groupExprs);
+    const holds = compileWhere(having, holder, q.hostVars, q.tables, undefined, groupExprs);
     kept = outputs.filter((_, i) => holds(holder.data[i]));
   }
   // Sans ORDER BY, l'ordre des groupes n'est pas garanti par DB2 for i : ordre croissant des colonnes de groupe (écrivez ORDER BY)

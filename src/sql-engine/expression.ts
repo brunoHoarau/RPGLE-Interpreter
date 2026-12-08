@@ -21,7 +21,7 @@ export type SqlExpr =
   | { kind: 'case'; operand?: SqlExpr; whens: { when: SqlExpr; then: SqlExpr }[]; else?: SqlExpr };   // CASE recherché (sans operand) ou simple
 
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
-export type Subquery = { sql: string; values?: (string | number | boolean | null)[] };
+export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
 export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr };
 
@@ -79,7 +79,7 @@ function tokenize(text: string): Token[] {
     } else if (ch === ',') {
       tokens.push({ kind: 'comma' });
       i++;
-    } else if ((m = rest.match(/^[A-Za-z_][\w$#@]*/))) {
+    } else if ((m = rest.match(/^[A-Za-z_][\w$#@]*(?:\.(?:[A-Za-z_][\w$#@]*|\*))?/))) {   // corr.col et corr.* : lisibles surtout dans une sous-requête (texte conservé)
       tokens.push({ kind: 'word', value: m[0] });
       i += m[0].length;
     } else {

@@ -1,6 +1,7 @@
 // Noms de corrélation (alias de table) et qualification des colonnes : table.col, alias.col.
 import { NotSupportedError } from '../errors';
 import { SqlError } from './types';
+import { mapOutsideSubqueries } from './text';
 
 // Mots qui suivent une table dans un FROM et ne sont donc pas un alias
 export const NOT_AN_ALIAS = /^(WHERE|GROUP|HAVING|ORDER|FETCH|FOR|WITH|OPTIMIZE|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|EXCEPTION|UNION|EXCEPT|INTERSECT|ON|USING)$/i;
@@ -19,6 +20,11 @@ export function parseFromTable(text: string): FromTable | undefined {
 
 // Retire le qualifieur "exposé." des colonnes (hors littéraux) ; un autre qualifieur (nom masqué par l'alias, inconnu) : -206
 export function stripQualifier(text: string, from: FromTable): string {
+  // Le texte des sous-requêtes est conservé : leurs références à la requête externe sont résolues plus tard (subquery.ts)
+  return mapOutsideSubqueries(text, chunk => stripChunk(chunk, from));
+}
+
+function stripChunk(text: string, from: FromTable): string {
   let out = '';
   let i = 0;
   while (i < text.length) {
