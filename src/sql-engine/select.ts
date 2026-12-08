@@ -6,7 +6,7 @@ import { parseAggregate } from './aggregate';
 import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
-import { groupRows } from './group';
+import { groupRows, hasAggregate } from './group';
 import { parseFromTable, stripQualifier } from './join';
 import { JOIN_TABLE, planFrom } from './join-rows';
 import { parseFetchFirst, parseOrderBy, sortRows } from './order';
@@ -182,16 +182,16 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   }
   let rows = [...table.data];
   if (parts.where !== '') rows = rows.filter(compileWhere(parts.where.slice(5), table, hostVars, tables));
+  const grouped = parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined) || rawItems.some(hasAggregate);
   if (isExpression.includes(true)) {
-    if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
-      throw new NotSupportedError(`Expression dans la liste d'un SELECT avec agrégat ou GROUP BY '${listText}'`);
-    }
-    rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables);
+    // Groupé : les expressions sont évaluées par groupRows ; seule leur clé de sortie (alias AS, sinon EXPRn) est fixée ici
+    if (grouped) isExpression.forEach((isExpr, i) => { if (isExpr) items[i] = /sASs+([A-Za-z_][w$#@]*)$/i.exec(rawItems[i])?.[1].toUpperCase() ?? `EXPR${i + 1}`; });
+    else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables);
   }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
-  if (parts.groupBy !== undefined || parts.having !== undefined || aggregates.some(a => a !== undefined)) {
+  if (grouped) {
     // Groupes (GROUP BY, HAVING, agrégats) : une ligne par groupe ; sans GROUP BY, un seul groupe, toujours présent
-    plan.rows = groupRows({ table, rows, items, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars, tables });
+    plan.rows = groupRows({ table, rows, items, rawItems, expressionItems: isExpression, aggregates, groupBy: parts.groupBy, having: parts.having, orderBy: parts.orderBy, known: knownColumns, hostVars, tables });
   } else if (parts.orderBy !== undefined) {
     // Les colonnes calculées de la liste (alias) sont des clés de tri valables
     const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);

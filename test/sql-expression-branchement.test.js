@@ -42,8 +42,9 @@ test('SQL SELECT : expressions dans la liste, alias AS, INTO et curseur', () => 
   assert.deepEqual(out, ['MARTIN!', '4', 'Dup']);
 });
 
-test('SQL SELECT : expression avec agrégat refusée', () => {
-  assert.throws(() => run(`${decl} exec sql select upper(name), count(*) into :n, :l from customers;`, ctx()), /pas encore support/i);
+test('SQL SELECT : expression sur colonne non groupée avec agrégat = -122', () => {
+  assert.deepEqual(run(`${decl} exec sql select upper(name), count(*) into :n, :l from customers;
+dsply %char(sqlcod);`, ctx()), ['-122']);
 });
 
 test('SQL SET avec CASE : le = des WHEN ne coupe pas l\'affectation', () => {

@@ -4,6 +4,8 @@ import { NotSupportedError } from '../errors';
 import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
+import { substituteGroupExprs } from './group-expression';
+import type { GroupExpr } from './group-expression';
 import { columnNames, getHostVariable } from './support';
 import { resolveSubqueries } from './subquery';
 import type { HostVariables } from './types';
@@ -12,9 +14,9 @@ import type { HostVariables } from './types';
 // Toute construction non reconnue lève une erreur : une condition mal comprise
 // ne doit jamais sélectionner (et donc modifier ou supprimer) toutes les lignes.
 // `tables` : tables accessibles aux sous-requêtes ; sans lui, une sous-requête est refusée.
-export function compileWhere(clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }): (row: any) => boolean {
+export function compileWhere(clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }, groupExprs: GroupExpr[] = []): (row: any) => boolean {
   const known = columnNames(table);
-  const expr = parseExpression(clause, known);
+  const expr = substituteGroupExprs(parseExpression(clause, known), groupExprs);
   const check = (e: SqlExpr): void => {
     if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
     if (e.kind === 'host') getHostVariable(e.name, hostVars);   // variable hôte non déclarée : erreur dès la compilation

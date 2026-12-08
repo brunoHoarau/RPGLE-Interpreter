@@ -5,6 +5,11 @@
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { aggregateRow, parseAggregate } from './aggregate';
+import { evaluateExpression } from './evaluate';
+import { parseExpression } from './expression';
+import type { SqlExpr } from './expression';
+import { checkHavingColumns, compileGroupExpression, notGrouped, parseGroupExpression, substituteGroupExprs } from './group-expression';
+import type { GroupExpr } from './group-expression';
 import type { Aggregate } from './aggregate';
 import { sortRows } from './order';
 import type { OrderKey } from './order';
@@ -14,8 +19,13 @@ import { SqlError } from './types';
 import { compileWhere } from './where';
 
 const AGGREGATE_IN_TEXT = /\b(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*(\*|\w+)\s*\)/gi;
+// Le texte contient-il un agrégat (hors sous-requête) ?
+export const hasAggregate = (text: string): boolean => {
+  let found = false;
+  mapOutsideSubqueries(text, chunk => { if (new RegExp(AGGREGATE_IN_TEXT.source, 'i').test(chunk)) found = true; return chunk; });
+  return found;
+};
 const KEYWORDS = new Set(['AND', 'OR', 'NOT', 'IS', 'NULL']);
-const notGrouped = (what: string) => new SqlError(`${what} : colonne ou expression non valide, absente du GROUP BY`, -122, '42803');
 
 const valueOf = (row: any, column: string): any => {
   const key = column in row ? column : Object.keys(row).find(k => k.toUpperCase() === column);
@@ -25,7 +35,9 @@ const valueOf = (row: any, column: string): any => {
 export interface GroupQuery {
   table: TableDefinition;
   rows: any[];                       // lignes retenues par WHERE
-  items: string[];                   // liste du SELECT (colonnes en majuscules, agrégats normalisés FN(ARG))
+  items: string[];                   // liste du SELECT (colonnes en majuscules, agrégats normalisés FN(ARG), clé de sortie d'une expression)
+  rawItems: string[];                // texte écrit de chaque élément
+  expressionItems: boolean[];        // expression (fonction, opérateur) et non colonne ou agrégat seul
   aggregates: (Aggregate | undefined)[];
   groupBy?: string;
   having?: string;
@@ -35,13 +47,20 @@ export interface GroupQuery {
   tables: { [name: string]: TableDefinition };
 }
 
-function parseGroupBy(text: string, known: Set<string>): string[] {
-  return splitTopLevel(text, ',').map(part => {
+// Colonnes de groupe : noms de colonnes, ou clés cachées GRPn des expressions (calculées par ligne avant le regroupement)
+function parseGroupBy(text: string, known: Set<string>): { columns: string[]; exprs: GroupExpr[] } {
+  const exprs: GroupExpr[] = [];
+  const columns = splitTopLevel(text, ',').map(part => {
     const column = part.trim().toUpperCase();
-    if (!/^[A-Z_$#@][\w$#@]*$/.test(column)) throw new NotSupportedError(`GROUP BY '${part.trim()}' (seuls des noms de colonnes sont permis)`);
+    if (!/^[A-Z_$#@][\w$#@]*$/.test(column)) {
+      const g = parseGroupExpression(part.trim(), `GRP${exprs.length}`, known, hasAggregate(part));
+      exprs.push(g);
+      return g.key;
+    }
     if (known.size > 0 && !known.has(column)) throw new SqlError(`Colonne inconnue: ${column}`, -206, '42703');
     return column;
   });
+  return { columns, exprs };
 }
 
 // Clé de regroupement : NULL = un groupe, les blancs de fin d'un texte sont ignorés
@@ -52,7 +71,7 @@ const groupKey = (row: any, columns: string[]): string =>
   }));
 
 // ORDER BY d'un groupe : colonne de groupe, agrégat ou numéro de colonne de la liste
-function orderKeys(text: string, items: string[], groupColumns: string[], known: Set<string>, add: (a: Aggregate) => void): OrderKey[] {
+function orderKeys(text: string, items: string[], groupColumns: string[], known: Set<string>, add: (a: Aggregate) => void, hidden: (term: string) => string): OrderKey[] {
   return splitTopLevel(text, ',').map(part => {
     const m = /^(.*?)(?:\s+(ASC|DESC))?$/i.exec(part.trim())!;
     const descending = m[2]?.toUpperCase() === 'DESC';
@@ -65,7 +84,7 @@ function orderKeys(text: string, items: string[], groupColumns: string[], known:
     const aggregate = parseAggregate(term);
     if (aggregate) { add(aggregate); return { column: aggregate.text, descending }; }
     const column = term.toUpperCase();
-    if (!/^[A-Z_$#@][\w$#@]*$/.test(column)) throw new NotSupportedError(`ORDER BY '${term}' (seuls des noms de colonnes, agrégats ou numéros sont permis)`);
+    if (!/^[A-Z_$#@][\w$#@]*$/.test(column)) return { column: hidden(term), descending };
     if (known.size > 0 && !known.has(column)) throw new SqlError(`Colonne inconnue: ${column}`, -206, '42703');
     if (!groupColumns.includes(column)) throw notGrouped(`ORDER BY ${column}`);
     return { column, descending };
@@ -73,39 +92,61 @@ function orderKeys(text: string, items: string[], groupColumns: string[], known:
 }
 
 export function groupRows(q: GroupQuery): any[] {
-  const groupColumns = q.groupBy === undefined ? [] : parseGroupBy(q.groupBy, q.known);
+  const { columns: groupColumns, exprs: groupExprs } = q.groupBy === undefined ? { columns: [], exprs: [] } : parseGroupBy(q.groupBy, q.known);
   q.items.forEach((item, i) => {
-    if (!q.aggregates[i] && (item === '*' || !groupColumns.includes(item))) throw notGrouped(`Liste du SELECT '${item}'`);
+    if (!q.aggregates[i] && !q.expressionItems[i] && (item === '*' || !groupColumns.includes(item))) throw notGrouped(`Liste du SELECT '${item}'`);
   });
   const specs = new Map<string, Aggregate>();
   const add = (a: Aggregate) => specs.set(a.text, a);
   q.aggregates.forEach(a => a && add(a));
 
-  // HAVING : chaque agrégat devient une colonne AGGn d'une table de groupes ; une autre colonne doit être dans GROUP BY (SQL0119)
+  // Chaque agrégat d'un texte (HAVING, expression) devient une colonne AGGn d'une table de groupes
   const placeholders = new Map<string, string>();
+  const rewrite = (text: string) => mapOutsideSubqueries(text, chunk => chunk.replace(AGGREGATE_IN_TEXT, found => {
+    const aggregate = parseAggregate(found)!;
+    add(aggregate);
+    if (!placeholders.has(aggregate.text)) placeholders.set(aggregate.text, `AGG${placeholders.size}`);
+    return placeholders.get(aggregate.text)!;
+  }));
+
+  // Expressions de la liste (clé de sortie = items[i]) et du ORDER BY (clé cachée ORDERn, retirée après le tri)
+  const computed: { key: string; expr: SqlExpr }[] = [];
+  const hiddenKeys: string[] = [];
+  q.expressionItems.forEach((isExpr, i) => {
+    if (!isExpr) return;
+    const text = /^(.*\S)\s+AS\s+[A-Za-z_][\w$#@]*$/is.exec(q.rawItems[i])?.[1] ?? q.rawItems[i];
+    computed.push({ key: q.items[i], expr: compileGroupExpression(text, rewrite, q.known, groupColumns, groupExprs) });
+  });
+  const hidden = (term: string) => {
+    const key = `ORDER${hiddenKeys.length}`;
+    hiddenKeys.push(key);
+    computed.push({ key, expr: compileGroupExpression(term, rewrite, q.known, groupColumns, groupExprs) });
+    return key;
+  };
+
+  // HAVING : une colonne hors GROUP BY et hors agrégat donne SQL0119
   let having: string | undefined;
   if (q.having !== undefined) {
-    having = mapOutsideSubqueries(q.having, chunk => chunk.replace(AGGREGATE_IN_TEXT, found => {
-      const aggregate = parseAggregate(found)!;
-      add(aggregate);
-      if (!placeholders.has(aggregate.text)) placeholders.set(aggregate.text, `AGG${placeholders.size}`);
-      return placeholders.get(aggregate.text)!;
-    }));
-    const outside: string[] = [];   // texte hors sous-requêtes : leurs colonnes sont celles de la sous-requête
-    mapOutsideSubqueries(having, chunk => { outside.push(chunk); return chunk; });
-    const outsideStrings = outside.join(' ').split(/('(?:[^']|'')*')/).filter((_, i) => i % 2 === 0).join(' ');
-    for (const [word] of outsideStrings.matchAll(/:?\b[A-Za-z_$#@][\w$#@]*/g)) {
-      const name = word.toUpperCase();
-      if (word.startsWith(':') || KEYWORDS.has(name) || /^AGG\d+$/.test(name)) continue;
-      if (q.known.has(name) && !groupColumns.includes(name)) throw new SqlError(`HAVING ${name} : colonne absente du GROUP BY`, -119, '42803');
+    having = rewrite(q.having);
+    if (groupExprs.length > 0) checkHavingColumns(substituteGroupExprs(parseExpression(having, null), groupExprs), q.known, groupColumns);
+    else {
+      const outside: string[] = [];   // texte hors sous-requêtes : leurs colonnes sont celles de la sous-requête
+      mapOutsideSubqueries(having, chunk => { outside.push(chunk); return chunk; });
+      const outsideStrings = outside.join(' ').split(/('(?:[^']|'')*')/).filter((_, i) => i % 2 === 0).join(' ');
+      for (const [word] of outsideStrings.matchAll(/:?\b[A-Za-z_$#@][\w$#@]*/g)) {
+        const name = word.toUpperCase();
+        if (word.startsWith(':') || KEYWORDS.has(name) || /^AGG\d+$/.test(name)) continue;
+        if (q.known.has(name) && !groupColumns.includes(name)) throw new SqlError(`HAVING ${name} : colonne absente du GROUP BY`, -119, '42803');
+      }
     }
   }
-  const order = q.orderBy === undefined ? undefined : orderKeys(q.orderBy, q.items, groupColumns, q.known, add);
+  const order = q.orderBy === undefined ? undefined : orderKeys(q.orderBy, q.items, groupColumns, q.known, add, hidden);
 
   // Groupes dans l'ordre de première apparition, puis résultat : colonnes de groupe et agrégats demandés
   const groups = new Map<string, any[]>();
-  if (groupColumns.length === 0) groups.set('', q.rows);
-  else for (const row of q.rows) {
+  const rows = groupExprs.length === 0 ? q.rows : q.rows.map(row => ({ ...row, ...Object.fromEntries(groupExprs.map(g => [g.key, evaluateExpression(g.expr, row, q.hostVars)])) }));
+  if (groupColumns.length === 0) groups.set('', rows);
+  else for (const row of rows) {
     const key = groupKey(row, groupColumns);
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
@@ -115,14 +156,24 @@ export function groupRows(q: GroupQuery): any[] {
     for (const spec of specs.values()) Object.assign(result, aggregateRow(q.table, rows, [spec]));
     return result;
   });
-  let kept = results;
+  // Ligne de groupe vue par HAVING et par les expressions : colonnes de groupe et AGGn
+  const holder: TableDefinition = { columns: [...groupColumns, ...placeholders.values()].map(name => ({ name, type: 'AUTO' })), data: [] };
+  holder.data = results.map(result => ({ ...result, ...Object.fromEntries([...placeholders].map(([text, name]) => [name, result[text]])) }));
+  const outputs = results.map((result, i) => {
+    const out = { ...result };
+    for (const { key, expr } of computed) {
+      const value = evaluateExpression(expr, holder.data[i], q.hostVars);
+      if (typeof value === 'boolean') throw new NotSupportedError(`Prédicat dans la liste d'un SELECT '${key}'`);
+      out[key] = value;
+    }
+    return out;
+  });
+  let kept = outputs;
   if (having !== undefined) {
-    const holder: TableDefinition = { columns: [...groupColumns, ...placeholders.values()].map(name => ({ name, type: 'AUTO' })), data: [] };
-    const asRow = (result: any) => ({ ...result, ...Object.fromEntries([...placeholders].map(([text, name]) => [name, result[text]])) });
-    holder.data = results.map(asRow);
-    const holds = compileWhere(having, holder, q.hostVars, q.tables);
-    kept = results.filter((_, i) => holds(holder.data[i]));
+    const holds = compileWhere(having, holder, q.hostVars, q.tables, groupExprs);
+    kept = outputs.filter((_, i) => holds(holder.data[i]));
   }
   // Sans ORDER BY, l'ordre des groupes n'est pas garanti par DB2 for i : ordre croissant des colonnes de groupe (écrivez ORDER BY)
-  return sortRows(kept, order ?? groupColumns.map(column => ({ column, descending: false })));
+  const sorted = sortRows(kept, order ?? groupColumns.map(column => ({ column, descending: false })));
+  return hiddenKeys.length === 0 ? sorted : sorted.map(row => { const out = { ...row }; hiddenKeys.forEach(k => delete out[k]); return out; });
 }
