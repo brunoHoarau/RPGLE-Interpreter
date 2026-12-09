@@ -136,6 +136,7 @@ export interface ProcedureNode {
   parameters: ParameterNode[];
   body: ASTNode[];               // Déclarations locales et instructions, dans l'ordre
   files?: FileDeclarationNode[]; // DCL-F locaux : ouverts à chaque appel, fermés au retour
+  onExit?: { indicator?: string; body: ASTNode[] };   // ON-EXIT : exécuté à chaque fin, indicateur à *ON si fin anormale
 }
 
 // dcl-pr : interface d'un programme (EXTPGM) ou d'une procédure (EXTPROC, ou interne)

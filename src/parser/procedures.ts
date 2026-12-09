@@ -1,3 +1,4 @@
+import { parseOnExit } from './on-exit';
 import { TokenType, ASTNode, DataTypeNode, ParameterNode, FileDeclarationNode } from '../types';
 import { parseFileDeclaration, parseLikefileModel } from './files';
 import { ParserState, newSubScope } from './state';
@@ -28,7 +29,12 @@ export function parseProcedure(p: ParserState): ASTNode {
   p.subScope = newSubScope(true);
   p.inProcedure = true;
 
+  let onExit: { indicator?: string; body: ASTNode[] } | undefined;
   while (!p.check(TokenType.END_PROC) && !p.isAtEnd()) {
+    if (isOpcode(p, 'on-exit')) {
+      onExit = parseOnExit(p);
+      continue;
+    }
     if (isOpcode(p, 'begsr')) {
       body.push(parseSubroutine(p));
       continue;
@@ -67,7 +73,7 @@ export function parseProcedure(p: ParserState): ASTNode {
   p.dsInfo = outerDs;
   p.skipToSemicolon(); // end-proc peut répéter le nom
 
-  return { type: 'Procedure', name, returnType, parameters, body, ...(files.length > 0 ? { files } : {}) };
+  return { type: 'Procedure', name, returnType, parameters, body, ...(files.length > 0 ? { files } : {}), ...(onExit ? { onExit } : {}) };
 }
 
 // dcl-pi nom|*n [type-retour] [mots-clés]; paramètres... end-pi;
