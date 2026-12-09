@@ -78,15 +78,15 @@ export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggrega
 
 // AVG selon le type de la colonne (Db2 for i, DECRESULT par défaut : 31 chiffres) :
 // - entier : résultat entier, quotient tronqué vers zéro ;
-// - DECIMAL(p,s) avec p <= 31 : DECIMAL(31, 31-p+s), quotient tronqué à cette échelle (la variable cible tronque à son tour).
-// Flottant, DECIMAL de plus de 31 chiffres (précision 63) et colonne sans type déclaré : refus explicite
+// - DECIMAL(p,s) : échelle min(ms, mp-p+s) avec ms = 31 et mp = 63 si p > 31, sinon 31 (« Decimal arithmetic in SQL », IBM i 7.4) ;
+//   quotient tronqué à cette échelle (la variable cible tronque à son tour).
+// Flottant et colonne sans type déclaré : refus explicite
 function average(column: string, type: ReturnType<typeof declaredType>, values: number[]): number {
   if (!type) throw new NotSupportedError(`AVG(${column}) : le type de la colonne n'est pas déclaré (schema de context/tables.json) : DB2 for i tronque la moyenne d'un entier, pas celle d'un décimal`);
   if (['int', 'uns'].includes(type.typeName)) return Number(BigInt(exactSum(values)) / BigInt(values.length));
   if (!['packed', 'zoned'].includes(type.typeName)) throw new NotSupportedError(`AVG(${column}) sur ${type.typeName.toUpperCase()} : échelle du résultat DB2 for i non vérifiée`);
   const p = type.length ?? 0;
-  if (p > 31) throw new NotSupportedError(`AVG(${column}) sur un décimal de ${p} chiffres : précision 63 du résultat DB2 for i non vérifiée`);
-  const resultScale = 31 - p + (type.decimals ?? 0);
+  const resultScale = Math.min(31, (p > 31 ? 63 : 31) - p + (type.decimals ?? 0));
   const { total, scale } = scaledSum(values);
   const quotient = (total * 10n ** BigInt(Math.max(resultScale, scale))) / (10n ** BigInt(scale) * BigInt(values.length));
   const digits = String(quotient < 0n ? -quotient : quotient).padStart(Math.max(resultScale, scale) + 1, '0');
