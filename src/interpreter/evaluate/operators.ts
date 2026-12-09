@@ -1,3 +1,4 @@
+import { isPointer, samePointer } from '../../pointers';
 import { ExpressionNode } from '../../types';
 import { describeValue } from '../../datatypes';
 import { RpgError, STATUS_DIVIDE_BY_ZERO, NotSupportedError, incompatibleTypes } from '../../errors';
@@ -62,6 +63,7 @@ export function executeOperator(s: InterpreterState, expr: ExpressionNode): any 
 
 // Opérateur appliqué à deux valeurs déjà évaluées (aussi utilisé par IN pour comparer chaque candidat)
 export function applyOperator(op: string, left: any, right: any): any {
+  if (isPointer(left) || isPointer(right)) return pointerOperation(op, left, right);
   if (involvesDateTime(left) || involvesDateTime(right)) {
     return dateTimeOperation(op, left, right);
   }
@@ -108,4 +110,15 @@ export function applyOperator(op: string, left: any, right: any): any {
       return -left;
     default: throw new Error(`Opérateur non supporté: ${op}`);
   }
+}
+
+// Les pointeurs se comparent (= et <>) entre eux ; le reste (arithmétique, ordre) n'est pas supporté
+function pointerOperation(op: string, left: any, right: any): boolean {
+  if (isPointer(left) && isPointer(right) && (op === '=' || op === '<>')) return samePointer(left, right) === (op === '=');
+  if (!isPointer(left) || !isPointer(right)) {
+    if (['=', '<>', '<', '<=', '>', '>='].includes(op) || op === 'neg' || op === 'not' || op === 'and' || op === 'or') {
+      throw incompatibleTypes(`Opérateur ${op.toUpperCase()} entre ${describeValue(left)} et ${describeValue(right)}`);
+    }
+  }
+  throw new NotSupportedError(`Opérateur ${op.toUpperCase()} sur des pointeurs (arithmétique et ordre de pointeurs)`);
 }

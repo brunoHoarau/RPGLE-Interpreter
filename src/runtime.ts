@@ -1,5 +1,7 @@
 import { ExecutionContext, emptyContext } from './context';
-import { SQLEngine, SQLResult, HostVariables } from './sql-engine';
+import { SQLEngine, SQLResult } from './sql-engine';
+import { hostVariables } from './host-variables';
+import { BasedView, readBased, writeBased } from './based';
 import { DataTypeNode, ExpressionNode } from './types';
 import { coerce, byteLength } from './datatypes';
 import { BUILTINS } from './builtins';
@@ -20,9 +22,10 @@ interface Scope {
   readOnly: Set<string>;            // Paramètres CONST de l'appel (minuscules)
   shapes: Map<string, DsShape>;     // Disposition et origine de chaque DS déclarée (minuscules)
   arrays: Map<string, ArrayStore>;  // Tableaux DIM (minuscules) ; leur type d'élément est dans `types`
+  based: Map<string, BasedView>;    // Variables CHAR basées sur un pointeur (BASED, %ADDR) : leur valeur vit dans le tas
 }
 
-const newScope = (): Scope => ({ variables: new Map(), constants: new Map(), literals: new Map(), types: new Map(), aliases: new Map(), readOnly: new Set(), shapes: new Map(), arrays: new Map() });
+const newScope = (): Scope => ({ variables: new Map(), constants: new Map(), literals: new Map(), types: new Map(), aliases: new Map(), readOnly: new Set(), shapes: new Map(), arrays: new Map(), based: new Map() });
 
 // Un nom visible est une variable, ou un champ de DS non qualifiée (dsName renseigné)
 interface Resolved {
@@ -154,8 +157,14 @@ export class Runtime {
     const key = name.toLowerCase();
     const scope = resolved?.scope ?? this.currentScope;
     if (scope.arrays.has(key)) throw this.wholeArray(name);
+    const view = scope.based.get(key);
+    if (view) return writeBased(view, name, String(coerce(value, scope.types.get(key), name)));
     scope.variables.set(key, coerce(value, scope.types.get(key), name));
   }
+
+  // Variable CHAR de la portée courante dont la valeur vit dans le tas (BASED, %ADDR)
+  setBased(name: string, view: BasedView): void { (this.resolve(name)?.scope ?? this.currentScope).based.set(name.toLowerCase(), view); }
+  basedView(name: string): BasedView | undefined { return this.resolve(name)?.scope.based.get(name.toLowerCase()); }
 
   // Tableau DIM : max éléments, ou *AUTO jusqu'à max ; fresh() donne la valeur initiale d'un élément
   declareArray(name: string, type: DataTypeNode, max: number, auto: boolean, fresh: () => any): void {
@@ -275,7 +284,12 @@ export class Runtime {
     if (!resolved) return undefined;
     return resolved.dsName
       ? this.getField(resolved.dsName, name)
-      : resolved.scope.variables.get(name.toLowerCase());
+      : this.read(resolved.scope, name.toLowerCase());
+  }
+
+  private read(scope: Scope, key: string): any {
+    const view = scope.based.get(key);
+    return view ? readBased(view, key) : scope.variables.get(key);
   }
 
   getVariable(name: string): any {
@@ -329,31 +343,8 @@ export class Runtime {
     return this.frames.length;
   }
 
-  // Variables hôtes SQL résolues dans la portée courante
-  private hostVariables(): HostVariables {
-    // :ds.champ désigne un champ de DS ; :nom une variable (ou un champ de DS non qualifiée)
-    const split = (name: string): [string, string] | undefined => {
-      const dot = name.indexOf('.');
-      return dot < 0 ? undefined : [name.slice(0, dot), name.slice(dot + 1)];
-    };
-    return {
-      get: name => {
-        const parts = split(name);
-        if (!parts) return this.lookup(name);
-        return this.lookup(parts[0]) === undefined ? undefined : this.getField(parts[0], parts[1]);
-      },
-      set: (name, value) => {
-        const parts = split(name);
-        if (parts) this.setField(parts[0], parts[1], value);
-        else this.setVariable(name, value);
-      },
-      type: name => this.getType(name),
-      fields: name => this.getShape(name)?.fields.map(f => f.name),
-    };
-  }
-
   // Exécution SQL ; les curseurs sont déclarés à la compilation (declareCursor)
-  executeSQL(sql: string): SQLResult { return (this.lastSQLResult = this.sqlEngine.execute(sql, this.hostVariables())); }
+  executeSQL(sql: string): SQLResult { return (this.lastSQLResult = this.sqlEngine.execute(sql, hostVariables(this))); }
   declareCursors(sqls: string[]): void { this.sqlEngine.declareCursors(sqls); }
   cursorSelect(name: string): string | undefined { return this.sqlEngine.cursorSelect(name); }
 

@@ -17,6 +17,8 @@ import { concatBuiltin, decposBuiltin } from './string-builtins';
 import { lookup } from '../array-ops';
 import { editc } from '../../editc';
 import { InterpreterState } from '../state';
+import { addrBuiltin } from '../pointer-ops';
+import { NULL_POINTER } from '../../pointers';
 
 export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
   if (expr.valueType === 'number') {
@@ -34,6 +36,7 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
   if (expr.valueType === 'special') {
     switch (expr.value) {
       case '*loval': case '*hival': return new FigurativeValue(expr.value);
+      case '*null': return NULL_POINTER;
       case '*on': return true;
       case '*off': return false;
       case '*zero': case '*zeros': return 0;
@@ -102,6 +105,7 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (builtin === '%concat') return concatBuiltin(expr.value.args, e => evaluate(s, e));
     if (builtin === '%decpos') return decposBuiltin(s, expr.value.args);
     if (builtin === '%parms') return s.parmCounts[s.parmCounts.length - 1] ?? 0;
+    if (builtin === '%addr') return addrBuiltin(s, expr.value.args);
     if (builtin === '%size') return sizeBuiltin(s, expr.value.args);
     if (builtin === '%editflt') return editfltBuiltin(s, expr.value.args);
     if (builtin === '%editw') return editwBuiltin(s, expr.value.args, e => evaluate(s, e));

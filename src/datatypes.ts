@@ -2,6 +2,7 @@
 import { DataTypeNode } from './types';
 import { DateTimeKind, FigurativeValue, isDateTime, isDateTimeType, isDuration, kindOf, lowValue, resolveFigurative } from './datetime';
 import { checkFloat } from './float';
+import { NULL_POINTER, isPointer } from './pointers';
 import { NotSupportedError, RpgError, STATUS_INVALID_NUMERIC, STATUS_OVERFLOW, incompatibleTypes } from './errors';
 
 const INT_BITS: { [digits: number]: number } = { 3: 8, 5: 16, 10: 32, 20: 64 };
@@ -12,6 +13,7 @@ export function defaultValue(type: DataTypeNode): any {
     case 'varchar': return '';
     case 'packed': case 'zoned': case 'int': case 'uns': case 'float': return 0;
     case 'ind': return false;
+    case 'pointer': return NULL_POINTER;
     case 'date': case 'time': case 'timestamp': return lowValue(type.typeName as DateTimeKind);
     default: return null;
   }
@@ -26,6 +28,7 @@ export function coerce(value: any, type: DataTypeNode | undefined, target: strin
     throw new Error(`${value.name.toUpperCase()} affecté à ${target} ${describeType(type)} : pas encore supporté par l'interpréteur`);
   }
   if (isDateTime(value) || isDuration(value)) throw incompatibleAssignment(value, type, target);
+  if (type.typeName === 'pointer' ? !isPointer(value) : isPointer(value)) throw incompatibleAssignment(value, type, target);
 
   switch (type.typeName) {
     case 'char': {
@@ -78,6 +81,7 @@ export function checkAssignable(value: any, type: DataTypeNode | undefined, targ
   if (!type || value === undefined || value === null) return;
   if (isDateTimeType(type.typeName) || value instanceof FigurativeValue || isDateTime(value) || isDuration(value)) return;
   const refuse = () => { throw incompatibleAssignment(value, type, target); };
+  if (type.typeName === 'pointer' ? !isPointer(value) : isPointer(value)) refuse();
   switch (type.typeName) {
     case 'char': case 'varchar':
       if (typeof value === 'number') refuse();
@@ -110,7 +114,7 @@ export function formatChar(value: any, type: DataTypeNode | undefined): string {
 
 // Structure de données entière (objet de champs), par opposition à une date, une durée ou un figuratif
 export function isDataStructure(value: any): boolean {
-  return typeof value === 'object' && value !== null && !isDateTime(value) && !isDuration(value) && !(value instanceof FigurativeValue);
+  return typeof value === 'object' && value !== null && !isDateTime(value) && !isDuration(value) && !(value instanceof FigurativeValue) && !isPointer(value);
 }
 
 // Deux types déclarés identiques : même nom, même longueur, mêmes décimales (les défauts du langage sont appliqués)
@@ -130,6 +134,7 @@ export function byteLength(type: DataTypeNode): number {
     case 'char': return n;
     case 'varchar': return n + (type.decimals === 4 || n > 65535 ? 4 : 2);
     case 'ind': return 1;
+    case 'pointer': return 16;
     case 'int':
     case 'uns': {
       const digits = type.length ?? 10;
@@ -192,6 +197,7 @@ export function describeValue(value: any): string {
   if (value === null || value === undefined) return 'valeur nulle';
   if (value instanceof FigurativeValue) return value.name.toUpperCase();
   if (isDuration(value)) return `durée ${value}`;
+  if (isPointer(value)) return 'pointeur';
   const kind = kindOf(value);
   if (kind) return `${kind.toUpperCase()} ${value}`;
   if (typeof value === 'number') return `numérique ${value}`;

@@ -4,6 +4,7 @@
 import { DateTimeKind, DurationUnit, RpgDate, RpgDuration, RpgTime, RpgTimestamp, diffDateTime, fromClock, isDateTime, kindOf, parseIso, subdt, unitFromName } from './datetime';
 import { checkFloat, floatFromText } from './float';
 import { describeValue } from './datatypes';
+import { allocate, reallocate } from './pointers';
 import { NotSupportedError, RpgError, STATUS_INVALID_DATE, STATUS_INVALID_NUMERIC, STATUS_SQRT_NEGATIVE, STATUS_STRING_RANGE, incompatibleTypes } from './errors';
 
 // %INT et %DEC sur un texte : il doit être numérique, sinon RNX0105
@@ -203,6 +204,9 @@ export const BUILTINS: { [name: string]: Builtin } = {
   '%diff': (_, a: any, b: any, unit: string) => diff(a, b, unit),
   '%subdt': (_, value: any, unit: string) => subdtBuiltin(value, unit),
   '%len': (_, str: any) => String(str).length,
+  '%addr': () => { throw new NotSupportedError('%ADDR hors évaluation'); }, // évalué dans interpreter/pointer-ops.ts
+  '%alloc': (_, size: any) => allocate(size),
+  '%realloc': (_, pointer: any, size: any) => reallocate(pointer, size),
   '%size': () => { throw new NotSupportedError('%SIZE hors évaluation'); }, // évalué dans interpreter/evaluate/type-builtins.ts
   '%parms': () => { throw new NotSupportedError('%PARMS hors évaluation'); },
   '%editw': () => { throw new NotSupportedError('%EDITW hors évaluation'); },
