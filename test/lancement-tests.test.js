@@ -24,9 +24,35 @@ test('findTestFile : la casse du dossier qrpgle est acceptée', () => {
   assert.strictEqual(findTestFile(path.join(racine, 'qrpgle', 'x.rpgle')), path.join(racine, 'JSTEST', 'x.test.js'));
 });
 
-test('findTestFile : source hors du dossier QRPGLE refusée', () => {
+test('findTestFile : source hors QRPGLE, JSTEST frère du dossier du source', () => {
   const racine = projet('AUTRE', true);
-  assert.throws(() => findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), /dossier QRPGLE/);
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'JSTEST', 'x.test.js'));
+});
+
+test('findTestFile : source hors QRPGLE, JSTEST dans le dossier du source', () => {
+  const racine = projet('AUTRE', false);
+  fs.mkdirSync(path.join(racine, 'AUTRE', 'JSTEST'));
+  fs.writeFileSync(path.join(racine, 'AUTRE', 'JSTEST', 'x.test.js'), '');
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'AUTRE', 'JSTEST', 'x.test.js'));
+});
+
+test('findTestFile : source hors QRPGLE, test à côté du source', () => {
+  const racine = projet('AUTRE', false);
+  fs.writeFileSync(path.join(racine, 'AUTRE', 'x.test.js'), '');
+  assert.strictEqual(findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), path.join(racine, 'AUTRE', 'x.test.js'));
+});
+
+test('findTestFile : le message cite les emplacements cherchés', () => {
+  const racine = projet('AUTRE', false);
+  assert.throws(() => findTestFile(path.join(racine, 'AUTRE', 'x.rpgle')), /x\.test\.js[\s\S]*x\.test\.js/);
+});
+
+test('buildTestCommand : test à côté du source, lancé depuis son dossier', () => {
+  const racine = projet('AUTRE', false);
+  avecVitest(racine, { vitest: './vitest.mjs' });
+  const testFile = path.join(racine, 'AUTRE', 'x.test.js');
+  fs.writeFileSync(testFile, '');
+  assert.strictEqual(buildTestCommand(testFile, {}).cwd, path.join(racine, 'AUTRE'));
 });
 
 test('findTestFile : test absent, le message nomme le fichier attendu', () => {
@@ -66,4 +92,23 @@ test('buildTestCommand : vitest absent du projet, message d installation', () =>
     () => buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), {}),
     /vitest n'est pas installé dans le projet : lancez npm install vitest \(et installez rpgle-test en lien local : voir packages\/rpgle-test\/README\.md\)/,
   );
+});
+
+test('buildTestCommand : lettre de lecteur en minuscule (VS Code) ramenée à la casse réelle', { skip: process.platform !== 'win32' }, () => {
+  const racine = fs.realpathSync.native(projet('QRPGLE', true));
+  const vitestBin = avecVitest(racine, './vitest.mjs');
+  const testFile = path.join(racine, 'JSTEST', 'x.test.js');
+  const minuscule = testFile[0].toLowerCase() + testFile.slice(1);
+  const c = buildTestCommand(minuscule, {});
+  assert.deepStrictEqual(c.args, [vitestBin, 'run', testFile]);
+  assert.strictEqual(c.cwd, racine);
+});
+
+test('buildTestCommand : sortie sans codes couleur (le canal VS Code ne les interprète pas)', () => {
+  const racine = projet('QRPGLE', true);
+  avecVitest(racine, './vitest.mjs');
+  const c = buildTestCommand(path.join(racine, 'JSTEST', 'x.test.js'), { FORCE_COLOR: '1', A: '1' });
+  assert.strictEqual(c.env.NO_COLOR, '1');
+  assert.strictEqual(c.env.FORCE_COLOR, undefined);
+  assert.strictEqual(c.env.A, '1');
 });

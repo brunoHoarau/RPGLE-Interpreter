@@ -1,0 +1,51 @@
+     A* Liste de clients (source d'essai invente)
+     A                                      DSPSIZ(24 80 *DS3)
+     A                                      INDARA
+     A                                      CA03(03 'F3=Quitter') CA04(04 'F4=Selection')
+     A          R LISTCLI                   
+     A                                      SFL
+     A            OPT            1A  B  6  3
+     A            CLIID     R        O  6  7REFFLD(CLIID CLIENTS)
+     A            CLINAME   R        O  6 15REFFLD(CLINAME CLIENTS)
+     A            CITY      R        O  6 37REFFLD(CITY CLIENTS)
+     A            HCODE          6A  H      
+     A          R CTLCLI                    
+     A                                      SFLCTL(LISTCLI)
+     A                                      SFLSIZ(0020) SFLPAG(0010)
+     A  32                                  SFLDSP
+     A  32                                  SFLDSPCTL
+     A  31                                  SFLCLR
+     A  90                                  SFLEND(*MORE)
+     A                                  1  2'Annuaire'
+     A                                      COLOR(WHT)
+     A                                  1 60DATE
+     A                                      EDTCDE(Y)
+     A                                  2 60TIME
+     A                                  5  2'Opt Code   Nom                  -
+     A                                            City'
+     A            MSG           40A  O 23  2
+     A  40                                  DSPATR(HI)
+     A          R BLANKFMT
+     A                                      ASSUME
+     A                                  1  2' '
+     A          R POPUP                     
+     A                                      WINDOW(5 10 8 40)
+     A                                      WDWTITLE((*TEXT ' Confirmation ') (*COLOR WHT))
+     A                                  2  3'Supprimer ce client ?'
+     A            CONF           1A  B  4  3
+     A                                      VALUES('O' 'N')
+     A                                      COLOR(RED)
+     A                                  4  6'(O/N)'
+     A          R SELCLI                    
+     A                                      SFL
+     A            SELOPT         1A  B  3  2
+     A            SCODE     R        O  3  5REFFLD(CLIID CLIENTS)
+     A            SNOM      R        O  3 12REFFLD(CLINAME CLIENTS)
+     A            HSEL           6A  H      
+     A          R CTLSEL                    
+     A                                      SFLCTL(SELCLI)
+     A                                      WINDOW(4 8 12 40)
+     A                                      SFLSIZ(0020) SFLPAG(0005)
+     A                                      SFLDSP
+     A                                      SFLDSPCTL
+     A                                  1  2'Choix du client'

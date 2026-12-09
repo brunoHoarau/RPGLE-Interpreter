@@ -10,6 +10,8 @@ import { evaluate } from './evaluate/evaluate';
 import { DsOrigin } from '../ds-shape';
 import { InterpreterState } from './state';
 import { rememberInitial } from './reset';
+import { declarePsds } from './psds';
+import { declareDataArea } from './data-areas';
 
 export const isZeroOrBlank = (expr: ExpressionNode | undefined) =>
   expr?.valueType === 'special' && /^\*(zero|blank)s?$/.test(expr.value);
@@ -30,10 +32,12 @@ export function executeVariableDeclaration(s: InterpreterState, node: any): void
   const initial = initialValue(s, node.initialValue, node.dataType, node.name);
   if (node.dim) {
     s.runtime.declareArray(node.name, node.dataType, node.dim.max, node.dim.auto, () => initial);
+    (node.ctdata ?? []).forEach((value: string | number, i: number) => s.runtime.setElement(node.name, i + 1, value));
   } else {
     s.runtime.declareVariable(node.name, initial, node.dataType);
   }
   rememberInitial(s, [node.name]);
+  if (node.dtaara) declareDataArea(s, node.name, node.dtaara, node.dataType);
 }
 
 // Valeur de INZ ; INZ(*SYS) et INZ(*JOB) lisent l'horloge (*JOB : date du jour, faute de travail IBM i)
@@ -84,8 +88,10 @@ export function executeDataStructure(s: InterpreterState, node: any): void {
   declareDataStructure(s, node);
   const special = node.fields.filter((f: any) => f.infds).map((f: any) => ({ name: f.name, special: f.infds }));
   if (special.length > 0) s.infdsFields.set(node.name.toUpperCase(), special);
+  if (node.psds) declarePsds(s, node);
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
   rememberInitial(s, [node.name, ...fields]);
+  if (node.dtaara) declareDataArea(s, node.name, node.dtaara);
 }
 
 function declareDataStructure(s: InterpreterState, node: any): void {
@@ -96,8 +102,9 @@ function declareDataStructure(s: InterpreterState, node: any): void {
     name: field.name,
     type: field.dataType,
     start: field.start,
+    inz: field.initialValue !== undefined,
     value: initialValue(s, field.initialValue, field.dataType, `${node.name}.${field.name}`),
-  })), node.isQualified, {}, node.dim);
+  })), node.isQualified, { length: node.length }, node.dim);
 }
 
 // DS LIKEDS (sous-zones d'une DS visible), LIKEREC (format d'un DCL-F) ou EXTNAME (table de tables.json)

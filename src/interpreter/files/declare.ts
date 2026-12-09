@@ -1,10 +1,13 @@
-import { ProgramNode, ParameterNode, DataTypeNode, FileDeclarationNode } from '../../types';
+import { participationHook, openCommit } from '../commitment';
+import { ProgramNode, ParameterNode, DataTypeNode, FileDeclarationNode, ExpressionNode } from '../../types';
 import { NativeFile, parseFieldType } from '../../files';
 import { TableDefinition } from '../../context';
 import { defaultValue, describeType, sameDeclaredType } from '../../datatypes';
 import { NotSupportedError, incompatibleTypes } from '../../errors';
 import { declareDisplayFile } from '../screens/declare';
 import { fileState } from './operations';
+import { selectMember } from './members';
+import { declareProgramDescribedFile } from './program-described';
 import { findTable, tableFields } from './layout';
 import { InterpreterState, FileState } from '../state';
 
@@ -57,15 +60,41 @@ export function declareLocalFile(s: InterpreterState, node: FileDeclarationNode)
   };
 }
 
+// Paramètre LIKEFILE : le fichier de l'appelant porte aussi le nom du paramètre (et paramètre.format) le temps de l'appel ;
+// renvoie de quoi retirer ces noms
+export function bindFileParameter(s: InterpreterState, procedure: string, param: ParameterNode, arg: ExpressionNode | undefined): () => void {
+  const model = param.likefile!.toUpperCase();
+  if (!arg) {
+    // *NOPASS omis : le nom désigne le modèle (les formats restent connus, aucune E/S possible)
+    const template = s.files.get(model)!;
+    const name = param.name.toUpperCase();
+    if (s.files.has(name)) throw new NotSupportedError(`Appel récursif ou nom déjà pris pour le paramètre fichier ${name} de ${procedure}`);
+    const keys = [name, `${name}.${template.file.format}`];
+    for (const key of keys) s.files.set(key, template);
+    return () => { for (const key of keys) s.files.delete(key); };
+  }
+  const given = arg.valueType === 'identifier' ? s.files.get(String(arg.value).toUpperCase()) : undefined;
+  if (!given) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : un fichier déclaré LIKEFILE(${model}) est attendu, pas ${arg.valueType === 'identifier' ? String(arg.value).toUpperCase() : 'une valeur ou une expression'} (aucun fichier de ce nom)`);
+  if (given.template) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : ${given.name} est déclaré TEMPLATE, un fichier réel est attendu`);
+  if (given.likefile !== model) throw incompatibleTypes(`Paramètre ${param.name.toUpperCase()} de ${procedure} : ${given.name} n'est pas déclaré LIKEFILE(${model})`);
+  const name = param.name.toUpperCase();
+  if (s.files.has(name)) throw new NotSupportedError(`Appel récursif ou nom déjà pris pour le paramètre fichier ${name} de ${procedure}`);
+  const aliases = [[name, given] as const, ...[...s.files].filter(([key, value]) => value === given && key.startsWith(`${given.name}.`))
+    .map(([key]) => [`${name}${key.slice(given.name.length)}`, given] as const)];
+  for (const [key, value] of aliases) s.files.set(key, value);
+  return () => { for (const [key] of aliases) s.files.delete(key); };
+}
+
 export function declareFile(s: InterpreterState, node: FileDeclarationNode, parameters: ParameterNode[], local = false): void {
   if (node.device === 'workstn') return declareDisplayFile(s, node, parameters);
+  if (node.recordLength !== undefined) return declareProgramDescribedFile(s, node, local);
   const name = node.name.toUpperCase();
   // Table de description (EXTDESC, sinon le nom du fichier) : zones, types, format (compilation).
   // Table de données (EXTFILE, *EXTDESC : celle de la description, sinon le nom du fichier) : lignes, verrous,
   // révision, clés et unicité (chemin d'accès du fichier ouvert). Si les deux diffèrent, zones (ordre compris),
   // clés et unicité doivent être identiques. La bibliothèque d'EXTFILE / EXTDESC est retirée par l'analyse.
   const descName = node.extdesc ?? name;
-  const dataName = node.extfile === '*EXTDESC' ? descName : (node.extfile ?? name);
+  const dataName = node.extfile === '*EXTDESC' || node.template ? descName : (node.extfile ?? name);
   const description = findTable(s, descName);
   const table = findTable(s, dataName);
   if (description.columns.some(c => c.type === 'AUTO')) {
@@ -107,6 +136,8 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   if (node.keyed && !(table.keys && table.keys.length > 0)) {
     throw new Error(`Fichier ${name} déclaré KEYED sans "keys" dans context/tables.json`);
   }
+  const selection = selectMember(table, dataName, name, node.extmbrVariable ? undefined : node.extmbr, message => new Error(message));
+  const holder = { provider: selection.provider };
   const fields = tableFields(description, descName);
   let format = (description.format ?? descName + 'F').toUpperCase();
   const realFormat = format;
@@ -137,7 +168,7 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
     variables.set(field.name, variable);
   }
   // Sur IBM i, les noms de fichiers et de formats d'un programme sont distincts : RENAME nécessaire
-  for (const used of new Set([name, format])) {
+  for (const used of new Set(node.qualified ? [name] : [name, format])) {
     const display = s.displays.get(used);
     if (display) throw new Error(`Fichier ${name} : le nom ${used} est déjà utilisé par le fichier écran ${display.file}`);
     const other = s.files.get(used);
@@ -150,20 +181,24 @@ export function declareFile(s: InterpreterState, node: FileDeclarationNode, para
   // Seul le moteur SQL modifie les données pendant l'exécution : il incrémente table.revision
   // Les écritures natives font avancer la revision (changed) ; les verrous sont partagés par toutes les ouvertures
   table.locks ??= new WeakMap();
-  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => table.data,
+  const file = new NativeFile(name, format, fields, node.keyed ? table.keys! : [], () => holder.provider(),
     { rowsDeleted: () => table.deletedRows === true, revision: () => table.revision ?? 0,
       updatable: node.usage.update || node.usage.delete, uniqueKeys: table.unique ? table.keys : undefined,
-      descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; } });
+      descending: table.descend, locks: table.locks as WeakMap<object, NativeFile>, changed: () => { table.revision = (table.revision ?? 0) + 1; },
+      beforeChange: participationHook(s, table, () => state) });
   const duplicate = file.duplicateKey();
   if (duplicate) {
     const shown = Object.entries(duplicate).map(([zone, value]) => `${zone} = ${typeof value === 'string' ? `'${value}'` : String(value)}`);
     throw new Error(`Fichier ${name} : clé en double dans tables.json (${shown.join(', ')})`);
   }
-  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local };
+  const state: FileState = { file, open: !node.usropn, eof: false, found: false, equal: false, usage: node.usage, table, variables, realFormat, name, status: 0, infds: node.infds, local, qualified: node.qualified, likefile: node.likefile, template: node.template,
+    ...(node.extmbr !== undefined || node.extmbrVariable !== undefined ? { member: { holder, selection, variable: node.extmbrVariable, table, tableName: dataName } } : {}) };
+  if (node.commit) state.commit = node.commit;
+  if (!node.usropn) openCommit(s, state);
   s.files.set(name, state);
-  s.files.set(format, state);
+  s.files.set(node.qualified ? `${name}.${format}` : format, state);
 
-  if (!local) for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
+  if (!local && !node.qualified && !node.template) for (const field of fields) declareFileField(s, variables.get(field.name)!, field.type, name, parameters);
 }
 
 // Zone d'un fichier (base ou écran) : variable du programme, partagée avec les autres fichiers de même type
@@ -200,6 +235,7 @@ export function checkRenamedFormats(s: InterpreterState, ast: ProgramNode, param
     }
   }
   for (const declaration of ast.files ?? []) {
+    if (declaration.qualified) continue;   // formats nommés fichier.format : aucun conflit avec les noms du programme
     const formats = declaration.device === 'workstn'
       ? Object.keys(s.displays.get(declaration.name.toUpperCase())!.definition.formats)
       : [fileState(s, declaration.name).file.format];

@@ -1,8 +1,9 @@
+import { executeCommit, endTransaction } from './commitment';
 import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
-import { ASTNode, ProgramNode, FileOperationNode } from '../types';
+import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
@@ -10,10 +11,11 @@ import { executeVariableDeclaration, executeConstantDeclaration, executeDataStru
 import { declareFile, checkRenamedFormats } from './files/declare';
 import { checkDisplayIndds, closeDisplayFiles, declareSubfileVariables, openDisplayFiles } from './screens/declare';
 import { executeFileOperation } from './files/operations';
+import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
-import { executeProcedureCall, callProcedure } from './calls';
+import { executeProcedureCall, callProcedure, checkProcedureStubs } from './calls';
 import { InterpreterState } from './state';
 import { LeaveSignal, IterSignal, ReturnSignal, LeaveSrSignal } from './signals';
 import { splitSubroutines, executeSubroutine } from './subroutines';
@@ -23,12 +25,15 @@ import { splitSubroutines, executeSubroutine } from './subroutines';
 export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]): ASTNode[] {
   if (s.initialized) finishProgram(s, false);   // session callProc précédente non terminée : libérer ses verrous
   s.initialized = false;
+  s.psds = undefined;
   s.runtime.reset();
+  s.runtime.declareCursors(ast.cursors ?? []);
   s.runtime.clearOutput();
   s.iterations = 0;
   s.procedures.clear();
   s.prototypes.clear();
   s.files.clear();
+  s.dataAreas.clear();
   s.displays.clear();
   s.fileFields.clear();
   s.lastIndicators = { eof: false, found: false, equal: false };
@@ -84,6 +89,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
       s.prototypes.set(node.name.toLowerCase(), node);
     }
   }
+  checkProcedureStubs(s);
 
   let mainline: ASTNode[];
   let returned = false;
@@ -122,9 +128,11 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
 
 // Fin d'un programme : sous-routines, verrous, fichiers écran ouverts (failing : fin sur erreur)
 export function finishProgram(s: InterpreterState, failing: boolean): void {
+  if (!failing) writeAutoAreas(s);
   s.subroutines.pop();
   for (const state of s.files.values()) state.file.release();
   closeDisplayFiles(s, failing);
+  endTransaction(s, failing);
   s.initialized = false;
 }
 
@@ -234,6 +242,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeConstantDeclaration(s, node as any);
     case 'FileOperation':
       return executeFileOperation(s, node as FileOperationNode);
+    case 'DataAreaOperation':
+      return executeDataAreaOperation(s, node as DataAreaOperationNode);
     case 'Dsply':
       return executeDsply(s, node as any);
     case 'SQL':
@@ -242,6 +252,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       // Prototype local à une procédure
       s.prototypes.set(node.name.toLowerCase(), node);
       return;
+    case 'Commit':
+      return executeCommit(s, node as any);
     case 'Exsr':
       return executeSubroutine(s, (node as any).name);
     case 'Leavesr':

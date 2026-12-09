@@ -6,6 +6,7 @@ import { involvesDateTime, dateTimeOperation } from './datetime';
 import { evaluate, zeroOrBlankLike } from './evaluate';
 import { InterpreterState } from '../state';
 import { compareEbcdic } from '../../ebcdic';
+import { inOperator } from './in-operator';
 
 // Deux chaînes de longueurs différentes se comparent comme si la plus courte
 // était complétée par des blancs : 'Dupont    ' = 'Dupont'
@@ -34,6 +35,7 @@ export const COMPARISONS: { [op: string]: (c: number) => boolean } = {
 
 export function executeOperator(s: InterpreterState, expr: ExpressionNode): any {
   const op = expr.operator!;
+  if (op === 'in') return inOperator(s, expr);
   let left: any;
   let right: any;
   if ((op === 'and' || op === 'or') && expr.left && expr.right) {
@@ -55,6 +57,11 @@ export function executeOperator(s: InterpreterState, expr: ExpressionNode): any 
     left = expr.left ? evaluate(s, expr.left) : undefined;
     right = expr.right ? evaluate(s, expr.right) : undefined;
   }
+  return applyOperator(op, left, right);
+}
+
+// Opérateur appliqué à deux valeurs déjà évaluées (aussi utilisé par IN pour comparer chaque candidat)
+export function applyOperator(op: string, left: any, right: any): any {
   if (involvesDateTime(left) || involvesDateTime(right)) {
     return dateTimeOperation(op, left, right);
   }
@@ -99,6 +106,6 @@ export function executeOperator(s: InterpreterState, expr: ExpressionNode): any 
     case 'neg':
       if (!isNum(left)) throw refuse();
       return -left;
-    default: throw new Error(`Opérateur non supporté: ${expr.operator}`);
+    default: throw new Error(`Opérateur non supporté: ${op}`);
   }
 }

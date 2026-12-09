@@ -80,10 +80,10 @@ test('collectInput : zones modifiées seulement ; ligne tapée dans lines avec s
   assert.deepEqual(two.lines.map(l => l.rrn), [7, 8]);
 });
 
-test('buildModel : fenêtre = positions décalées, cadre, écran dessous figé', () => {
+test('buildModel : fenêtre = positions d’écran conservées, cadre, écran dessous figé', () => {
   const below = { file: 'E', format: 'LISTE', fields: [f('NOM', 3, 2, 4, 'B')], constants: [{ row: 1, col: 1, text: 'Liste' }] };
   const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, title: 'Choix' }, underlying: below,
-    fields: [f('CONF', 2, 3, 1)], constants: [{ row: 1, col: 1, text: 'Ok ?' }] };
+    fields: [f('CONF', 6, 12, 1)], constants: [{ row: 5, col: 10, text: 'Ok ?' }] };
   const m = core.buildModel(win);
   assert.deepEqual(m.box, { row: 5, col: 10, height: 4, width: 20, title: 'Choix' });
   assert.deepEqual(m.cells, [{ row: 5, col: 10, text: 'Ok ?' }]);
@@ -100,4 +100,37 @@ test('buildModel : message ERRMSG (premier) en ligne 24 ; l\'erreur de saisie re
   assert.equal(core.buildModel(s).message, 'Code inconnu');
   s.message = 'Erreur de saisie';
   assert.equal(core.buildModel(s).message, 'Erreur de saisie');
+});
+
+test('cursorFor : ligne et colonne du curseur (1-based) dans la zone focalisée, décalage borné à la zone', () => {
+  const m = core.buildModel(SCREEN());
+  assert.deepEqual(core.cursorFor(m, 'CODE', 0), { row: 3, col: 10 });
+  assert.deepEqual(core.cursorFor(m, 'CODE', 2), { row: 3, col: 12 });
+  assert.deepEqual(core.cursorFor(m, 'CODE', 6), { row: 3, col: 15 });     // curseur après le dernier caractère : reste dans la zone
+  assert.deepEqual(core.cursorFor(m, '8:OPT', 0), { row: 8, col: 3 });
+  assert.equal(core.cursorFor(m, 'INCONNU', 0), undefined);
+  assert.equal(core.cursorFor(m, undefined, 0), undefined);
+});
+
+test('cursorFor : zone d’une fenêtre en position absolue', () => {
+  const screen = { ...SCREEN(), window: { row: 5, col: 10, height: 8, width: 30 }, subfile: undefined,
+    fields: [f('CODE', 6, 14, 6)] };
+  assert.deepEqual(core.cursorFor(core.buildModel(screen), 'CODE', 1), { row: 6, col: 15 });
+});
+
+test('collectInput : le curseur fourni est joint à la saisie', () => {
+  const m = core.buildModel(SCREEN());
+  assert.deepEqual(core.collectInput(m, new Map(), 'ENTER', { row: 3, col: 12 }), { key: 'ENTER', fields: {}, cursor: { row: 3, col: 12 } });
+  assert.equal('cursor' in core.collectInput(m, new Map(), 'ENTER'), false);
+});
+
+test('buildModel : le style des constantes, zones de sortie, zones de saisie et du cadre est conservé', () => {
+  const style = { color: 'RED', attrs: ['RI'] };
+  const win = { file: 'E', format: 'POP', window: { row: 5, col: 10, height: 4, width: 20, border: { color: 'BLU' } },
+    fields: [{ ...f('CONF', 6, 12, 1), style }, { ...f('LIB', 7, 12, 4, 'O', 'abcd'), style: { color: 'YLW' } }],
+    constants: [{ row: 5, col: 10, text: 'Ok ?', style: { color: 'BLU', attrs: ['HI'] } }] };
+  const m = core.buildModel(win);
+  assert.deepEqual(m.cells, [{ row: 5, col: 10, text: 'Ok ?', style: { color: 'BLU', attrs: ['HI'] } }, { row: 7, col: 12, text: 'abcd', style: { color: 'YLW' } }]);
+  assert.deepEqual(m.inputs[0].style, style);
+  assert.deepEqual(m.box.border, { color: 'BLU' });
 });

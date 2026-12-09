@@ -7,7 +7,7 @@ const names = ctx => ctx.tables.CUSTOMERS.data.map(r => r.NAME);
 test('une clause WHERE non supportée arrête le programme sans rien supprimer', () => {
   const ctx = customersContext();
   assert.throws(() => run(`
-    exec sql delete from customers where name like 'D%';
+    exec sql delete from customers where name sounds like 'D';
     dsply %char(sqlcod);
   `, ctx), /pas encore support/i);
   assert.equal(ctx.tables.CUSTOMERS.data.length, 3);

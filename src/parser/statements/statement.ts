@@ -1,7 +1,7 @@
 import { TokenType, ASTNode } from '../../types';
 import { ParserState } from '../state';
 import { FILE_OPERATION_TOKENS, INDICATOR, unsupported, COMPOUND_OPERATORS } from '../constants';
-import { isFileKeywordNameUse, parseFileOperation } from '../files';
+import { isFileKeywordNameUse, parseFileOperation } from '../file-operations';
 import { parseIfStatement, parseSelectStatement, parseLoop, parseMonitor, parseReturn } from './control';
 import { checkCompound, advanceCompound, compoundValue, parseAssignmentOrCall } from './assignment';
 import { isSubstringTarget, parseSubstringAssignment } from './substring';

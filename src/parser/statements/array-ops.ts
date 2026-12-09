@@ -4,6 +4,7 @@ import { isOpcode } from '../subroutines';
 import { unsupported } from '../constants';
 import { checkWritable } from './assignment';
 import { parseStatement } from './statement';
+import { parseExpression } from '../expressions/operators';
 import { parseArrayOperand, parseWholeSubarr } from '../expressions/array-operand';
 
 const OPERAND_START = [TokenType.IDENTIFIER, TokenType.BUILTIN];
@@ -51,6 +52,11 @@ export function parseForEach(p: ParserState): ASTNode {
   }
   p.advance();
   if (p.check(TokenType.BUILTIN)) {
+    if (['%split', '%list'].includes(p.peek().value.toLowerCase())) {
+      const list = parseExpression(p);
+      p.expect(TokenType.SEMICOLON);
+      return { type: 'LoopStatement', loopType: 'foreach', item, list, body: parseForEachBody(p, forToken) };
+    }
     if (p.peek().value.toLowerCase() !== '%subarr') throw unsupported(`FOR-EACH … IN ${p.peek().value.toUpperCase()}`, p.peek());
     const { name, start, count } = parseWholeSubarr(p, 'FOR-EACH … IN');
     p.expect(TokenType.SEMICOLON);

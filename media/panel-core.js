@@ -5,36 +5,35 @@
 
   // Écran reçu du simulateur -> cellules de texte fixes + zones de saisie triées (ligne, colonne)
   function buildModel(screen) {
-    // Fenêtre : coordonnées relatives à la zone intérieure (origine = window.row/col) -> positions absolues
+    // Les positions reçues du simulateur sont des positions d'écran, y compris pour les zones et constantes d'une fenêtre
     const w = screen.window;
-    const dr = w ? w.row - 1 : 0;
-    const dc = w ? w.col - 1 : 0;
-    const cells = screen.constants.map(c => ({ row: c.row + dr, col: c.col + dc, text: c.text }));
+    const withStyle = (cell, source) => (source.style ? { ...cell, style: source.style } : cell);   // style : { color, attrs } ou absent
+    const cells = screen.constants.map(c => withStyle({ row: c.row, col: c.col, text: c.text }, c));
     const inputs = [];
     const place = (field, rrn) => {
       if (field.usage === 'O') {
-        cells.push({ row: field.row + dr, col: field.col + dc, text: field.value });
+        cells.push(withStyle({ row: field.row, col: field.col, text: field.value }, field));
         return;
       }
       const input = { id: rrn === undefined ? field.name : `${rrn}:${field.name}`, name: field.name };
       if (rrn !== undefined) input.rrn = rrn;
-      inputs.push({ ...input, row: field.row + dr, col: field.col + dc, length: field.length, numeric: field.numeric, value: field.value });
+      inputs.push(withStyle({ ...input, row: field.row, col: field.col, length: field.length, numeric: field.numeric, value: field.value }, field));
     };
     for (const field of screen.fields) place(field);
     let lastRow = 0;
     for (const row of screen.subfile ? screen.subfile.rows : []) {
       for (const field of row.fields) {
         place(field, row.rrn);
-        lastRow = Math.max(lastRow, field.row + dr);
+        lastRow = Math.max(lastRow, field.row);
       }
     }
     const end = screen.subfile && screen.subfile.end;
-    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width : COLS) - end.length + dc, text: end });
+    if (end && lastRow > 0) cells.push({ row: lastRow + 1, col: (w ? w.width + w.col - 1 : COLS) - end.length, text: end });
     inputs.sort((a, b) => a.row - b.row || a.col - b.col);
-    const model = { cells, inputs, message: screen.message, formats: screen.formats };
+    const model = { cells, inputs, message: screen.message !== undefined ? screen.message : (screen.errors ? screen.errors[0] : undefined), formats: screen.formats };
     if (w) {
       // Cadre autour de la zone intérieure ; l'écran dessous reste affiché, figé (ses zones ne sont pas saisissables)
-      model.box = { row: w.row, col: w.col, height: w.height, width: w.width, title: w.title };
+      model.box = { row: w.row, col: w.col, height: w.height, width: w.width, title: w.title, ...(w.border ? { border: w.border } : {}) };
       if (screen.underlying) model.under = buildModel(screen.underlying);
     }
     return model;
@@ -74,8 +73,16 @@
     return out;
   }
 
+  // Position du curseur (ligne, colonne 1-based) dans la zone `id` à `offset` caractères de son début ;
+  // un décalage après le dernier caractère reste sur la dernière colonne de la zone. undefined si aucune zone focalisée.
+  function cursorFor(model, id, offset) {
+    const input = model.inputs.find(i => i.id === id);
+    if (!input) return undefined;
+    return { row: input.row, col: input.col + Math.max(0, Math.min(offset, input.length - 1)) };
+  }
+
   // typed : Map id -> texte des zones touchées. fields : zones du contrôle ; lines : lignes touchées, par rang croissant
-  function collectInput(model, typed, key) {
+  function collectInput(model, typed, key, cursor) {
     const fields = {};
     const rows = new Map();
     for (const input of model.inputs) {
@@ -84,11 +91,12 @@
       else rows.set(input.rrn, { ...(rows.get(input.rrn) || {}), [input.name]: typed.get(input.id) });
     }
     const input = { key, fields };
+    if (cursor) input.cursor = cursor;
     if (rows.size > 0) input.lines = [...rows.keys()].sort((a, b) => a - b).map(rrn => ({ rrn, fields: rows.get(rrn) }));
     return input;
   }
 
-  const api = { buildModel, nextInput, keyFor, filterNumeric, collectInput };
+  const api = { buildModel, nextInput, keyFor, filterNumeric, cursorFor, collectInput };
   if (typeof module !== 'undefined') module.exports = api;
   else window.PanelCore = api;
 })();

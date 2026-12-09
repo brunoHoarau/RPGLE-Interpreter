@@ -1,11 +1,13 @@
 import { TokenType, Token, ASTNode, FileOperationNode, ExpressionNode } from '../../types';
 import { ParserState } from '../state';
+import { isCommitOpcode, parseCommit } from './commitment';
 import { UNSUPPORTED_OPCODES, unsupported, COMPOUND_OPERATORS } from '../constants';
 import { parseDateTimeSpecial } from '../declarations/variables';
-import { requireFile } from '../files';
+import { requireFile } from '../file-operations';
 import { parseExpression } from '../expressions/operators';
 import { parseElement, elementExpression, refuseUnindexed } from '../expressions/element';
 import { isSubstringTarget, parseSubstringAssignment } from './substring';
+import { isDataAreaStatement, parseDataAreaOperation } from './data-area';
 
 // IBM i refuse à la compilation d'affecter une constante ou un paramètre CONST
 export function checkWritable(p: ParserState, name: string, line: number): void {
@@ -73,6 +75,9 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
     return { ...node, rightAdjust: true } as ASTNode;
   }
 
+  // IN / OUT / UNLOCK d'une data area
+  if ((lower === 'in' || lower === 'out' || lower === 'unlock') && isDataAreaStatement(p, lower)) return parseDataAreaOperation(p, nameToken, lower);
+
   // UNLOCK(E) fichier : seul l'extenseur E est accepté (N ne vaut que pour les lectures)
   let unlockExtender: FileOperationNode['extender'];
   if (lower === 'unlock' && p.check(TokenType.LPAREN)) {
@@ -83,6 +88,7 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
       p.pos = end + 1;
     }
   }
+  if ((lower === 'commit' || lower === 'rolbk') && isCommitOpcode(p)) return parseCommit(p, nameToken, lower);
   const isNameUse = p.check(TokenType.EQUALS) || checkCompound(p) || p.check(TokenType.DOT) || p.check(TokenType.LPAREN);
   // UNLOCK fichier : le fichier doit être déclaré
   if (lower === 'unlock' && !isNameUse && !p.check(TokenType.SEMICOLON)) {
@@ -99,6 +105,17 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
 
   // Tableau : arr(i) = ... ; le tableau entier (arr = ..., arr += ...) est refusé
   if (p.arrayNames.has(lower)) {
+    // tableau = %SPLIT(...) / %LIST(...) : seule affectation de tableau entier permise
+    const next = p.peekNext();
+    if (p.check(TokenType.EQUALS) && next?.type === TokenType.BUILTIN && ['%split', '%list'].includes(next.value.toLowerCase())
+      && !p.arrayNames.get(lower)?.ds) {
+      checkWritable(p, name, nameToken.line);
+      p.advance();
+      const value = parseExpression(p);
+      if (value.operator) throw unsupported(`${name.toUpperCase()} = expression contenant ${next.value.toUpperCase()}`, next);
+      p.expect(TokenType.SEMICOLON);
+      return { type: 'Assignment', variable: name, value };
+    }
     if (!p.check(TokenType.LPAREN)) throw refuseUnindexed(p, name, nameToken);
     return parseElementAssignment(p, nameToken);
   }

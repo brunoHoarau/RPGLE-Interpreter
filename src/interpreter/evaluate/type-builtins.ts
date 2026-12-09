@@ -17,7 +17,7 @@ function typeSize(type: DataTypeNode | undefined, what: string): number {
 
 // Taille d'une DS : fin de la sous-zone qui va le plus loin
 function dsSize(shape: DsShape, name: string): number {
-  return Math.max(0, ...shape.fields.map(f => f.start - 1 + typeSize(f.type, `la sous-zone ${name.toUpperCase()}.${f.name.toUpperCase()}`)));
+  return Math.max(shape.length ?? 0, ...shape.fields.map(f => f.start - 1 + typeSize(f.type, `la sous-zone ${name.toUpperCase()}.${f.name.toUpperCase()}`)));
 }
 
 // %SIZE(zone {: *ALL}) : taille en octets ; pour un tableau, d'un élément, ou de tous avec *ALL

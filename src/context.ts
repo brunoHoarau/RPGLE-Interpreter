@@ -10,6 +10,8 @@ export interface ColumnDefinition {
 export interface TableDefinition {
   columns: ColumnDefinition[];
   data: any[];
+  recordLength?: number;  // Fichier plat décrit par programme (DISK(n)) : longueur de l'enregistrement ; une seule zone RECORD char(n)
+  members?: { [member: string]: any[] };  // Membres (EXTMBR) : lignes de chacun, premier membre = data (celui que voit le SQL)
   keys?: string[];   // Clés du fichier logique/physique, en majuscules
   pfile?: string;    // Fichier logique : nom du fichier physique dont il partage zones, données, verrous (columns et data absents)
   descend?: string[]; // Zones clés triées en ordre décroissant (DESCEND de DDS), en majuscules
@@ -33,10 +35,16 @@ export interface ProgramMock {
   calls: MockCase[];
 }
 
+// Bouchon de procédure du programme : reçoit les paramètres passés (nom en majuscules -> valeur) ;
+// peut modifier un paramètre passé par référence ; renvoie la valeur de retour de la procédure
+export type ProcedureStub = (params: { [name: string]: any }) => any;
+
 export interface ExecutionContext {
   tables: { [tableName: string]: TableDefinition };
   programs: { [programName: string]: ProgramMock };
   displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
+  dataAreas?: { [name: string]: string | number };   // Data areas (dataareas.json), nom en majuscules sans bibliothèque ; modifiées en place par OUT
+  procedureStubs?: { [procedureName: string]: ProcedureStub };   // Bouchons de procédures du programme (tests)
   warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
 }
 
@@ -53,6 +61,9 @@ export function loadContextFromFolder(folderPath: string): ExecutionContext {
 
   const displays = readJson(folderPath, 'displays.json');
   if (displays !== undefined) context.displays = normalizeDisplays(displays.content, displays.path);
+
+  const dataAreas = readJson(folderPath, 'dataareas.json');
+  if (dataAreas !== undefined) context.dataAreas = normalizeDataAreas(dataAreas.content, dataAreas.path);
 
   const dds = loadDdsFiles(folderPath, context.tables, context.displays);
   context.displays = { ...dds.displays, ...context.displays };
@@ -86,6 +97,61 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
   return result;
 }
 
+// Data areas : { "NOM": "texte" | nombre } ; noms en majuscules, bibliothèque ignorée
+function normalizeDataAreas(raw: any, sourcePath: string): { [name: string]: string | number } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`Fichier ${sourcePath} : un objet { "NOM": valeur } est attendu`);
+  const result: { [name: string]: string | number } = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`Data area '${name}' de ${sourcePath} : un texte ou un nombre est attendu`);
+    const key = name.slice(name.lastIndexOf('/') + 1).toUpperCase();
+    if (key in result) throw new Error(`Data area '${key}' de ${sourcePath} : définie deux fois`);
+    result[key] = value;
+  }
+  return result;
+}
+
+// Fichier plat { recordLength, rows } : lignes en texte de recordLength caractères, une zone RECORD
+function flatTable(table: any, tableName: string, sourcePath: string): TableDefinition {
+  const where = `Table '${tableName}' de ${sourcePath}`;
+  if (table.rows === undefined) throw new Error(`${where} : "recordLength" exige "rows"`);
+  if (table.recordLength === undefined) throw new Error(`${where} : "rows" exige "recordLength"`);
+  for (const other of ['schema', 'data', 'members']) {
+    if (table[other] !== undefined) throw new Error(`${where} : un fichier plat ("recordLength") exclut "${other}"`);
+  }
+  const length = table.recordLength;
+  if (!Number.isInteger(length) || length < 1 || length > 32766) throw new Error(`${where} : "recordLength" doit être un entier compris entre 1 et 32766`);
+  if (!Array.isArray(table.rows)) throw new Error(`${where} : "rows" doit être un tableau de textes`);
+  const data = table.rows.map((row: any, i: number) => {
+    if (typeof row !== 'string') throw new Error(`${where} : ligne ${i + 1} : un texte est attendu`);
+    if (row.length !== length) throw new Error(`${where} : ligne ${i + 1} : ${row.length} caractères, ${length} attendus`);
+    return { RECORD: row };
+  });
+  const definition: TableDefinition = { columns: [{ name: 'RECORD', type: `char(${length})` }], data, recordLength: length };
+  if (table.unique !== undefined) {
+    if (typeof table.unique !== 'boolean') throw new Error(`${where} : "unique" doit être vrai ou faux`);
+    definition.unique = table.unique;
+  }
+  return definition;
+}
+
+// "members" : { nom: lignes } ; exclut "data" ; noms en majuscules, distincts ; le premier membre sert de table au SQL
+function membersOf(table: any, tableName: string, sourcePath: string): { [member: string]: any[] } | undefined {
+  if (table.members === undefined) return undefined;
+  const where = `Table '${tableName}' de ${sourcePath}`;
+  if (table.data !== undefined) throw new Error(`${where} : "members" exclut "data" (le premier membre tient lieu de table)`);
+  if (typeof table.members !== 'object' || table.members === null || Array.isArray(table.members) || Object.keys(table.members).length === 0) {
+    throw new Error(`${where} : "members" doit déclarer au moins un membre ({ "NOM": [lignes] })`);
+  }
+  const result: { [member: string]: any[] } = {};
+  for (const [name, rows] of Object.entries(table.members)) {
+    const key = name.toUpperCase();
+    if (!Array.isArray(rows)) throw new Error(`${where} : le membre ${key} doit être un tableau de lignes`);
+    if (key in result) throw new Error(`${where} : membre ${key} en double`);
+    result[key] = rows;
+  }
+  return result;
+}
+
 // Normalise le format des tables : tableau de lignes, ou { schema, data }
 function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableDefinition } {
   const result: { [name: string]: TableDefinition } = {};
@@ -96,13 +162,17 @@ function normalizeTables(raw: any, sourcePath: string): { [name: string]: TableD
 
     if (table && table.pfile !== undefined) {
       logical[tableName.toUpperCase()] = table;
-    } else if (table && table.schema && Array.isArray(table.data)) {
+    } else if (table && (table.recordLength !== undefined || table.rows !== undefined)) {
+      result[tableName.toUpperCase()] = flatTable(table, tableName, sourcePath);
+    } else if (table && table.schema && (Array.isArray(table.data) || table.members !== undefined)) {
       const columns: ColumnDefinition[] = [];
       for (const colName in table.schema) {
         // Le type reste un texte : il n'est validé qu'à la déclaration DCL-F
         columns.push({ name: colName.toUpperCase(), type: table.schema[colName] });
       }
-      const definition: TableDefinition = { columns, data: table.data };
+      const members = membersOf(table, tableName, sourcePath);
+      const definition: TableDefinition = { columns, data: members ? Object.values(members)[0] : table.data };
+      if (members) definition.members = members;
       if (table.keys !== undefined) {
         if (!Array.isArray(table.keys) || !table.keys.every((k: any) => typeof k === 'string')) {
           throw new Error(`Table '${tableName}' de ${sourcePath} : "keys" doit être une liste de noms de colonnes`);

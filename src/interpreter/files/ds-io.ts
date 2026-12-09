@@ -12,7 +12,8 @@ import { InterpreterState, FileState } from '../state';
 // LIKEREC : même DCL-F et même format de programme (après RENAME) ; EXTNAME : même table et format réel de la table
 export function dsOriginMatchesFile(s: InterpreterState, origin: DsOrigin, state: FileState): boolean {
   if (origin.via === 'likerec') {
-    return origin.table === state.file.name && origin.format === state.file.format;
+    // qualifié : le préfixe peut être un paramètre fichier (alias du fichier de l'appelant)
+    return origin.table === state.file.name && (state.qualified ? origin.format.split('.')[1] : origin.format) === state.file.format;
   }
   return origin.format === state.realFormat && findTable(s, origin.table) === state.table;
 }

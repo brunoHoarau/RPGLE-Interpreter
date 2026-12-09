@@ -1,11 +1,7 @@
-import { Token, TokenType, FileDeclarationNode, FileOperationNode, ExpressionNode } from '../types';
+import { Token, TokenType, FileDeclarationNode } from '../types';
 import { ParserState } from './state';
-import { READ_OPERATIONS, KEYED_OPERATIONS, unsupported, COMPOUND_OPERATORS } from './constants';
-import { parseCallArguments, checkWritable } from './statements/assignment';
-import { parseExpression } from './expressions/operators';
-
-// Opérations qui acceptent une structure de données résultat (read f ds, write fmt ds...)
-const RESULT_DS_OPERATIONS = new Set(['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update']);
+import { unsupported } from './constants';
+import { parseCommitKeyword } from './statements/commitment';
 
 // dcl-f nom [DISK] [USAGE(*INPUT)] [KEYED] [USROPN];
 export function parseFileDeclaration(p: ParserState, local = false): FileDeclarationNode {
@@ -20,7 +16,16 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   let prefix: FileDeclarationNode['prefix'];
   let extfile: string | undefined;
   let extdesc: string | undefined;
+  let extmbr: string | undefined;
+  let extmbrVariable: string | undefined;
+  let recordLength: number | undefined;
+  let keyLength: number | undefined;
+  let keyLoc: number | undefined;
   let workstn = false;
+  let qualified = false;
+  let template = false;
+  let commit: FileDeclarationNode['commit'];
+  let likefile: FileDeclarationNode | undefined;
   let indds: string | undefined;
   let infds: string | undefined;
   let indddsToken: Token | undefined;
@@ -41,13 +46,25 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       // périphérique par défaut ; DISK(*EXT) est équivalent
       if (p.check(TokenType.LPAREN)) {
         const { text, end } = p.parenText();
-        if (text.toLowerCase() !== '*ext' || p.tokens[end]?.type !== TokenType.RPAREN) {
-          throw unsupported(`DISK(${text.toUpperCase()}) de DCL-F`, word);
-        }
+        if (p.tokens[end]?.type !== TokenType.RPAREN) throw unsupported(`DISK(${text.toUpperCase()}) de DCL-F`, word);
+        if (text.toLowerCase() !== '*ext') recordLength = integerArgument(p, text, 'DISK', 1, 32766, word);
         p.pos = end + 1;
       }
     } else if (lower === 'keyed') {
       keyed = true;
+      if (p.check(TokenType.LPAREN)) {
+        const { text, end } = p.parenText();
+        const m = /^[*]char:(.+)$/i.exec(text);
+        if (!m || p.tokens[end]?.type !== TokenType.RPAREN) throw unsupported(`KEYED(${text.toUpperCase()}) de DCL-F : seul KEYED(*CHAR:longueur) est géré`, word);
+        keyLength = integerArgument(p, m[1], 'KEYED(*CHAR:', 1, 32766, word);
+        p.pos = end + 1;
+      }
+    } else if (lower === 'qualified') {
+      qualified = true;
+    } else if (lower === 'template') {
+      template = true;
+    } else if (lower === 'likefile') {
+      likefile = parseLikefileModel(p);
     } else if (lower === 'usropn') {
       usropn = true;
     } else if (lower === 'usage') {
@@ -98,6 +115,20 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       }
       const name = isExtdescValue ? '*EXTDESC' : parts[parts.length - 1];
       if (lower === 'extfile') extfile = name; else extdesc = name;
+    } else if (lower === 'extmbr') {
+      p.expect(TokenType.LPAREN);
+      const value = p.advance();
+      if (value.type !== TokenType.STRING && value.type !== TokenType.IDENTIFIER) throw unsupported('EXTMBR de DCL-F mal formé', value);
+      if (!p.check(TokenType.RPAREN)) throw unsupported('EXTMBR de DCL-F mal formé', p.peek());
+      p.advance();
+      if (value.type === TokenType.IDENTIFIER) { extmbrVariable = value.value.toUpperCase(); extmbr = undefined; continue; }
+      extmbrVariable = undefined;
+      const member = value.value.trim();
+      if (member === '' || /[s/]/.test(member)) throw new Error(`EXTMBR('${member}') du fichier ${key} : nom de membre mal formé (ligne ${value.line})`);
+      if (!member.startsWith('*') && /[a-z]/.test(member)) {
+        throw new Error(`EXTMBR('${member}') du fichier ${key} : entre apostrophes, le nom est sensible à la casse et les noms de membres sont en majuscules : écrivez '${member.toUpperCase()}' (ligne ${value.line})`);
+      }
+      extmbr = member.startsWith('*') ? member.toUpperCase() : member;
     } else if (lower === 'workstn') {
       workstn = true;
     } else if (lower === 'indds') {
@@ -121,12 +152,26 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
       if (sfile.some(e => e.format === format)) throw new Error(`SFILE(${format}) en double sur le fichier ${key} (ligne ${word.line})`);
       sfile.push({ format, rrn });
       sfileToken = word;
+    } else if (lower === 'block') {
+      // BLOCK(*YES|*NO) : blocage des enregistrements, sans effet visible ici (fichiers simulés) : contrôlé puis ignoré
+      p.expect(TokenType.LPAREN);
+      const value = p.advance();
+      if (!['*yes', '*no'].includes(value.value.toLowerCase())) throw unsupported(`BLOCK(${value.value}) de DCL-F : *YES ou *NO attendu`, value);
+      p.expect(TokenType.RPAREN);
+    } else if (lower === 'keyloc') {
+      const { text, end } = p.parenText();
+      if (!p.check(TokenType.LPAREN) || p.tokens[end]?.type !== TokenType.RPAREN) throw new Error(`KEYLOC de DCL-F mal formé (ligne ${word.line})`);
+      keyLoc = integerArgument(p, text, 'KEYLOC', 1, 32766, word);
+      p.pos = end + 1;
+    } else if (lower === 'commit') {
+      commit = parseCommitKeyword(p, word);
     } else if (lower === 'printer' || lower === 'special') {
       throw unsupported(`DCL-F ${lower.toUpperCase()}`, word);
     } else {
       throw unsupported(`Le mot-clé ${word.value.toUpperCase()} de DCL-F`, word);
     }
   }
+  checkProgramDescribed(p, key, extfile, { recordLength, keyLength, keyLoc, keyed }, given, workstn, start.line);
   if (local && workstn) throw unsupported('DCL-F WORKSTN dans une procédure', given.get('workstn')!);
   if (extfile === '*EXTDESC' && extdesc === undefined) {
     throw new Error(`EXTFILE(*EXTDESC) du fichier ${key} sans le mot-clé EXTDESC (ligne ${start.line})`);
@@ -137,11 +182,29 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
     if (usage?.update || usage?.delete) {
       throw new Error(`USAGE *UPDATE ou *DELETE impossible sur un fichier écran ${key} : *INPUT et *OUTPUT seulement (ligne ${given.get('usage')?.line ?? start.line})`);
     }
-    for (const word of ['keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn']) {
+    for (const word of ['block', 'extmbr', 'keyed', 'extfile', 'extdesc', 'rename', 'prefix', 'usropn', 'qualified', 'template', 'likefile', 'commit']) {
       const token = given.get(word);
       if (token) throw unsupported(`${word.toUpperCase()} sur un fichier écran`, token);
     }
   }
+  if (likefile) {
+    // Règles IBM i de LIKEFILE : USAGE, KEYED, RENAME, PREFIX et EXTDESC sont imposés par le modèle ; QUALIFIED est implicite ;
+    // EXTFILE est repris du modèle mais, absent ici, le fichier externe est celui du nom du fichier (jamais celui du modèle)
+    for (const word of ['usage', 'keyed', 'rename', 'prefix', 'extdesc', 'qualified']) {
+      const token = given.get(word);
+      if (token) throw new Error(`${word.toUpperCase()} ne peut pas être précisé avec LIKEFILE(${likefile.name.toUpperCase()}) : `
+        + `${word === 'qualified' ? 'le fichier est implicitement qualifié' : 'imposé par le modèle'} (ligne ${token.line})`);
+    }
+    keyed = likefile.keyed;
+    usage = likefile.usage;
+    extdesc = likefile.extdesc ?? likefile.name.toUpperCase();
+    rename = likefile.rename;
+    prefix = likefile.prefix;
+    qualified = true;
+    if (extmbr === undefined && extmbrVariable === undefined) { extmbr = likefile.extmbr; extmbrVariable = likefile.extmbrVariable; }   // hérité du modèle, surchargeable
+  }
+  if (extmbrVariable !== undefined && !usropn) throw unsupported(`EXTMBR(variable) exige USROPN : l'ouverture implicite évalue la variable avant le programme (fichier ${key})`, given.get('extmbr') ?? start);
+  if (extmbr === '*ALL' && keyed) throw unsupported(`EXTMBR('*ALL') avec KEYED (fichier ${key}) : les accès par clé ne traversent pas les membres`, given.get('extmbr') ?? start);
   p.expect(TokenType.SEMICOLON);
   if (infds !== undefined) p.infdsNames.set(infds.toLowerCase(), key);
   if (infds !== undefined && local) p.localInfds.add(infds.toLowerCase());
@@ -150,16 +213,44 @@ export function parseFileDeclaration(p: ParserState, local = false): FileDeclara
   const finalUsage = usage ?? (workstn ? { input: true, output: true, update: false, delete: false }
     : { input: true, output: false, update: false, delete: false });
   p.fileUsage.set(key, finalUsage);
+  if (commit) {
+    if (template) throw unsupported('COMMIT sur un fichier TEMPLATE (non hérité par LIKEFILE)', given.get('commit')!);
+    if (!finalUsage.output && !finalUsage.update && !finalUsage.delete) {
+      throw unsupported('COMMIT sur un fichier sans USAGE modifiant (*OUTPUT, *UPDATE ou *DELETE)', given.get('commit')!);
+    }
+  }
   const node: FileDeclarationNode = { type: 'FileDeclaration', name: nameToken.value, keyed, usropn, usage: finalUsage, line: start.line };
+  if (commit) node.commit = commit;
   if (workstn) node.device = 'workstn';
   if (indds !== undefined) node.indds = indds;
   if (infds !== undefined) node.infds = infds;
   if (sfile.length > 0) node.sfile = sfile;
+  if (qualified) node.qualified = true;
+  if (likefile) node.likefile = likefile.name.toUpperCase();
+  if (template) { node.template = true; p.fileTemplates.set(key, node); }
   if (rename) node.rename = rename;
   if (prefix) node.prefix = prefix;
   if (extfile !== undefined) node.extfile = extfile;
   if (extdesc !== undefined) node.extdesc = extdesc;
+  if (extmbr !== undefined) node.extmbr = extmbr;
+  if (extmbrVariable !== undefined) node.extmbrVariable = extmbrVariable;
+  if (recordLength !== undefined) { node.recordLength = recordLength; node.keyLength = keyLength; node.keyLoc = keyLoc; }
   return node;
+}
+
+// (modèle) de LIKEFILE : le fichier TEMPLATE doit être déclaré avant
+export function parseLikefileModel(p: ParserState): FileDeclarationNode {
+  p.expect(TokenType.LPAREN);
+  const model = p.expectName();
+  p.expect(TokenType.RPAREN);
+  const name = model.value.toUpperCase();
+  const template = p.fileTemplates.get(name);
+  if (!template) {
+    throw new Error(p.fileNames.has(name)
+      ? `LIKEFILE(${name}) : ${name} n'est pas déclaré TEMPLATE (ligne ${model.line})`
+      : `LIKEFILE(${name}) : modèle ${name} inconnu, il doit être déclaré TEMPLATE avant (ligne ${model.line})`);
+  }
+  return template;
 }
 
 // USAGE(*INPUT : *OUTPUT : *UPDATE : *DELETE) ; *UPDATE implique *INPUT, *DELETE implique *INPUT et *UPDATE
@@ -186,202 +277,38 @@ export function parseUsage(p: ParserState, word: Token): FileDeclarationNode['us
   return usage;
 }
 
-// Un fichier doit avoir été déclaré. Pour une opération, le nom peut être un format
-// (connu à l'exécution) : l'erreur n'est levée qu'en l'absence de tout DCL-F.
-export function requireFile(p: ParserState, name: string, line: number, strict: boolean): void {
-  if (strict ? !p.fileNames.has(name.toUpperCase()) : p.fileNames.size === 0) {
-    throw new Error(`Fichier ${name.toUpperCase()} non déclaré (ligne ${line})`);
+// Entier littéral ou constante nommée numérique, borné ; texte = contenu des parenthèses
+function integerArgument(p: ParserState, text: string, keyword: string, min: number, max: number, token: Token): number {
+  let digits = text;
+  if (!/^[0-9]+$/.test(text)) {
+    const constant = p.constants.get(text.toLowerCase());
+    if (!constant) throw unsupported(`${keyword.toUpperCase()}(${text.toUpperCase()}) (variable)`, token);
+    if (constant.valueType !== 'number') throw unsupported(`${keyword.toUpperCase()}(${text.toUpperCase()}) avec une constante qui n'est pas un littéral numérique`, token);
+    digits = String(constant.value);
   }
+  const value = /^[0-9]+$/.test(digits) ? parseInt(digits) : NaN;
+  if (!(value >= min && value <= max)) throw new Error(`${keyword.toUpperCase()}(${digits}) invalide à la ligne ${token.line} : un entier compris entre ${min} et ${max} est attendu`);
+  return value;
 }
 
-// Après un mot d'opération de fichier : est-ce un nom de variable ou de procédure (x = 1, p(a), p;) ?
-export function isFileKeywordNameUse(p: ParserState): boolean {
-  const next = p.peekNext();
-  if (!next) return false;
-  if (next.type === TokenType.EQUALS || next.type === TokenType.DOT || next.type === TokenType.SEMICOLON ||
-      COMPOUND_OPERATORS.has(next.type)) return true;
-  if (next.type !== TokenType.LPAREN) return false;
-  // (...) suivi d'un opérande : opération avec extenseur ou clé ; sinon appel
-  let depth = 0;
-  let i = p.pos + 1;
-  for (; i < p.tokens.length; i++) {
-    const t = p.tokens[i].type;
-    if (t === TokenType.LPAREN) depth++;
-    else if (t === TokenType.RPAREN && --depth === 0) break;
-    else if (t === TokenType.EOF || t === TokenType.SEMICOLON) return true;
+// Fichier décrit par programme : DISK(n) avec KEYED(*CHAR:k) KEYLOC(p) ou sans clé ; incompatible avec les autres descriptions
+function checkProgramDescribed(p: ParserState, key: string, extfile: string | undefined, d: { recordLength?: number; keyLength?: number; keyLoc?: number; keyed: boolean },
+                               given: Map<string, Token>, workstn: boolean, line: number): void {
+  const at = (word: string) => given.get(word)?.line ?? line;
+  if (d.recordLength === undefined) {
+    if (d.keyLoc !== undefined) throw unsupported('KEYLOC de DCL-F : il ne vaut que pour un fichier décrit par programme (DISK(longueur))', given.get('keyloc')!);
+    if (d.keyLength !== undefined) throw unsupported(`KEYED(*CHAR:${d.keyLength}) de DCL-F : il ne vaut que pour un fichier décrit par programme (DISK(longueur))`, given.get('keyed')!);
+    return;
   }
-  const after = p.tokens[i + 1];
-  return !after || after.type === TokenType.SEMICOLON || after.type === TokenType.EQUALS ||
-         after.type === TokenType.DOT || COMPOUND_OPERATORS.has(after.type);
-}
-
-// EXFMT format ; : ni clé, ni extenseur, ni structure de données résultat
-function parseExfmt(p: ParserState, opToken: Token): FileOperationNode {
-  if (!p.check(TokenType.IDENTIFIER) || p.peekNext()?.type !== TokenType.SEMICOLON) {
-    throw unsupported('EXFMT avec une clé, un extenseur ou un opérande de plus (seul EXFMT format; est supporté)', opToken);
+  if (extfile === '*EXTDESC') throw new Error(`EXTFILE(*EXTDESC) ne peut pas être combiné à DISK(n) : fichier décrit par programme ${key} (ligne ${at('extfile')})`);
+  for (const word of ['extdesc', 'rename', 'prefix', 'extmbr', 'qualified', 'template', 'likefile', 'workstn']) {
+    if (given.has(word)) throw new Error(`${word.toUpperCase()} ne peut pas être combiné à DISK(n) : fichier décrit par programme ${key} (ligne ${at(word)})`);
   }
-  const fileToken = p.advance();
-  p.advance();
-  requireFile(p, fileToken.value, fileToken.line, false);
-  return { type: 'FileOperation', operation: 'exfmt', file: fileToken.value, line: opToken.line };
-}
-
-// READ f ; READE clé f ; CHAIN clé f ; SETLL clé f ; OPEN f ; CLOSE f ...
-export function parseFileOperation(p: ParserState): FileOperationNode {
-  const opToken = p.advance();
-  const operation = opToken.value.toLowerCase() as FileOperationNode['operation'];
-  const opName = operation.toUpperCase();
-  if (operation === 'exfmt') return parseExfmt(p, opToken);
-  let keyed = KEYED_OPERATIONS.has(operation);
-  // DELETE [clé] fichier : la clé est facultative
-  if (operation === 'delete') {
-    const next = p.peekNext();
-    keyed = !(p.check(TokenType.IDENTIFIER) && next?.type === TokenType.SEMICOLON);
+  if (workstn) throw new Error(`DISK(n) sur un fichier écran ${key} (ligne ${line})`);
+  if (d.keyed && d.keyLength === undefined) throw new Error(`Fichier ${key} : KEYED sans longueur de clé : KEYED(*CHAR:longueur) et KEYLOC(position) sont obligatoires avec DISK(n) (ligne ${at('keyed')})`);
+  if (d.keyLength !== undefined && d.keyLoc === undefined) throw new Error(`Fichier ${key} : KEYED(*CHAR:${d.keyLength}) sans KEYLOC(position) (ligne ${at('keyed')})`);
+  if (d.keyLength === undefined && d.keyLoc !== undefined) throw new Error(`Fichier ${key} : KEYLOC sans KEYED(*CHAR:longueur) (ligne ${at('keyloc')})`);
+  if (d.keyLength !== undefined && d.keyLoc! + d.keyLength - 1 > d.recordLength) {
+    throw new Error(`Fichier ${key} : la clé (KEYLOC ${d.keyLoc} + ${d.keyLength} octets) dépasse l'enregistrement de ${d.recordLength} octets (ligne ${at('keyloc')})`);
   }
-
-  // Extenseur (E), (N)... : collé au code opération. Avec un blanc, c'est la liste de clé.
-  // Convention du lexer : la colonne d'un mot est celle de sa fin, celle d'une parenthèse celle de son début ;
-  // une parenthèse collée au mot a donc la même colonne que lui.
-  let extender: FileOperationNode['extender'];
-  const paren = p.peek();
-  if (paren.type === TokenType.LPAREN &&
-      (!keyed || (paren.line === opToken.line && paren.column === opToken.column))) {
-    const { text, end } = p.parenText();
-    // E et N, dans n'importe quel ordre, une fois chacune ; N seulement sur les lectures
-    const letters = text.toLowerCase();
-    const valid = p.tokens[end]?.type === TokenType.RPAREN && letters.length > 0 && /^[en]+$/.test(letters) &&
-      new Set(letters).size === letters.length &&
-      (!letters.includes('n') || (READ_OPERATIONS.has(operation) && operation !== 'setll' && operation !== 'setgt'));
-    if (!valid) throw unsupported(`L'extenseur (${text.toUpperCase()}) de ${opName}`, opToken);
-    extender = { error: letters.includes('e'), noLock: letters.includes('n') };
-    p.pos = end + 1;
-    // DELETE [clé] fichier : la présence d'une clé se juge après l'extenseur
-    if (operation === 'delete') keyed = !(p.check(TokenType.IDENTIFIER) && p.peekNext()?.type === TokenType.SEMICOLON);
-  }
-  // READE / READPE sans clé : clé du dernier enregistrement lu
-  let lastKey = false;
-  if ((operation === 'reade' || operation === 'readpe') && p.check(TokenType.IDENTIFIER) && p.peekNext()?.type === TokenType.SEMICOLON) {
-    keyed = false;
-    lastKey = true;
-  }
-
-  let key: ExpressionNode[] | undefined;
-  let special: 'start' | 'end' | undefined;
-  let kds: FileOperationNode['kds'];
-  if (keyed) {
-    if (p.check(TokenType.SEMICOLON)) throw unsupported(`${opName} sans clé`, opToken);
-    const specials = ['*start', '*end', '*loval', '*hival'];
-    if (isBuiltinAt(p, '%kds')) {
-      kds = parseKds(p);
-    } else if (p.check(TokenType.SPECIAL_VALUE) && specials.includes(p.peek().value.toLowerCase())) {
-      const token = p.advance();
-      if (operation !== 'setll' && operation !== 'setgt') throw unsupported(`${token.value.toUpperCase()} avec ${opName}`, token);
-      special = ['*start', '*loval'].includes(token.value.toLowerCase()) ? 'start' : 'end';
-    } else if (p.check(TokenType.LPAREN)) {
-      key = parseCallArguments(p);
-      if (key.length === 0) throw new Error(`Clé de ${opName} vide (ligne ${opToken.line})`);
-    } else {
-      key = [parseExpression(p)];
-    }
-    if (p.check(TokenType.SEMICOLON)) throw unsupported(`${opName} sans clé`, opToken);
-  }
-
-  const fileToken = p.expectName();
-  let resultDs: string | undefined;
-  let fields: string[] | undefined;
-  if (!p.check(TokenType.SEMICOLON)) {
-    // %FIELDS : dernier opérande de UPDATE ; sinon la structure de données résultat
-    if (!isBuiltinAt(p, '%fields')) {
-      if (!RESULT_DS_OPERATIONS.has(operation)) {
-        throw unsupported(`${opName} avec un opérande de plus (structure de données résultat)`, p.peek());
-      }
-      const dsToken = p.peek();
-      resultDs = parseDsOperand(p);
-      // La lecture écrit dans la DS résultat : même refus qu'une affectation (WRITE / UPDATE la lisent seulement)
-      if (operation !== 'write' && operation !== 'update') checkWritable(p, resultDs, dsToken.line);
-    }
-    if (isBuiltinAt(p, '%fields')) {
-      if (operation !== 'update') throw new Error(`%FIELDS n'est permis qu'avec UPDATE, pas avec ${opName} (ligne ${p.peek().line})`);
-      fields = parseFields(p);
-    }
-    if (!p.check(TokenType.SEMICOLON)) {
-      throw unsupported(`${opName} avec un opérande de plus`, p.peek());
-    }
-  }
-  p.advance();
-  requireFile(p, fileToken.value, fileToken.line, false);
-  if (READ_OPERATIONS.has(operation)) {
-    const usage = p.fileUsage.get(fileToken.value.toUpperCase());
-    if (usage && !usage.input) {
-      throw new Error(`Fichier ${fileToken.value.toUpperCase()} ouvert en sortie seule : ${opName} impossible (ligne ${opToken.line})`);
-    }
-  }
-
-  const node: FileOperationNode = { type: 'FileOperation', operation, file: fileToken.value, line: opToken.line };
-  if (key) node.key = key;
-  if (kds) node.kds = kds;
-  if (resultDs) node.resultDs = resultDs;
-  if (fields) node.fields = fields;
-  if (special) node.special = special;
-  if (lastKey) node.lastKey = true;
-  if (extender) node.extender = extender;
-  return node;
-}
-
-function isBuiltinAt(p: ParserState, name: string): boolean {
-  return p.check(TokenType.BUILTIN) && p.peek().value.toLowerCase() === name;
-}
-
-// Nom d'une structure de données déclarée avant (forme simple, sans qualification)
-function parseDsOperand(p: ParserState): string {
-  const token = p.expectName();
-  if (p.check(TokenType.DOT)) throw unsupported(`Structure de données qualifiée ${token.value}.… comme opérande`, token);
-  if (p.arrayNames.get(token.value.toLowerCase())?.ds) throw unsupported(`Tableau de structures de données ${token.value.toUpperCase()} comme opérande d'une opération de fichier`, token);
-  if (!p.dsInfo.has(token.value.toLowerCase())) {
-    throw new Error(`${token.value.toUpperCase()} n'est pas une structure de données déclarée avant (ligne ${token.line})`);
-  }
-  return token.value;
-}
-
-// %KDS(ds {: n}) : n est un entier littéral ou une constante nommée, au moins 1
-function parseKds(p: ParserState): NonNullable<FileOperationNode['kds']> {
-  p.advance();
-  p.expect(TokenType.LPAREN);
-  const kds: NonNullable<FileOperationNode['kds']> = { ds: parseDsOperand(p) };
-  if (p.check(TokenType.COLON)) {
-    p.advance();
-    const token = p.advance();
-    const fail = () => new Error(`%KDS : le nombre de clés doit être un entier supérieur à 0 littéral ou une constante nommée (ligne ${token.line})`);
-    if (token.type === TokenType.NUMBER) {
-      if (!/^[0-9]+$/.test(token.value) || parseInt(token.value) < 1) throw fail();
-      kds.count = { type: 'Expression', value: parseInt(token.value), valueType: 'number' };
-    } else {
-      const constant = p.constants.get(token.value.toLowerCase());
-      if (token.type !== TokenType.IDENTIFIER || !constant || constant.valueType !== 'number'
-          || !Number.isInteger(constant.value) || constant.value < 1) throw fail();
-      kds.count = { type: 'Expression', value: token.value, valueType: 'identifier' };
-    }
-    if (!p.check(TokenType.RPAREN)) throw fail();
-  }
-  p.expect(TokenType.RPAREN);
-  return kds;
-}
-
-// %FIELDS(a : b : ds.c) : noms en minuscules, tels qu'écrits
-function parseFields(p: ParserState): string[] {
-  const keyword = p.advance();
-  p.expect(TokenType.LPAREN);
-  const names: string[] = [];
-  while (!p.check(TokenType.RPAREN) && !p.isAtEnd()) {
-    let name = p.expectName().value;
-    while (p.check(TokenType.DOT)) {
-      p.advance();
-      name += '.' + p.expectName().value;
-    }
-    names.push(name.toLowerCase());
-    if (p.check(TokenType.COLON)) p.advance(); else break;
-  }
-  p.expect(TokenType.RPAREN);
-  if (names.length === 0) throw new Error(`%FIELDS sans zone (ligne ${keyword.line})`);
-  return names;
 }

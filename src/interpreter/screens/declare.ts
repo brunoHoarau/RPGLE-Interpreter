@@ -59,15 +59,30 @@ function declareSubfiles(s: InterpreterState, node: FileDeclarationNode, definit
   return sfile;
 }
 
+// Le nom de rang ne peut pas désigner autre chose qu'une variable : constante, fichier ou format (fichier écran ou base)
+function checkRankName(s: InterpreterState, format: string, rrn: string): void {
+  const where = `SFILE(${format}:${rrn})`;
+  if (s.runtime.getConstantLiteral(rrn) !== undefined) throw new Error(`${where} : ${rrn} est une constante, une variable de rang est exigée`);
+  const name = rrn.toUpperCase();
+  for (const state of s.displays.values()) {
+    if (state.file === name) throw new Error(`${where} : ${rrn} est déjà le nom du fichier ${state.file}`);
+    if (name in state.definition.formats) throw new Error(`${where} : ${rrn} est déjà le nom du format ${name} du fichier ${state.file}`);
+  }
+  const file = s.files.get(name);
+  if (file) throw new Error(`${where} : ${rrn} est déjà le nom du ${file.name === name ? 'fichier' : 'format'} ${name} du fichier ${file.name}`);
+}
+
 // Variables de rang de SFILE, une fois les déclarations du programme exécutées : créée en packed(4:0) si absente,
 // sinon numérique sans décimales exigée
 export function declareSubfileVariables(s: InterpreterState): void {
   for (const state of new Set(s.displays.values())) {
     for (const [format, rrn] of state.sfile) {
+      checkRankName(s, format, rrn);
       if (!s.runtime.hasVariable(rrn)) {
         s.runtime.declareVariable(rrn, 0, { type: 'DataType', typeName: 'packed', length: 4, decimals: 0 });
         continue;
       }
+      if (s.runtime.isArray(rrn)) throw new Error(`SFILE(${format}:${rrn}) : la variable de rang ${rrn} doit être scalaire (un tableau est refusé)`);
       const type = s.runtime.getType(rrn);
       const numeric = type !== undefined && ['int', 'uns', 'packed', 'zoned'].includes(type.typeName);
       if (!numeric || (type!.decimals ?? 0) !== 0) {

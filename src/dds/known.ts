@@ -7,7 +7,7 @@ const HANDLED: { [level in Level]: string[] } = {
   file: ['DSPSIZ', 'INDARA', 'REF', 'PRINT'],
   record: ['OVERLAY', 'ASSUME', 'USRRSTDSP', 'WINDOW', 'WDWBORDER', 'WDWTITLE',
     'SFL', 'SFLCTL', 'SFLSIZ', 'SFLPAG', 'SFLDSP', 'SFLDSPCTL', 'SFLCLR', 'SFLEND', 'SFLCSRRRN', 'ERRMSG'],
-  field: ['REFFLD', 'CHECK', 'VALUES', 'DSPATR', 'COLOR'],
+  field: ['SFLRCDNBR', 'REFFLD', 'CHECK', 'VALUES', 'DSPATR', 'COLOR'],
   constant: ['DSPATR', 'COLOR'],
   system: ['DATE', 'TIME', 'EDTCDE', 'DSPATR', 'COLOR'],
 };

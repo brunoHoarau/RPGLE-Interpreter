@@ -1,0 +1,11 @@
+{
+  "CLIENTS": {
+    "keys": ["CLIID"],
+    "schema": { "CLIID": "CHAR(6)", "CLINAME": "CHAR(20)", "CITY": "CHAR(15)" },
+    "data": [
+      { "CLIID": "C001", "CLINAME": "DUPONT", "CITY": "LYON" },
+      { "CLIID": "C002", "CLINAME": "MARTIN", "CITY": "LILLE" },
+      { "CLIID": "C003", "CLINAME": "DURAND", "CITY": "NANTES" }
+    ]
+  }
+}

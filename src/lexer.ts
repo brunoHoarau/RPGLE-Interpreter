@@ -1,6 +1,6 @@
 import { Token, TokenType } from './types';
 import { CopyOptions, compileDirective } from './copybooks';
-
+import { splitCtdata, CtdataSections } from './ctdata';
 export type LexerOptions = CopyOptions;
 
 export class Lexer {
@@ -10,9 +10,9 @@ export class Lexer {
   private column: number = 1;
   private tokens: Token[] = [];
   private options: LexerOptions;
-
+  private ctdata: CtdataSections;
   constructor(code: string, options: LexerOptions = {}) {
-    this.code = code;
+    ({ code: this.code, sections: this.ctdata } = splitCtdata(code));
     this.options = options;
   }
 
@@ -100,13 +100,12 @@ export class Lexer {
           this.advance();
         }
       } else if (char === '>') {
-        if (this.peek(1) === '=') {
-          this.addToken(TokenType.GREATER_EQ, '>=');
-          this.advance(2);
-        } else {
-          this.addToken(TokenType.GREATER, '>');
-          this.advance();
-        }
+        const orEqual = this.peek(1) === '=';
+        this.addToken(orEqual ? TokenType.GREATER_EQ : TokenType.GREATER, orEqual ? '>=' : '>');
+        this.advance(orEqual ? 2 : 1);
+      } else if (char === '|' && this.peek(1) === '|') {
+        this.addToken(TokenType.SQL_CONCAT, '||');
+        this.advance(2);
       } else if (char === "'" || char === '"') {
         this.readString(char);
       } else if (char === '.') {
@@ -134,6 +133,7 @@ export class Lexer {
     }
 
     this.addToken(TokenType.EOF, '');
+    if (this.ctdata.size > 0) this.tokens[this.tokens.length - 1].ctdata = this.ctdata;
     return this.tokens;
   }
 

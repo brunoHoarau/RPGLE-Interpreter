@@ -33,8 +33,9 @@ export function stackWith<T extends Stacked>(stack: T[], entry: T): T[] {
 export function windowOf(definition: DisplayFormat): Screen['window'] {
   const w = definition.window;
   if (!w) return undefined;
-  return w.title === undefined ? { row: w.row, col: w.col, height: w.height, width: w.width }
-    : { row: w.row, col: w.col, height: w.height, width: w.width, title: w.title };
+  const border = w.border && (w.border.color !== undefined || w.border.attributes.length > 0)
+    ? { border: { ...(w.border.color !== undefined ? { color: w.border.color } : {}), ...(w.border.attributes.length > 0 ? { attrs: w.border.attributes } : {}) } } : {};
+  return { row: w.row, col: w.col, height: w.height, width: w.width, ...(w.title !== undefined ? { title: w.title } : {}), ...border };
 }
 
 // Message de refus d'une saisie sur une zone absente du format lu : dessous une fenêtre, ou inconnue

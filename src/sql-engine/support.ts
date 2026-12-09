@@ -6,8 +6,10 @@ import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 
 export function getTable(tables: { [name: string]: TableDefinition }, name: string): TableDefinition {
-  const table = tables[name.toUpperCase()];
-  if (!table) throw new Error(`Table '${name.toUpperCase()}' non définie`);
+  // SCHEMA.TABLE (ou SCHEMA/TABLE) : clé qualifiée de tables.json si elle existe, sinon la table du même nom sans schéma
+  const qualified = name.toUpperCase().replace(/\s+/g, '').replace('/', '.');
+  const table = tables[qualified] ?? tables[qualified.slice(qualified.lastIndexOf('.') + 1)];
+  if (!table) throw new SqlError(`Table '${qualified}' non définie`, -204, '42704');
   return table;
 }
 
@@ -83,4 +85,10 @@ export function checkColumns(table: TableDefinition, columns: string[], tableNam
   for (const col of columns) {
     if (!known.has(col)) throw new Error(`Colonne inconnue: ${col}`);
   }
+}
+
+// Colonnes d'une table dans l'ordre ; sans définition, celles de la première ligne
+export function tableColumnNames(table: TableDefinition, firstRow?: any): string[] {
+  return table.columns.length > 0 ? table.columns.map(c => c.name.toUpperCase())
+    : Object.keys(firstRow ?? table.data[0] ?? {}).map(k => k.toUpperCase());
 }

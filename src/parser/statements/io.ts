@@ -50,6 +50,8 @@ export function parseDsply(p: ParserState): ASTNode {
   } as any;
 }
 
+import { refuseSqlTransactionControl } from './commitment';
+
 export function parseSQL(p: ParserState): ASTNode {
   p.expect(TokenType.EXEC_SQL);
 
@@ -60,6 +62,7 @@ export function parseSQL(p: ParserState): ASTNode {
 
   let sql = '';
   let previousTokenType: TokenType | null = null;
+  let previousToken: Token | undefined;
 
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
       const token = p.advance();
@@ -67,6 +70,11 @@ export function parseSQL(p: ParserState): ASTNode {
         throw unsupported('Un littéral date ou heure dans EXEC SQL', token);
       }
       if (token.type === TokenType.COLON) refuseDateHostVariable(p, token);
+      // `--` collé est un commentaire SQL, jamais deux signes moins
+      if (token.type === TokenType.MINUS && previousToken?.type === TokenType.MINUS && token.column === previousToken.column + 1) {
+        throw unsupported('Un commentaire SQL (--) dans EXEC SQL', token);
+      }
+      previousToken = token;
 
       // 🔥 CORRECTION DE LA LOGIQUE :
       // - noSpaceBefore : le token ACTUEL doit-il être collé au précédent ?
@@ -90,6 +98,19 @@ export function parseSQL(p: ParserState): ASTNode {
       previousTokenType = token.type;
   }
 
+  refuseSqlTransactionControl(sql, p.peek());
+
+  // DECLARE CURSOR : non exécutable, lu à la compilation
+  if (/^\s*declare\b/i.test(sql)) {
+    p.expect(TokenType.SEMICOLON);
+    p.cursors.push(sql);
+    return { type: 'SQL', sql, declare: true } as ASTNode;
+  }
+  // FETCH ... INTO :a, :b : cibles d'affectation
+  const fetchInto = !/^\s*fetch\b/i.test(sql) ? null : /\binto\s+(.*)$/is.exec(sql.replace(/'(?:[^']|'')*'/g, "''"));
+  if (fetchInto) {
+    for (const [, host] of fetchInto[1].matchAll(/:\s*([A-Za-z_$#@][\w$#@]*)/g)) checkWritable(p, host, p.peek().line);
+  }
   // Variables hôtes de sortie (SELECT ... INTO :a, :b FROM) : ce sont des cibles d'affectation
   const into = !/^\s*select\b/i.test(sql) ? null : /\binto\s+(.*?)\s+from\b/is.exec(sql.replace(/'(?:[^']|'')*'/g, "''"));
   if (into) {

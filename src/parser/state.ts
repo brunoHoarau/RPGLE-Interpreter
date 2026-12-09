@@ -1,4 +1,4 @@
-import { Token, TokenType, FileDeclarationNode, ExpressionNode, DataTypeNode } from '../types';
+import { Token, TokenType, FileDeclarationNode, ExpressionNode, DataTypeNode, DataAreaInfo } from '../types';
 import { TYPE_TOKENS, FILE_OPERATION_TOKENS } from './constants';
 
 // Sous-routines d'une portée (programme principal ou procédure)
@@ -29,21 +29,33 @@ export class ParserState {
   // Structures de données déclarées (nom en minuscules) ; fields vide si les sous-zones ne sont connues
   // qu'à l'exécution (LIKEREC, EXTNAME) ; fromFile : DS tirée d'un fichier (ou LIKEDS d'une telle DS)
   dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode }[]; fromFile?: boolean }>();
+  // DECLARE CURSOR rencontrés (texte SQL), enregistrés au démarrage du programme
+  cursors: string[] = [];
   // Fichiers déclarés par DCL-F (noms en majuscules)
   fileNames = new Set<string>();
+  // Fichiers déclarés TEMPLATE (noms en majuscules), modèles de LIKEFILE
+  fileTemplates = new Map<string, FileDeclarationNode>();
   // Utilisation (USAGE) de chaque fichier déclaré (noms en majuscules)
   fileUsage = new Map<string, FileDeclarationNode['usage']>();
   // INFDS des fichiers déclarés (nom de la DS en minuscules -> nom du fichier en majuscules)
   infdsNames = new Map<string, string>();
   infdsWorkstn = new Set<string>(); // parmi elles, celles d'un fichier écran (DS en minuscules)
+  // Variables associées à une data area (DTAARA), nom en minuscules
+  dataAreas = new Map<string, DataAreaInfo>();
+  psdsDeclared = false; // une PSDS a déjà été déclarée
   inProcedure = false;
   localInfds = new Set<string>(); // INFDS (DS en minuscules) de fichiers locaux à la procédure en cours
 
   subScope: SubScope = newSubScope(false);
   currentSub?: string; // Sous-routine en cours d'analyse (minuscules)
 
+  // Enregistrements des sections **CTDATA (nom en minuscules), portés par le jeton EOF
+  ctdata: Map<string, string[]>;
+  ctdataUsed = new Set<string>(); // sections lues par un tableau CTDATA
+
   constructor(tokens: Token[]) {
     this.tokens = tokens;
+    this.ctdata = tokens[tokens.length - 1]?.ctdata ?? new Map();
   }
 
   // Helper methods

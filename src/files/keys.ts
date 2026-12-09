@@ -2,7 +2,7 @@
 import { describeType } from '../datatypes';
 import { isDateTimeType, kindOf, parseIso } from '../datetime';
 import { NotSupportedError, incompatibleTypes } from '../errors';
-import { ebcdicKey } from './ebcdic';
+import { EBCDIC, ebcdicKey } from './ebcdic';
 import { NUMERIC, fitsField, normalize } from './field-types';
 import type { NativeFile } from './native-file';
 import { observe } from './position';
@@ -62,7 +62,14 @@ export function invalidData(f: NativeFile, name: string, value: any, reason = ''
 }
 
 // Valeur de clé lue dans les données : nombre pour une zone numérique, texte EBCDIC sinon
+// Clé d'un octet d'un fichier décrit par programme : rang EBCDIC si le caractère est du texte, code d'octet sinon
+export function byteKey(ch: any): string {
+  const text = String(ch);
+  return String.fromCharCode(EBCDIC[text] ?? text.charCodeAt(0));
+}
+
 export function dataKey(f: NativeFile, name: string, value: any): any {
+  if (f.options.virtualKeys?.[name]) return byteKey(value);
   const type = field(f, name).type;
   const kind = type.typeName;
   const tooBig = () => invalidData(f, name, value, ` (ne tient pas dans ${describeType(type)})`);
@@ -95,6 +102,7 @@ export function dataKey(f: NativeFile, name: string, value: any): any {
 
 // Valeur de clé fournie par le programme : doit avoir le genre de la zone et y tenir
 export function programKey(f: NativeFile, value: any, name: string): any {
+  if (f.options.virtualKeys?.[name]) return byteKey(value);
   const type = field(f, name).type;
   const kind = type.typeName;
   const shown = typeof value === 'string' ? `'${value}'` : String(value);
@@ -119,6 +127,12 @@ export function programKey(f: NativeFile, value: any, name: string): any {
   return ebcdicKey(value);
 }
 
+// Valeur d'une colonne de clé : zone virtuelle calculée, sinon colonne de la ligne
+function cellOf(f: NativeFile, row: any, column: string): any {
+  const virtual = f.options.virtualKeys?.[column];
+  return virtual ? virtual(row) : row[column];
+}
+
 // Clé de tri d'un enregistrement : zones clés puis numéro d'arrivée (mise en cache tant que les zones clés sont inchangées)
 export function entryOf(f: NativeFile, row: any): KeyEntry {
   const cached = f.keys_.get(row);
@@ -126,15 +140,15 @@ export function entryOf(f: NativeFile, row: any): KeyEntry {
     let same = true;
     for (let i = 0; i < cached.columns.length && same; i++) {
       const column = cached.columns[i];
-      same = column !== undefined && row[column] === cached.raw[i];
+      same = column !== undefined && cellOf(f, row, column) === cached.raw[i];
     }
     if (same) return cached;
   }
   if (!cached) f.seen.add(row);
   f.recomputed = true;
   const names = Object.keys(row);
-  const columns = f.keys.map(k => names.find(c => c.toUpperCase() === k));
-  const raw = columns.map(c => (c === undefined ? undefined : row[c]));
+  const columns = f.keys.map(k => f.options.virtualKeys?.[k] ? k : names.find(c => c.toUpperCase() === k));
+  const raw = columns.map(c => (c === undefined ? undefined : cellOf(f, row, c)));
   const key = f.keys.map((k, i) => dataKey(f, k, raw[i]));
   key.push(sequenceOf(f, row));
   const entry = { columns, raw, key, sort: -1 };

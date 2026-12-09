@@ -47,7 +47,7 @@ readc sfl1; readc sfl1; readc sfl1; dsply %char(statut); dsply '[' + codeop + ']
 });
 
 test('INFDS écran : positions écran non supportées refusées', () => {
-  for (const pos of [378, 380]) {
+  for (const pos of [376, 378]) {
     assert.throws(() => parse(`dcl-f ecran workstn infds(i); dcl-ds i; x char(2) pos(${pos}); end-ds;`), NOT_SUPPORTED, String(pos));
   }
   // la touche AID n'existe que sur un fichier écran
@@ -68,4 +68,23 @@ test('INFDS écran : POS(370) sans position dans le scénario = erreur explicite
 test('INFDS écran : POS(370) refusé hors fichier écran ou avec un autre type', () => {
   assert.throws(() => parse(`dcl-f client infds(i); dcl-ds i; x char(2) pos(370); end-ds;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-f ecran workstn infds(i); dcl-ds i; x char(3) pos(370); end-ds;`), NOT_SUPPORTED);
+});
+
+const SFL_HEAD = HEAD.replace("touche char(1) pos(369);", "nbr int(5) pos(380);");
+
+test('INFDS écran : POS(380) nombre d enregistrements du sous-fichier après EXFMT du contrôle', () => {
+  const prog = SFL_HEAD + `*in31 = *on; write ctl1; *in31 = *off;
+rrn1 = 1; lib = 'A'; write sfl1;
+rrn1 = 2; lib = 'B'; write sfl1;
+exfmt ctl1; dsply nbr;`;
+  assert.deepEqual(runScreens(prog, ECRANS(), [{ format: 'CTL1' }]).output, ['2']);
+});
+
+test('INFDS écran : POS(380) sans sous-fichier dans le format lu = erreur explicite', () => {
+  assert.throws(() => runScreens(SFL_HEAD + 'exfmt fmt01;', ECRANS(), [{ format: 'FMT01' }]), /POS(380)|sous-fichier/i);
+});
+
+test('INFDS écran : POS(380) exige INT(5) et un fichier écran', () => {
+  assert.throws(() => parse('dcl-f ecran workstn infds(i); dcl-ds i; x int(10) pos(380); end-ds;'), NOT_SUPPORTED);
+  assert.throws(() => parse('dcl-f client infds(i); dcl-ds i; x int(5) pos(380); end-ds;'), NOT_SUPPORTED);
 });

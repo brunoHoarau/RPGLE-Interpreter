@@ -3,7 +3,7 @@ import { ExecutionContext } from '../context';
 import { InterpreterOptions, InterpreterState } from './state';
 import { runProgram, callProcFromTest, finishProgram } from './program';
 
-export { InterpreterOptions } from './state';
+export { InterpreterOptions, JobContext } from './state';
 
 export class Interpreter {
   private state: InterpreterState;
@@ -20,6 +20,11 @@ export class Interpreter {
   // Journal des appels de bouchons, dans l'ordre chronologique
   get mockCalls() {
     return this.state.mockCalls;
+  }
+
+  // Journal des appels de procédures bouchonnées (context.procedureStubs)
+  get procedureCalls() {
+    return this.state.procedureCalls;
   }
 
   // Tables du contexte, modifiées en place par les écritures

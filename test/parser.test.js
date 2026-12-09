@@ -26,7 +26,7 @@ test('un DSPLY avant le premier WHEN est une erreur de syntaxe', () => {
 test('le parser termine sur chaque préfixe des fichiers d\'exemple', () => {
   const files = [
     path.join(ROOT, 'test.rpgle'),
-    ...fs.readdirSync(path.join(ROOT, 'fichiers_test')).map(f => path.join(ROOT, 'fichiers_test', f)),
+    ...fs.readdirSync(path.join(ROOT, 'fichiers_test')).map(f => path.join(ROOT, 'fichiers_test', f)).filter(f => fs.statSync(f).isFile()),
   ];
   const prefixes = [];
   for (const file of files) {

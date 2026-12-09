@@ -1,5 +1,6 @@
 // displays.json : VALUES (zone char) et zones système DATE/TIME (hors AREA)
 import { condition, isObject } from './conditions';
+import { styleOf } from './composition';
 import type { Condition } from './conditions';
 import type { DisplayField, DisplayFormat } from './definition';
 import { normalizeAttributes, SCREEN_BOUNDS } from './definition-window';
@@ -51,6 +52,7 @@ function systemValue(f: SystemField, now: Date): string {
 export function systemFields(definition: DisplayFormat, flags: boolean[], now: Date): Screen['fields'] {
   return (definition.system ?? []).filter(f => (f.condition ?? []).every(c => flags[c.indicator] !== c.negated)).map(f => ({
     name: `*${f.system}`, row: f.row, col: f.col, length: f.length, usage: 'O' as const, numeric: false, value: systemValue(f, now),
+    ...(styleOf(f.attributes, flags) ? { style: styleOf(f.attributes, flags) } : {}),
   }));
 }
 

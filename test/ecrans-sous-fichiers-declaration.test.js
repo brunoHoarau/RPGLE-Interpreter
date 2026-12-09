@@ -114,3 +114,16 @@ test('SFILE : variable déjà déclarée int(10) acceptée, packed(5:2) refusée
   assert.deepEqual(runScreens(`dcl-s rrn1 int(10);\ndcl-f ecran workstn sfile(SFL1:rrn1);\nrrn1 = 3;\ndsply rrn1;`, ECRAN(), []).output, ['3']);
   assert.throws(() => runScreens(`dcl-s rrn1 packed(5:2);\ndcl-f ecran workstn sfile(SFL1:rrn1);`, ECRAN(), []), /rrn1.*sans décimales/i);
 });
+
+test('SFILE : variable de rang constante, tableau ou nom de fichier/format refusés', () => {
+  assert.throws(declare('dcl-c rrn1 5;\ndcl-f ecran workstn sfile(sfl1:rrn1);'), /SFILE\(SFL1:RRN1\).*constante/);
+  assert.throws(declare('dcl-s rrn1 int(10) dim(3);\ndcl-f ecran workstn sfile(sfl1:rrn1);'), /SFILE\(SFL1:RRN1\).*scalaire/);
+  assert.throws(declare('dcl-f ecran workstn sfile(sfl1:ecran);'), /SFILE\(SFL1:ECRAN\).*nom du fichier ECRAN/);
+  assert.throws(declare('dcl-f ecran workstn sfile(sfl1:ctl1);'), /SFILE\(SFL1:CTL1\).*nom du format CTL1/);
+  assert.throws(declare('dcl-f ecran workstn sfile(sfl1:sfl1);'), /SFILE\(SFL1:SFL1\).*nom du format SFL1/);
+});
+
+test('SFILE : un autre fichier DCL-F ne peut pas porter le nom de la variable de rang', () => {
+  const tables = { tables: { CLIENT: { format: 'CLIENTF', keys: [], columns: [{ name: 'NUMCLI', type: 'int(10)' }], data: [] } }, programs: {}, displays: {} };
+  assert.throws(() => runScreens('dcl-f client;\ndcl-f ecran workstn sfile(sfl1:client);', ECRAN(), [], tables), /SFILE\(SFL1:CLIENT\).*nom du fichier CLIENT/);
+});

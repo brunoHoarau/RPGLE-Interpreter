@@ -1,4 +1,5 @@
 import { FileOperationNode } from '../../types';
+import { recordFromDs } from './program-io';
 import { fitsField } from '../../files';
 import { describeType } from '../../datatypes';
 import { isDateTime, isDateTimeType, parseIso } from '../../datetime';
@@ -19,7 +20,7 @@ export function checkFileChanges(s: InterpreterState, node: any): void {
     return;
   }
   if (node === null || typeof node !== 'object') return;
-  if (node.type === 'Procedure' && node.files?.length) return; // fichiers locaux : contrôlés à chaque appel
+  if (node.type === 'Procedure' && (node.files?.length || node.parameters?.some((p: any) => p.likefile))) return; // fichiers locaux et paramètres fichier : contrôlés à chaque appel
   // Fichiers écran : opérations contrôlées à l'exécution (interpreter/screens/operations.ts)
   if (node.type === 'FileOperation' && s.displays.has(String(node.file).toUpperCase())) return;
   if (node.type === 'FileOperation') {
@@ -54,8 +55,11 @@ export function checkFileChange(s: InterpreterState, node: FileOperationNode, st
   const file = state.file;
   const op = node.operation.toUpperCase();
   if (node.operation === 'write' || node.operation === 'update') {
-    if (node.file.toUpperCase() !== file.format) {
-      throw new Error(`${op} attend le nom du format ${file.format} du fichier ${file.name}`);
+    // Qualifié : le préfixe est le fichier ou le paramètre fichier qui le désigne (déjà résolu par fileState)
+    const written = node.file.toUpperCase();
+    const expected = state.qualified ? `${state.name}.${file.format}` : file.format;
+    if (state.qualified ? written.split('.')[1] !== file.format : written !== expected) {
+      throw new Error(`${op} attend le nom du format ${expected} du fichier ${file.name}`);
     }
   }
   const needed = { write: 'output', update: 'update', delete: 'delete' } as { [op: string]: 'output' | 'update' | 'delete' | undefined };
@@ -84,7 +88,7 @@ export function executeFileChange(s: InterpreterState, node: FileOperationNode, 
       file.unlock();
       return;
     case 'write': {
-      const result = file.write(recordValues(s, state, node.resultDs));
+      const result = file.write(state.record ? recordFromDs(s, state, node.resultDs!) : recordValues(s, state, node.resultDs));
       if (result.failure === 'duplicate') {
         throw new RpgError(1021, `Clé en double dans le fichier ${file.name} (RNX1021)`);
       }
@@ -93,7 +97,7 @@ export function executeFileChange(s: InterpreterState, node: FileOperationNode, 
     case 'update': {
       // %FIELDS : seules les zones citées sont transmises, les autres gardent la valeur de l'enregistrement en base
       const zones = fieldsToUpdate(s, node, state);
-      const values = recordValues(s, state, node.resultDs);
+      const values = state.record ? recordFromDs(s, state, node.resultDs!) : recordValues(s, state, node.resultDs);
       if (zones) for (const zone of Object.keys(values)) if (!zones.has(zone)) delete values[zone];
       const result = file.update(values);
       if (result.failure === 'noCurrent') throw noCurrent();

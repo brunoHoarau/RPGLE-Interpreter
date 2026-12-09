@@ -1,5 +1,5 @@
-import { ProgramNode, ExpressionNode, PrototypeNode, ParameterNode, DataTypeNode } from '../types';
-import { MockCase } from '../context';
+import { ProgramNode, ProcedureNode, ExpressionNode, PrototypeNode, ParameterNode, DataTypeNode } from '../types';
+import { MockCase, ProcedureStub } from '../context';
 import { coerce, describeType, sameDeclaredType } from '../datatypes';
 import { isDateTime } from '../datetime';
 import { Lexer } from '../lexer';
@@ -7,6 +7,7 @@ import { Parser } from '../parser';
 import { RpgError, NotSupportedError, STATUS_CALL_FAILED, STATUS_CALL_NOT_FOUND, incompatibleTypes } from '../errors';
 import { fromMock, valueFor } from './declarations';
 import { runProgram, executeBlock } from './program';
+import { refreshPsds } from './psds';
 import { assignTo } from './statements';
 import { DEFAULT_MAX_CALL_DEPTH, InterpreterState } from './state';
 import { splitSubroutines } from './subroutines';
@@ -14,7 +15,7 @@ import { checkAliasedArguments } from './alias-check';
 import { DsArgument, checkDsParameters, copyBackDs, declareDsParameter, dsArgument } from './ds-params';
 import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 import { rememberParameter } from './reset';
-import { declareLocalFile } from './files/declare';
+import { declareLocalFile, bindFileParameter } from './files/declare';
 import { checkFileChanges } from './files/changes';
 
 // Appelle une procédure utilisateur, sinon une procédure du runtime.
@@ -22,8 +23,54 @@ import { checkFileChanges } from './files/changes';
 // (ni CONST ni VALUE) dont l'argument est une variable est recopié chez l'appelant.
 // Procédure externe avec paramètre LIKEDS / LIKEREC : pas encore exécutable
 function refuseDsParameters(name: string, params: ParameterNode[]): void {
+  const file = params.find(p => p.likefile);
+  if (file) throw new NotSupportedError(`Paramètre fichier ${file.name.toUpperCase()} LIKEFILE(${file.likefile}) de ${name} : passage de fichier à un programme ou une procédure externe non simulé`);
   const param = params.find(p => p.dataType.typeName === 'ds');
   if (param) throw new NotSupportedError(`Paramètre structure de données ${param.name.toUpperCase()} (${param.dataType.like?.kind.toUpperCase()}) de ${name}`);
+}
+
+function stubOf(s: InterpreterState, name: string): ProcedureStub | undefined {
+  const stubs = s.context.procedureStubs ?? {};
+  const key = Object.keys(stubs).find(k => k.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : stubs[key];
+}
+
+// Un bouchon doit viser une procédure du programme
+export function checkProcedureStubs(s: InterpreterState): void {
+  for (const name of Object.keys(s.context.procedureStubs ?? {})) {
+    if (!s.procedures.has(name.toLowerCase())) {
+      throw new Error(`Bouchon de procédure ${name.toUpperCase()} : aucune procédure de ce nom dans le programme`);
+    }
+  }
+}
+
+// Appel d'une procédure bouchonnée : mêmes contrôles d'arguments que la vraie, le bouchon remplace le corps.
+// Il reçoit { PARAMÈTRE: valeur } ; ce qu'il modifie d'un paramètre par référence revient à l'appelant.
+function callStub(s: InterpreterState, proc: ProcedureNode, stub: ProcedureStub, argExprs: ExpressionNode[]): any {
+  const params = proc.parameters;
+  const unsupported = params.find(p => p.dataType.typeName === 'ds' || p.likefile);
+  if (unsupported) throw new NotSupportedError(`Bouchon de ${proc.name} : paramètre ${unsupported.name.toUpperCase()} ${unsupported.likefile ? 'fichier' : 'structure de données'} non supporté`);
+  checkArgumentCount(s, proc.name, params, argExprs.length);
+  checkReferenceArguments(s, params, argExprs);
+  checkAliasedArguments(proc.name, params, argExprs);
+  const values = argExprs.map((arg, i) => coerce(valueFor(s, arg, params[i].dataType, params[i].name), params[i].dataType, params[i].name));
+  s.procedureCalls.push({ procedure: proc.name, args: values.map((value, i) => ({ name: params[i].name, value })) });
+  const given: { [name: string]: any } = {};
+  values.forEach((value, i) => { given[params[i].name.toUpperCase()] = value; });
+  const passed = { ...given };
+  const result = stub(passed);
+  argExprs.forEach((arg, i) => {
+    const p = params[i];
+    if (p.isConst || p.byValue || arg.valueType !== 'identifier') return;
+    const value = passed[p.name.toUpperCase()];
+    if (value !== given[p.name.toUpperCase()]) assignTo(s, arg.value, coerce(value, p.dataType, p.name));
+  });
+  if (!proc.returnType) {
+    if (result !== undefined) throw new Error(`Bouchon de ${proc.name} : la procédure ne renvoie pas de valeur, le bouchon ne doit rien renvoyer`);
+    return undefined;
+  }
+  if (result === undefined) throw new Error(`Bouchon de ${proc.name} : la procédure renvoie une valeur, le bouchon doit en renvoyer une`);
+  return coerce(result, proc.returnType, proc.name);
 }
 
 export function callProcedure(s: InterpreterState, name: string, argExprs: ExpressionNode[]): any {
@@ -36,6 +83,8 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   }
 
   const params = proc.parameters;
+  const stub = stubOf(s, proc.name);
+  if (stub) return callStub(s, proc, stub, argExprs);
   checkDsParameters(proc.name, params);
   checkArgumentCount(s, proc.name, params, argExprs.length);
   checkReferenceArguments(s, params, argExprs);
@@ -46,9 +95,9 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
 
   // Paramètres DS : disposition et valeurs lues chez l'appelant, avant l'ouverture du cadre
   const dsArgs: (DsArgument | undefined)[] = argExprs.map((arg, i) => params[i].dataType.typeName === 'ds' ? dsArgument(s, params[i], arg) : undefined);
-  const args = argExprs.map((arg, i) => dsArgs[i] ? undefined : valueFor(s, arg, params[i].dataType, params[i].name));
+  const args = argExprs.map((arg, i) => dsArgs[i] || params[i].likefile ? undefined : valueFor(s, arg, params[i].dataType, params[i].name));
   const byReference = params.map((p, i) =>
-    i < argExprs.length && !p.isConst && !p.byValue && argExprs[i].valueType === 'identifier');
+    i < argExprs.length && !p.isConst && !p.byValue && !p.likefile && argExprs[i].valueType === 'identifier');
 
   let returnValue: any;
   const outValues: any[] = [];
@@ -56,13 +105,16 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
   s.subroutines.push(subs);
   s.runtime.pushFrame(proc.name);
   s.routines.push(proc.name);
+  refreshPsds(s, ['routine']);
   s.parmCounts.push(argExprs.length);
   s.returnTypes.push(proc.returnType);
   const closeLocal: (() => void)[] = [];
   try {
     params.forEach((p, i) => {
-      if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
+      if (p.likefile) closeLocal.push(bindFileParameter(s, proc.name, p, argExprs[i] as ExpressionNode | undefined));
+      else if (dsArgs[i]) declareDsParameter(s, p, dsArgs[i]!);
       else s.runtime.declareVariable(p.name, args[i], p.dataType);
+      if (p.likefile) return;
       if (p.isConst) s.runtime.markReadOnly(p.name);
       rememberParameter(s, p.name);
     });
@@ -85,6 +137,7 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
     s.returnTypes.pop();
     s.runtime.popFrame();
     s.routines.pop();
+    refreshPsds(s, ['routine']);
     s.parmCounts.pop();
   }
 
@@ -120,7 +173,7 @@ export function declaredType(s: InterpreterState, expr: ExpressionNode | undefin
 export function checkReferenceArguments(s: InterpreterState, params: ParameterNode[], argExprs: ExpressionNode[]): void {
   argExprs.forEach((arg, i) => {
     const param = params[i];
-    if (!param || param.isConst || param.byValue) return;
+    if (!param || param.isConst || param.byValue || param.likefile) return;
     const what = `passée à un paramètre modifiable ${param.name}`;
     if (arg.valueType === 'element') {
       throw new NotSupportedError(`Élément de tableau ${arg.value.name.toUpperCase()}(…) ${what} : passage par référence d'un élément non simulé`);
@@ -238,6 +291,7 @@ export function callSourceProgram(s: InterpreterState, proto: PrototypeNode, tar
 
   const callee = new InterpreterState(s.context, s.options);
   callee.programDepth = s.programDepth + 1;
+  callee.programName = target;
   callee.runtime.onOutput = line => s.runtime.addOutput(line);   // sortie du programme appelé : directement dans celle de l'appelant, au fil de l'eau
   let finalValues: any[];
   try {

@@ -29,6 +29,11 @@ function buildContext(options = {}) {
   for (const [name, mock] of Object.entries(options.programs ?? {})) {
     context.programs[name.toUpperCase()] = normalizeProgram(name, mock);
   }
+  context.procedureStubs = {};
+  for (const [name, stub] of Object.entries(options.procedures ?? {})) {
+    if (typeof stub !== 'function') throw new Error(`bouchon de procédure ${name} : une fonction est attendue (reçoit les paramètres { NOM: valeur })`);
+    context.procedureStubs[name.toUpperCase()] = stub;
+  }
   return context;
 }
 
@@ -39,4 +44,11 @@ function callsOf(mockCalls, name) {
     .map(call => Object.fromEntries(call.args.map(arg => [arg.name.toUpperCase(), arg.value])));
 }
 
-module.exports = { buildContext, callsOf };
+// Paramètres de chaque appel d'une procédure bouchonnée : objet NOM -> valeur
+function procedureCallsOf(journal, name) {
+  return journal
+    .filter(call => call.procedure.toUpperCase() === name.toUpperCase())
+    .map(call => Object.fromEntries(call.args.map(arg => [arg.name.toUpperCase(), arg.value])));
+}
+
+module.exports = { buildContext, callsOf, procedureCallsOf };

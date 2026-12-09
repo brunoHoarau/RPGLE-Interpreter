@@ -1,3 +1,4 @@
+import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
 import { isDateTimeType, isDuration } from '../datetime';
@@ -10,11 +11,13 @@ import { floatLength } from './float';
 import { formatNumericDsply } from './dsply-format';
 import { InterpreterState } from './state';
 import { assignSubstring } from './substring';
+import { assignTempArray, isTempArray } from './temp-array';
 
 export function executeAssignment(s: InterpreterState, node: any): void {
   if (node.substring) return assignSubstring(s, node);
   if (node.rightAdjust) return assignRightAdjusted(s, node);
   if (node.target) return assignElement(s, node);
+  if (s.runtime.isArray(node.variable) && isTempArray(node.value)) return assignTempArray(s, node.variable, node.value);
   if (s.runtime.isArray(node.variable)) throw s.runtime.wholeArray(node.variable);
   if (!node.variable.includes('.') && isDataStructure(s.runtime.lookup(node.variable))) return assignDataStructure(s, node);
   assignTo(s, node.variable, valueFor(s, node.value, s.runtime.getType(node.variable), node.variable));
@@ -102,8 +105,20 @@ export function executeDsply(s: InterpreterState, node: any): void {
 
 // 🆕 MÉTHODE SQL AJOUTÉE
 export function executeSQL(s: InterpreterState, node: any): void {
+  if (node.declare) return;   // DECLARE CURSOR : enregistré au démarrage du programme, sans effet à l'exécution
+  // OPEN : les variables hôtes sont celles du SELECT du curseur, lues à l'ouverture
+  const open = /^\s*open\s+(\w+)\s*$/i.exec(node.sql);
+  const sql: string = (open && s.runtime.cursorSelect(open[1])) || node.sql;
+  const transaction = /^\s*(commit|rollback)\s*$/i.exec(node.sql);
+  if (transaction) {
+    executeSqlTransaction(s, transaction[1]);
+    s.runtime.setVariable('SQLCOD', 0);
+    s.runtime.setVariable('SQLSTT', '00000');
+    s.runtime.addOutput('[SQL] Succès - 0 ligne(s) traitée(s)');
+    return;
+  }
   // Variables hôtes date/heure : les dates en SQL font l'objet d'un incrément à venir
-  for (const [, name] of node.sql.matchAll(/:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/g)) {
+  for (const [, name] of sql.matchAll(/:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/g)) {
     if (s.runtime.isArray(name.split('.')[0])) throw s.runtime.wholeArray(name);
     const type = s.runtime.getType(name);
     if (type && isDateTimeType(type.typeName)) {
@@ -116,6 +131,7 @@ export function executeSQL(s: InterpreterState, node: any): void {
   s.runtime.setVariable('SQLCOD', result.sqlCode);
   s.runtime.setVariable('SQLSTT', result.sqlState);
 
+  if (/^\s*(open|fetch|close)\b/i.test(node.sql) && result.sqlCode >= 0) return;   // curseurs : pas de trace à chaque FETCH
   if (result.sqlCode === 100) {
     s.runtime.addOutput(`[SQL] Aucune ligne trouvée (SQLCOD=100)`);
   } else if (result.sqlCode < 0) {

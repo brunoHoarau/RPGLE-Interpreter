@@ -4,10 +4,10 @@ import { DataTypeNode, ExpressionNode } from './types';
 import { coerce, byteLength } from './datatypes';
 import { BUILTINS } from './builtins';
 import { DsShape, DsOrigin } from './ds-shape';
+import { createTextDs, isTextShape } from './ds-text';
 import { ArrayStore, elementCount, readElement, writeElement, nextIndex } from './arrays';
 import { NotSupportedError } from './errors';
 
-// Portée de noms : le programme principal (globale) ou un appel de procédure (locale)
 // Type marqueur des tableaux de DS (comparé par identité)
 const DS_ELEMENT_TYPE: DataTypeNode = { type: 'DataType', typeName: 'ds' };
 
@@ -34,14 +34,17 @@ export interface FieldDeclaration {
   name: string;
   type: DataTypeNode;
   value: any;
-  start?: number; // position de début (1-based) ; absente : octet qui suit le champ précédent
+  start?: number; inz?: boolean; // start : début (1-based), sinon l'octet qui suit le champ précédent ; inz faux : aucun INZ écrit (DS texte)
 }
 
 export class Runtime {
   private globals: Scope = newScope();
   private frames: Scope[] = [];
   private output: string[] = [];
-  public status = 0; // Code de la dernière erreur interceptée par MONITOR (%STATUS)
+  private currentStatus = 0; // Code de la dernière erreur interceptée par MONITOR (%STATUS)
+  public previousStatus = 0; public onStatusChange?: () => void; // PSDS : statut précédent (pos. 16), rafraîchissement
+  get status(): number { return this.currentStatus; }
+  set status(v: number) { if (v === this.currentStatus) return; this.previousStatus = this.currentStatus; this.currentStatus = v; this.onStatusChange?.(); }
   private callStack: string[] = [];
   private context: ExecutionContext;
   private sqlEngine: SQLEngine;
@@ -101,9 +104,9 @@ export class Runtime {
   // Les champs sont indexés en minuscules : ds.Champ et DS.CHAMP désignent le même champ.
   // Les champs d'une DS non qualifiée sont aussi accessibles directement par leur nom.
   // link : origine (fichier) et filiation (racine) héritées d'une DS source (LIKEDS) ou propres à la DS (LIKEREC, EXTNAME)
-  declareDataStructure(name: string, fields: FieldDeclaration[], qualified: boolean, link: { origin?: DsOrigin; root?: number } = {}, dim?: { max: number; auto: boolean }): void {
+  declareDataStructure(name: string, fields: FieldDeclaration[], qualified: boolean, link: { origin?: DsOrigin; root?: number; length?: number } = {}, dim?: { max: number; auto: boolean }): void {
     const ds: any = {};
-    const shape: DsShape = { fields: [], initial: {}, origin: link.origin, root: link.root ?? ++this.lastRoot };
+    const shape: DsShape = { fields: [], initial: {}, origin: link.origin, root: link.root ?? ++this.lastRoot, length: link.length };
     let nextStart = 1;
     for (const field of fields) {
       const key = field.name.toLowerCase();
@@ -123,7 +126,7 @@ export class Runtime {
       this.assertUndeclared(name);
       this.currentScope.arrays.set(name.toLowerCase(), { values: [], max: dim.max, auto: dim.auto, type: DS_ELEMENT_TYPE, fresh: () => ({ ...shape.initial }) });
     } else {
-      this.declareVariable(name, ds);
+      this.declareVariable(name, isTextShape(shape) ? createTextDs(shape, shape.initial, fields) : ds);
     }
     this.currentScope.shapes.set(name.toLowerCase(), shape);
   }
@@ -345,19 +348,16 @@ export class Runtime {
         else this.setVariable(name, value);
       },
       type: name => this.getType(name),
+      fields: name => this.getShape(name)?.fields.map(f => f.name),
     };
   }
 
-  // 🆕 Exécution SQL
-  executeSQL(sql: string): SQLResult {
-    this.lastSQLResult = this.sqlEngine.execute(sql, this.hostVariables());
-    return this.lastSQLResult;
-  }
+  // Exécution SQL ; les curseurs sont déclarés à la compilation (declareCursor)
+  executeSQL(sql: string): SQLResult { return (this.lastSQLResult = this.sqlEngine.execute(sql, this.hostVariables())); }
+  declareCursors(sqls: string[]): void { this.sqlEngine.declareCursors(sqls); }
+  cursorSelect(name: string): string | undefined { return this.sqlEngine.cursorSelect(name); }
 
-  // 🆕 Accès au contexte
-  getContext(): ExecutionContext {
-    return this.context;
-  }
+  getContext(): ExecutionContext { return this.context; }
 
   executeBuiltin(name: string, args: any[]): any {
     const builtin = BUILTINS[name.toLowerCase()];
@@ -388,7 +388,7 @@ export class Runtime {
   reset(): void {
     this.globals = newScope();
     this.frames = [];
-    this.status = 0;
+    this.currentStatus = this.previousStatus = 0; this.onStatusChange = undefined;
     this.output = [];
     this.callStack = [];
     // Note: on ne réinitialise pas this.context car il est en lecture seule pour la session

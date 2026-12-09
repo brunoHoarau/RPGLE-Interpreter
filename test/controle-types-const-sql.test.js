@@ -75,7 +75,7 @@ test('SQL : NULL dans un calcul donne NULL', () => {
 
 test('SQL : expression non supportée, le programme s\'arrête', () => {
   for (const sql of [
-    `exec sql update customers set name = upper(name) where id = 1;`,
+    `exec sql update customers set name = cast(name as varchar(5)) where id = 1;`,
     `exec sql update customers set name = concat(name, 'x') where id = 1;`,
     `exec sql update customers set balance = name + 1 where id = 1;`,
   ]) {
@@ -83,9 +83,9 @@ test('SQL : expression non supportée, le programme s\'arrête', () => {
   }
 });
 
-test('SQL : une vraie erreur SQL reste un SQLCOD négatif', () => {
+test('SQL : une vraie erreur SQL (table inconnue, -204) reste un SQLCOD négatif', () => {
   const out = runRaw(`exec sql update inconnue set a = 1 where b = 2; dsply 'apres';`, customersContext());
-  assert.ok(out.some(l => /SQLCOD=-1/.test(l)));
+  assert.ok(out.some(l => /SQLCOD=-204/.test(l)));
   assert.ok(out.some(l => /apres/.test(l)));
 });
 

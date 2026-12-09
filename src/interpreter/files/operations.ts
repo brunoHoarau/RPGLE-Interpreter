@@ -1,3 +1,4 @@
+import { openCommit } from '../commitment';
 import { FileOperationNode } from '../../types';
 import { FileResult } from '../../files';
 import { RpgError, NotSupportedError, incompatibleTypes } from '../../errors';
@@ -7,13 +8,22 @@ import { evaluate } from '../evaluate/evaluate';
 import { InterpreterState, FileState } from '../state';
 import { executeScreenOperation } from '../screens/operations';
 import { updateInfds, updateDisplayInfds } from './infds';
+import { openMember } from './members';
+import { copyProgramRecord, programKeyBytes, recordText, requireProgramDs } from './program-io';
 
 // Statuts d'erreur de fichier (01000 à 01999) : les seuls interceptés par l'extenseur (E)
 export const isFileStatus = (status: number) => status >= 1000 && status <= 1999;
 
 export function fileState(s: InterpreterState, name: string): FileState {
   const state = s.files.get(name.toUpperCase());
-  if (!state) throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu`);
+  if (!state) {
+    const [file] = name.toUpperCase().split('.');
+    // Notation qualifiée sur un fichier non qualifié (RNF7591), sinon nom inconnu, y compris un format non qualifié d'un fichier qualifié (RNF7030)
+    if (name.includes('.') && s.files.get(file) && !s.files.get(file)!.qualified) {
+      throw new Error(`${name.toUpperCase()} : le fichier ${file} n'est pas qualifié, la notation fichier.format est refusée (RNF7591)`);
+    }
+    throw new Error(`Fichier ou format ${name.toUpperCase()} inconnu (RNF7030)`);
+  }
   return state;
 }
 
@@ -38,12 +48,14 @@ export function executeFileOperation(s: InterpreterState, node: FileOperationNod
     return;
   }
   // Contrôles du compilateur (DS, %FIELDS) : avant tout accès au fichier, jamais interceptés par (E)
-  if (node.resultDs) checkIoDs(s, node, fileState(s, node.file));
-  if (node.fields) fieldsToUpdate(s, node, fileState(s, node.file));
-  const key = node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
   const state = fileState(s, node.file);
-  if (state.local && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
-    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier local n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
+  if (state.record) requireProgramDs(node, state);
+  else if (node.resultDs) checkIoDs(s, node, state);
+  if (node.fields) fieldsToUpdate(s, node, state);
+  const key = state.record ? programKeyBytes(s, state, node.key ?? []) : node.kds ? kdsKey(s, node) : (node.key ?? []).map(expr => evaluate(s, expr));
+  if (state.template) throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : le fichier ${state.name} est déclaré TEMPLATE, aucune entrée-sortie (modèle de LIKEFILE)`);
+  if ((state.local || state.qualified) && ['read', 'readp', 'reade', 'readpe', 'chain', 'write', 'update'].includes(node.operation) && !node.resultDs) {
+    throw new Error(`${node.operation.toUpperCase()} ${node.file.toUpperCase()} : un fichier ${state.qualified ? 'QUALIFIED' : 'local'} n'a pas de zones, indiquez une DS résultat (LIKEREC) (ligne ${node.line})`);
   }
   if (!node.extender?.error) {
     try {
@@ -76,6 +88,8 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
   const file = state.file;
   if (node.operation === 'open') {
     if (state.open) throw new RpgError(1215, `Fichier ${file.name} déjà ouvert (RNX1215)`);
+    openMember(s, state);
+    openCommit(s, state);
     state.open = true;
     state.eof = state.found = state.equal = false;
     file.reset();
@@ -86,6 +100,9 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
     state.open = false;
     file.release();
     return;
+  }
+  if (state.member?.selection.all && !['read', 'readp', 'update', 'unlock'].includes(node.operation)) {
+    throw new NotSupportedError(`${node.operation.toUpperCase()} ${file.name} : EXTMBR('*ALL') ne permet que READ, READP et UPDATE (accès par clé, écriture et suppression non simulés)`);
   }
   if (node.operation === 'write' || node.operation === 'update' || node.operation === 'delete' || node.operation === 'unlock') {
     executeFileChange(s, node, state, key);
@@ -113,7 +130,10 @@ export function performFileOperation(s: InterpreterState, node: FileOperationNod
     case 'setgt': result = file.setgt(node.special ?? key); break;
     default: throw new Error(`Opération ${node.operation} non supportée`);
   }
-  if (result.record) copyRecord(s, state, result.record, node.resultDs);
+  if (result.record) {
+    if (state.record) copyProgramRecord(s, recordText(state, result.record), node.resultDs!);
+    else copyRecord(s, state, result.record, node.resultDs);
+  }
 
   switch (node.operation) {
     case 'read': case 'readp': case 'reade': case 'readpe':

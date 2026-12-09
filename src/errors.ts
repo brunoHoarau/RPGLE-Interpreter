@@ -8,6 +8,7 @@ export class RpgError extends Error {
 }
 
 // Statuts programme utilisés par l'interpréteur
+export const STATUS_SQRT_NEGATIVE = 101;   // RNX0101 : racine carrée d'un nombre négatif
 export const STATUS_STRING_RANGE = 100;     // RNX0100 : position ou longueur hors de la chaîne
 export const STATUS_DIVIDE_BY_ZERO = 102;   // RNX0102
 export const STATUS_OVERFLOW = 103;         // RNX0103
@@ -17,6 +18,7 @@ export const STATUS_CALL_NOT_FOUND = 211;   // Programme ou procédure appelé i
 export const STATUS_INVALID_DATE = 112;     // RNX0112 : date, heure ou timestamp invalide
 export const STATUS_ARRAY_INDEX = 121;      // RNX0121 : index de tableau hors limites
 export const STATUS_RESET_DURING_INIT = 109; // RNX0109 : RESET pendant l'initialisation (*INZSR)
+export const STATUS_VARYING_LENGTH = 115;    // RNX0115 : longueur d'une variable de longueur variable hors limites
 export const STATUS_DATE_OVERFLOW = 113;    // RNX0113 : date hors limites après calcul
 
 // Construction valide sur IBM i mais que l'interpréteur ne sait pas exécuter : le programme s'arrête

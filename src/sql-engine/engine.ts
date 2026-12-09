@@ -1,17 +1,33 @@
+import { recordSqlTarget } from '../commitment';
 // Moteur SQL embarqué : simule les instructions SQL du programme sur les tables de context/tables.json.
 // L'analyse et l'exécution des instructions sont dans les fichiers voisins.
 import { ExecutionContext, TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
-import { HostVariables, SQLResult, SqlError } from './types';
+import { HostVariables, SQLResult, SqlError, SqlProgramError } from './types';
+import { Cursors } from './cursor';
 import { normalizeWhitespace } from './text';
 import { executeSelect } from './select';
 import { executeInsert, executeUpdate, executeDelete } from './modify';
 
 export class SQLEngine {
   private tables: { [name: string]: TableDefinition };
+  private context: ExecutionContext;
+  private cursors = new Cursors();
 
   constructor(context: ExecutionContext) {
     this.tables = context.tables;
+    this.context = context;
+  }
+
+  // DECLARE CURSOR : instructions non exécutables, enregistrées par l'interpréteur au démarrage du programme (curseurs précédents oubliés)
+  declareCursors(sqls: string[]): void {
+    this.cursors = new Cursors();
+    for (const sql of sqls) this.cursors.declare(normalizeWhitespace(sql));
+  }
+
+  // SELECT d'un curseur déclaré (pour contrôler ses variables hôtes avant l'OPEN)
+  cursorSelect(name: string): string | undefined {
+    return this.cursors.selectOf(name);
   }
 
   // Point d'entrée principal
@@ -26,15 +42,16 @@ export class SQLEngine {
     try {
       switch (verb) {
         case 'SELECT': return executeSelect(this.tables, normalized, hostVariables);
-        case 'INSERT': return executeInsert(this.tables, normalized, hostVariables);
-        case 'UPDATE': return executeUpdate(this.tables, normalized, hostVariables);
-        case 'DELETE': return executeDelete(this.tables, normalized, hostVariables);
+        case 'INSERT': recordSqlTarget(this.context, normalized); return executeInsert(this.tables, normalized, hostVariables);
+        case 'UPDATE': recordSqlTarget(this.context, normalized); return executeUpdate(this.tables, normalized, hostVariables);
+        case 'DELETE': recordSqlTarget(this.context, normalized); return executeDelete(this.tables, normalized, hostVariables);
+        case 'OPEN': case 'FETCH': case 'CLOSE': return this.cursors.execute(verb, normalized, this.tables, hostVariables);
       }
-      // DECLARE CURSOR, OPEN, FETCH, CLOSE, SET, VALUES, COMMIT, CALL, WITH... : le programme s'arrête
+      // DECLARE (traité à la compilation), SET, VALUES, COMMIT, CALL, WITH... : le programme s'arrête
       throw new NotSupportedError(`Instruction SQL ${verb || normalized}`);
     } catch (error: any) {
       // Un refus « pas encore supporté » arrête le programme, il n'est pas une erreur SQL
-      if (error instanceof NotSupportedError) throw error;
+      if (error instanceof NotSupportedError || error instanceof SqlProgramError) throw error;
       return {
         rows: [],
         rowCount: 0,

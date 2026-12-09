@@ -23,6 +23,7 @@ function run(start: SessionStart): void {
     new Interpreter(context, {
       resolveProgram: start.documentPath ? folderProgramResolver(path.dirname(start.documentPath)) : undefined,
       rpgppopt: start.rpgppopt,
+      jobContext: start.documentPath ? { programName: path.basename(start.documentPath) } : undefined,
       onOutput: line => post({ type: 'output', line }),
       screens: (file, definition, clock) => new ScreenSimulator(file, definition, terminal, clock),
     }).execute(ast);

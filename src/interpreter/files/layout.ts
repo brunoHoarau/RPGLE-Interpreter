@@ -26,7 +26,7 @@ function logicalView(s: InterpreterState, def: TableDefinition, name: string): T
   const physical = findTable(s, def.pfile!.toUpperCase());
   if (physical.pfile) throw new Error(`Fichier logique ${name} : ${def.pfile} est lui-même un fichier logique`);
   view = { ...def } as TableDefinition;
-  for (const key of ['columns', 'data', 'locks', 'revision', 'deletedRows'] as const) {
+  for (const key of ['columns', 'data', 'members', 'locks', 'revision', 'deletedRows'] as const) {
     Object.defineProperty(view, key, { get: () => physical[key], set: v => { (physical as any)[key] = v; }, enumerable: true });
   }
   logicalViews.set(def, view);
@@ -63,7 +63,9 @@ function select(fields: FieldLayout[], keys: string[], usage: DsLike['usage'], w
 export function formatLayout(s: InterpreterState, format: string, usage: DsLike['usage']): FormatLayout {
   if (s.displays.has(format)) throw new NotSupportedError(`LIKEREC(${format}) : ${format} est un format de fichier écran`);
   const state = s.files.get(format);
-  if (!state || state.file.format !== format) {
+  // Qualifié : fichier.format, le préfixe pouvant être un paramètre fichier (alias du fichier de l'appelant)
+  const named = state && (state.qualified || state.template) && format.includes('.') ? format.split('.')[1] : format;
+  if (!state || named !== state.file.format) {
     throw new Error(`LIKEREC(${format}) : ${format} n'est pas le format d'un fichier déclaré par DCL-F`);
   }
   const program = (zone: string) => state.variables.get(zone) ?? zone;

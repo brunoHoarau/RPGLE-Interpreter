@@ -21,7 +21,9 @@ class Program extends Inspectable {
     this.options = options;
     this.source = fs.readFileSync(this.file, 'utf8');
     // Valide les bouchons dès le load et retient leurs noms
-    this.mockNames = Object.keys(buildContext(options).programs);
+    const context = buildContext(options);
+    this.mockNames = Object.keys(context.programs);
+    this.stubNames = Object.keys(context.procedureStubs);
   }
 
   // Écrans vus (affichés ou attendus) lors du dernier call
@@ -63,7 +65,7 @@ class Program extends Inspectable {
     const context = buildContext(this.options);
     addDisplays(context, this.options);
     const screens = this.options.screens ? createScreens(this.options.screens) : undefined;
-    const interpreter = new Interpreter(context, { readableDsply: true, clock: this.options.clock, screens: screens && screens.factory });
+    const interpreter = new Interpreter(context, { readableDsply: true, clock: this.options.clock, jobContext: { programName: path.basename(this.file), ...this.options.jobContext }, commitmentControl: this.options.commitmentControl, screens: screens && screens.factory });
     return { interpreter, screens };
   }
 

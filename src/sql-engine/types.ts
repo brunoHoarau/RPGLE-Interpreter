@@ -14,7 +14,11 @@ export interface HostVariables {
   get(name: string): any;
   set(name: string, value: any): void;
   type?(name: string): DataTypeNode | undefined;   // Type déclaré (un VARCHAR garde ses blancs de fin)
+  fields?(name: string): string[] | undefined;      // Sous-zones d'une structure de données, dans l'ordre (undefined si ce n'est pas une DS)
 }
+
+// Erreur du programme (curseur non déclaré ou déclaré deux fois) : arrête l'exécution, ce n'est pas un SQLCOD
+export class SqlProgramError extends Error {}
 
 // Erreur SQL ordinaire avec son SQLCOD et son SQLSTATE (le programme continue)
 export class SqlError extends Error {

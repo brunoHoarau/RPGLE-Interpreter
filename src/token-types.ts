@@ -67,6 +67,7 @@ export enum TokenType {
   EQUALS = 'EQUALS',
   NOT_EQUALS = 'NOT_EQUALS',
   LESS = 'LESS',
+  SQL_CONCAT = 'SQL_CONCAT',   // || (concaténation SQL, seulement dans EXEC SQL)
   LESS_EQ = 'LESS_EQ',
   GREATER = 'GREATER',
   GREATER_EQ = 'GREATER_EQ',
@@ -130,5 +131,6 @@ export interface Token {
   column: number;
   member?: string;      // membre /COPY d'où vient le token (le plus interne)
   includedAt?: number;  // ligne, dans le source principal, du /COPY qui l'a inclus
+  ctdata?: Map<string, string[]>;  // jeton EOF : enregistrements des sections **CTDATA (nom en minuscules)
 }
 

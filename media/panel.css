@@ -1,13 +1,14 @@
-:root { --lh: 1.3em; --green: #33ff66; }
+/* Palette mesurée sur un émulateur 5250 réel (captures de référence) ; --fg = couleur courante d'une zone, d'une constante ou d'un cadre */
+:root { --lh: 1.3em; --green: #24d830; --blue: #7890f0; --yellow: #f0d824; --turquoise: #54e4e4; --red: #f01818; --pink: #db27cf; --white: #ffffff; }
 body { margin: 0; background: #000; color: var(--green); font-family: Consolas, 'Courier New', monospace; font-size: 15px; }
 .screen { position: relative; width: 80ch; height: calc(24 * var(--lh)); margin: 8px auto 0; background: #000; }
 .screen.dimmed { opacity: 0.45; }
-.cell { position: absolute; white-space: pre; line-height: var(--lh); }
+.cell { position: absolute; white-space: pre; line-height: var(--lh); color: var(--fg, var(--green)); }
 .cell.message { background: var(--green); color: #000; width: 80ch; }
-.field { position: absolute; box-sizing: content-box; height: var(--lh); margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--green);
-  background: transparent; color: #fff; font: inherit; line-height: var(--lh); outline: none; }
+.field { position: absolute; box-sizing: content-box; height: var(--lh); margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--fg, var(--green));
+  background: transparent; color: var(--fg, var(--green)); font: inherit; line-height: var(--lh); outline: none; caret-color: var(--pink); caret-shape: block; }
 .field:focus { background: #0a3d1a; }
-.field:disabled { color: var(--green); border-bottom-color: transparent; }
+.field:disabled { border-bottom-color: transparent; }
 .status { width: 80ch; margin: 6px auto 0; min-height: 1.3em; white-space: pre-wrap; }
 .status.error { color: #ff6b6b; }
 .status.done { color: #9aa; }
@@ -15,7 +16,23 @@ body { margin: 0; background: #000; color: var(--green); font-family: Consolas, 
 .key { background: #111; color: var(--green); border: 1px solid #1c5; font: inherit; padding: 2px 6px; cursor: pointer; }
 .key:hover { background: #052; }
 .key.stop { margin-left: auto; color: #ff6b6b; border-color: #a33; }
-.cell.frozen { opacity: 0.45; }
-.window { position: absolute; box-sizing: border-box; background: #000; border: 2px solid var(--green); }
-.window.frozen { opacity: 0.45; }
+.window { position: absolute; box-sizing: border-box; background: #000; border: 2px solid var(--fg, var(--green)); }
 .window-title { background: #000; }
+
+/* COLOR(...) : un seul rôle, la couleur courante --fg */
+.c-GRN { --fg: var(--green); }
+.c-BLU { --fg: var(--blue); }
+.c-YLW { --fg: var(--yellow); }
+.c-TRQ { --fg: var(--turquoise); }
+.c-RED { --fg: var(--red); }
+.c-PNK { --fg: var(--pink); }
+.c-WHT { --fg: var(--white); }
+
+/* DSPATR(...) */
+.a-HI:not([class*='c-']) { --fg: var(--white); }                                     /* haute intensité sans couleur : blanc */
+.cell.a-RI, .field.a-RI { background: var(--fg, var(--green)); color: #000; }        /* vidéo inverse */
+.a-UL { border-bottom: 1px solid var(--fg, var(--green)); }                          /* souligné */
+.a-CS { box-shadow: -1px 0 0 var(--fg, var(--green)); }                              /* séparateur de colonne */
+.a-ND, .a-ND.field { color: transparent; }                                           /* non affiché */
+.a-BL { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0.25; } }

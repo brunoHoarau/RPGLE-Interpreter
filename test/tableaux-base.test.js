@@ -277,14 +277,12 @@ test('élément passé par référence : refusé', () => {
 // --- Refus explicites ---
 
 
-test('refus : DIM(*VAR), CTDATA, ASCEND, DESCEND, FROMFILE, PERRCD, ALT', () => {
+test('refus : DIM(*VAR), ASCEND, DESCEND, FROMFILE, ALT', () => {
   for (const src of [
     'dcl-s t int(10) dim(*var : 5);',
-    'dcl-s t char(5) dim(3) ctdata;',
     'dcl-s t char(5) dim(3) ascend;',
     'dcl-s t char(5) dim(3) descend;',
     'dcl-s t char(5) dim(3) fromfile(f);',
-    'dcl-s t char(5) dim(3) perrcd(2);',
     'dcl-s t char(5) dim(3) alt(u);',
   ]) {
     assert.throws(() => parse(src), NOT_SUPPORTED, src);

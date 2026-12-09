@@ -10,7 +10,7 @@ Bibliothèque de tests pour programmes RPGLE, à utiliser avec Vitest. Elle exé
 
 ## Convention
 
-`QRPGLE/x.rpgle` est testé par `JSTEST/x.test.js`. Lancez Vitest depuis la racine du projet : les chemins se résolvent par rapport au répertoire courant.
+`QRPGLE/x.rpgle` est testé par `JSTEST/x.test.js`. Pour les commandes VS Code, le source peut être dans n'importe quel dossier : le test est cherché dans `../JSTEST/x.test.js`, puis `JSTEST/x.test.js`, puis `x.test.js` à côté du source (Vitest est alors lancé depuis le dossier du test). Lancez Vitest depuis la racine du projet : les chemins se résolvent par rapport au répertoire courant.
 
 ## Dans VS Code
 
@@ -50,7 +50,24 @@ session.close();
 
 Une erreur levée pendant un appel de session (erreur RPG, paramètre inconnu, procédure inconnue) n'invalide pas la session : l'appel suivant est possible. L'état n'est pas annulé : les modifications faites avant l'erreur (globales, écritures) restent visibles.
 
-Un module `ctl-opt nomain` se teste de la même façon. Limites : une procédure du même programme ne peut pas être bouchonnée (`programs` ne remplace que les appels `EXTPGM`) ; un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
+Un module `ctl-opt nomain` se teste de la même façon. Limites : un paramètre structure de données est refusé ; `DCL-S ... STATIC` n'est pas supporté par le moteur, l'état conservé d'une session passe donc par les variables globales et les tables.
+
+### Bouchonner une procédure du même programme
+
+`programs` ne remplace que les appels `EXTPGM` ; pour une procédure du même source, utilisez `procedures` : une fonction qui remplace le corps de la procédure, uniquement pour ce test.
+
+```js
+const pgm = rpg.load('facture.rpgle', {
+  procedures: {
+    taxe: ({ BASE }) => BASE / 2,                 // reçoit { NOM_DU_PARAMÈTRE: valeur }, renvoie la valeur de retour
+    majore: params => { params.TOTAL = 1000; },   // modifie un paramètre passé par référence
+  },
+});
+await pgm.proc('facture').call({ ht: 100 });
+expect(pgm.calls('taxe')).toEqual([{ BASE: 100 }]);   // appels reçus, dans l'ordre
+```
+
+Le bouchon ne reçoit que les paramètres passés (un `*NOPASS` omis est absent). Il doit renvoyer une valeur si la procédure en renvoie une, et rien sinon. Un paramètre `CONST` ou `VALUE` modifié n'a aucun effet chez l'appelant. Refusés : un nom qui n'est pas une procédure du programme, un paramètre structure de données ou fichier. Dans une session, les appels du bouchon s'accumulent.
 
 ## Écrans DDS
 
@@ -66,7 +83,11 @@ Un fichier écran peut être décrit directement par son source DDS : placez `li
 
 **Horloge.** `DATE` et `TIME` lisent l'horloge du test : `rpg.load(file, { context, clock: () => new Date(2026, 2, 4, 14, 5, 9) })` les fige (`*DATE` vaut alors `040326` sans `EDTCDE` et `04/03/26` avec `EDTCDE(Y)` ; format de date du job supposé *DMY, à vérifier IBM i).
 
-**Fenêtres.** Un format `WINDOW` est affiché au-dessus de l'écran courant. Dans `pgm.shown`, son entrée porte `window` (`{ row, col, height, width, title }`), ses zones et constantes en coordonnées d'écran (position relative à la fenêtre + origine de la fenêtre), et `underlying`, l'écran qui reste dessous (récursif si plusieurs fenêtres sont empilées). Une saisie de scénario ne peut viser que les zones de la fenêtre ; viser une zone de l'écran dessous est refusé. Une fenêtre peut porter son propre sous-fichier (`SFLCTL` avec `WINDOW`) ; le format `ASSUME` (souvent nommé `BLANKFMT`) ne change rien à l'écran affiché. **Panneau 5250 :** le rendu d'une fenêtre dans le panneau n'est pas encore pris en charge : une exécution interactive qui affiche un format fenêtre échoue avec « fenêtre 5250 : rendu dans le panneau non encore pris en charge », et la commande « voir les écrans » saute les écrans fenêtre avec un message d'information (incrément suivant : rendu des fenêtres dans le panneau).
+**PSDS.** Une `dcl-ds nom psds` (`*PROC`, `*STATUS`, `*ROUTINE`, `*PARMS`, `POS(244)` nom du job, `POS(254)` utilisateur…) reçoit le contexte de l'option `jobContext: { jobName, jobUser, currentUser, jobNumber, programLibrary, programName, sourceFile, sourceLibrary, sourceMember }` (sinon variables d'environnement `IBMI_JOB_NAME`, `IBMI_JOB_USER`, `IBMI_JOB_NUMBER`, `IBMI_PGM_LIB`, sinon valeurs par défaut) ; `*PROC` vaut le nom du fichier du programme.
+
+**COMMIT / ROLBK.** Le contrôle d'engagement est actif implicitement : un fichier déclaré `COMMIT` (ou `COMMIT(indicateur)`, lu à l'OPEN) et le SQL embarqué participent à la transaction ; `ROLBK` et `exec sql rollback` restaurent les tables (visible avec `pgm.table()`), `COMMIT` les valide, une fin anormale annule, une fin normale valide. L'option `commitmentControl: false` simule l'absence d'engagement (COMMIT/ROLBK en erreur 00802, OPEN d'un fichier COMMIT en erreur 01217 ; statuts à vérifier IBM i). Limite : sur IBM i `ROLBK` ramène aussi la position de chaque fichier à celle du dernier COMMIT ; ici la position est inchangée.
+
+**Fenêtres.** Un format `WINDOW` est affiché au-dessus de l'écran courant. Dans `pgm.shown`, son entrée porte `window` (`{ row, col, height, width, title }`), ses zones et constantes en coordonnées d'écran (position relative à la fenêtre + origine de la fenêtre), et `underlying`, l'écran qui reste dessous (récursif si plusieurs fenêtres sont empilées). Une saisie de scénario ne peut viser que les zones de la fenêtre ; viser une zone de l'écran dessous est refusé. Une fenêtre peut porter son propre sous-fichier (`SFLCTL` avec `WINDOW`) ; le format `ASSUME` (souvent nommé `BLANKFMT`) ne change rien à l'écran affiché. **Panneau 5250 :** la commande « voir les écrans » rejoue une fenêtre dans le panneau (cadre, titre, écran dessous figé).
 
 **Écrire le scénario.** Une étape par lecture de l'écran (`EXFMT`, `READ`), dans l'ordre, par nom de format ; `key` vaut `ENTER` par défaut (`F3`, `PAGEDOWN`…), `fields` fixe des zones, `lines: [{ where, fields }]` saisit des lignes du sous-fichier désignées par leur contenu :
 

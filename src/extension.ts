@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
 import * as path from 'path';
 import { Lexer, LexerOptions } from './lexer';
 import { Parser } from './parser';
 import { loadContextFromFolder } from './context';
+import { findContextFolder } from './context-folder';
 import { PanelHost, PanelEvents } from './interactive/panel-host';
 import { Session, startSession } from './interactive/session';
 import { registerTestCommand } from './testing/run-tests';
@@ -23,6 +25,8 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
 
   vscodeContext.subscriptions.push(
     vscode.commands.registerCommand('rpgle.stop', stopCurrent),
+    // Touches F1-F12 du panneau 5250 : VS Code les transmet aussi à ses raccourcis (palette, débogage...) ; le panneau les traite lui-même
+    vscode.commands.registerCommand('rpgle.panelKey', () => undefined),
     { dispose: () => { stopCurrent(); panel?.dispose(); } },
   );
 
@@ -38,16 +42,18 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
 
     output.clear();
     output.appendLine('=== Exécution RPGLE ===');
+    output.appendLine(`Extension : ${vscodeContext.extensionPath} (compilée le ${fs.statSync(__filename).mtime.toISOString().slice(0, 16).replace('T', ' ')})`);
     output.show(true);
 
     try {
-      const contextPath = findContextFolder(editor.document);
+      const contextPath = contextFolderOf(editor.document);
       const execContext = loadContextFromFolder(contextPath);   // aussi lu par le worker ; ici pour signaler un contexte invalide
       const tables = Object.keys(execContext.tables);
       const mocks = Object.keys(execContext.programs);
-      output.appendLine(tables.length + mocks.length > 0
-        ? `Contexte : ${contextPath} (tables : ${tables.join(', ') || 'aucune'} ; bouchons : ${mocks.join(', ') || 'aucun'})`
-        : `Contexte : ni tables.json ni programs.json dans ${contextPath}`);
+      const screens = Object.keys(execContext.displays);
+      output.appendLine(tables.length + mocks.length + screens.length > 0
+        ? `Contexte : ${contextPath} (tables : ${tables.join(', ') || 'aucune'} ; bouchons : ${mocks.join(', ') || 'aucun'} ; écrans : ${screens.join(', ') || 'aucun'})`
+        : `Contexte : ni tables.json, programs.json, displays.json ni *.dspf dans ${contextPath}`);
 
       for (const warning of execContext.warnings ?? []) output.appendLine(`Avertissement : ${warning}`);
 
@@ -136,14 +142,10 @@ export function activate(vscodeContext: vscode.ExtensionContext) {
   vscode.workspace.textDocuments.forEach(validateIfRpgle);
 }
 
-// Dossier context/ : à la racine du dossier de workspace qui contient le fichier,
-// sinon à côté du dossier parent du fichier (ex : fichiers_test/../context)
-function findContextFolder(document: vscode.TextDocument): string {
+// Dossier context/ : le plus proche en remontant depuis le fichier, sinon celui du dossier de travail
+function contextFolderOf(document: vscode.TextDocument): string {
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
-  if (workspaceFolder) {
-    return path.join(workspaceFolder.uri.fsPath, 'context');
-  }
-  return path.join(path.dirname(path.dirname(document.uri.fsPath)), 'context');
+  return findContextFolder(document.uri.fsPath, workspaceFolder?.uri.fsPath);
 }
 
 // Les membres /COPY sont cherchés à partir du dossier du document ; un document non enregistré n'en trouve aucun

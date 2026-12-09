@@ -16,7 +16,7 @@ export const SQL_DEFAULTS: { [typeName: string]: any } = {
 
 // === INSERT ===
 export function executeInsert(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
-  const match = sql.match(/^INSERT\s+INTO\s+(\w+)\s*\(([^)]+)\)\s*VALUES\s*\(/i);
+  const match = sql.match(/^INSERT\s+INTO\s+(\w+(?:\s*[./]\s*\w+)?)\s*\(([^)]+)\)\s*VALUES\s*\(/i);
   if (!match) throw new NotSupportedError(`INSERT '${sql}'`);
 
   const table = getTable(tables, match[1]);
@@ -50,7 +50,7 @@ export function executeInsert(tables: { [name: string]: TableDefinition }, sql: 
 
 // === UPDATE ===
 export function executeUpdate(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
-  const head = sql.match(/^UPDATE\s+(\w+)\s+SET\s+/i);
+  const head = sql.match(/^UPDATE\s+(\w+(?:\s*[./]\s*\w+)?)\s+SET\s+/i);
   if (!head) throw new NotSupportedError(`UPDATE '${sql}'`);
 
   const table = getTable(tables, head[1]);
@@ -59,7 +59,7 @@ export function executeUpdate(tables: { [name: string]: TableDefinition }, sql: 
   const setClause = whereAt < 0 ? rest : rest.slice(0, whereAt);
   const targets = whereAt < 0
     ? [...table.data]
-    : table.data.filter(compileWhere(rest.slice(whereAt + 5), table, hostVars));
+    : table.data.filter(compileWhere(rest.slice(whereAt + 5), table, hostVars, tables, head[1].replace(/^.*[./]/, '')));
   const known = columnNames(table);
   const assignments = splitTopLevel(setClause, ',').map(assign => {
     const eq = splitTopLevel(assign, '=');
@@ -100,14 +100,14 @@ export function executeUpdate(tables: { [name: string]: TableDefinition }, sql: 
 
 // === DELETE ===
 export function executeDelete(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
-  const match = sql.match(/^DELETE\s+FROM\s+(\w+)(?:\s+WHERE\s+(.+))?$/i);
+  const match = sql.match(/^DELETE\s+FROM\s+(\w+(?:\s*[./]\s*\w+)?)(?:\s+WHERE\s+(.+))?$/i);
   if (!match) throw new NotSupportedError(`DELETE '${sql}'`);
 
   const table = getTable(tables, match[1]);
   const before = table.data.length;
   const locked = () => new NotSupportedError("DELETE SQL d'un enregistrement verrouillé par une lecture native");
   if (match[2]) {
-    const matches = compileWhere(match[2], table, hostVars);
+    const matches = compileWhere(match[2], table, hostVars, tables, match[1].replace(/^.*[./]/, ''));
     if (table.data.some((row: any) => table.locks?.has(row) && matches(row))) throw locked();
     table.data = table.data.filter((row: any) => !matches(row));
   } else {
