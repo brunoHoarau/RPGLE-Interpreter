@@ -38,7 +38,8 @@ function endOfCondition(text: string): number {
 
 // Remplace les références de colonnes (qualifiées ou nues) par les clés des lignes composites ; "corr.*" devient la liste des colonnes
 // aliases : noms (AS) de la liste du SELECT, prioritaires sur les colonnes quand le nom est nu (ORDER BY)
-function rewriteRefs(text: string, sources: JoinSource[], inList: boolean, aliases = new Set<string>()): string {
+// using : colonnes de USING (nom -> rangs des tables fusionnées) ; un nom nu désigne alors COALESCE de ces colonnes, un nom qualifié est refusé
+function rewriteRefs(text: string, sources: JoinSource[], using: Map<string, number[]>, inList: boolean, aliases = new Set<string>()): string {
   let out = '';
   let prev = '';
   for (let i = 0; i < text.length;) {
@@ -65,12 +66,16 @@ function rewriteRefs(text: string, sources: JoinSource[], inList: boolean, alias
           const depth = (before.match(/\(/g)?.length ?? 0) - (before.match(/\)/g)?.length ?? 0);
           const wholeItem = inList && depth === 0 && /(^|,)\s*$/.test(out) && /^\s*(,|$)/.test(rest.slice(length));
           if (!wholeItem) throw new SqlError(`${name}.* n'est pas valable ici`, -104, '42601');
+          if (sources[rank].columns.some(c => using.get(c)?.includes(rank))) throw new NotSupportedError(`${name}.* avec une colonne de USING`);
           replacement = sources[rank].columns.map(c => internalName(rank, c)).join(', ');
         } else {
           const column = qualified[1].toUpperCase();
+          if (using.get(column)?.includes(rank)) throw new NotSupportedError(`Référence qualifiée ${name}.${column} à une colonne de USING`);
           if (!sources[rank].columns.includes(column)) throw new SqlError(`Colonne inconnue: ${name}.${column}`, -206, '42703');
           replacement = internalName(rank, column);
         }
+      } else if (using.has(name) && !/^as$/i.test(prev) && !/^\s*\(/.test(after) && !aliases.has(name)) {
+        replacement = `COALESCE(${using.get(name)!.map(rank => internalName(rank, name)).join(', ')})`;
       } else if (!/^as$/i.test(prev) && !/^\s*\(/.test(after) && !aliases.has(name)) {
         // Colonne nue : une seule table doit la posséder (vérification statique) ; sinon mot-clé ou nom d'alias, laissé tel quel
         const owners = sources.flatMap((s, rank) => s.columns.includes(name) ? [rank] : []);
@@ -107,14 +112,18 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
   const virtual = (data: any[]): TableDefinition => ({
     columns: sources.flatMap((s, rank) => s.columns.map(c => ({ name: internalName(rank, c) }) as any)), data,
   });
+  const using = new Map<string, number[]>();
   let rows = add(first);
   let rest = first.rest;
   for (;;) {
-    const join = /^(,)\s*|^(?:(INNER|(?:LEFT|RIGHT)(?:\s+OUTER)?)\s+)?(JOIN)\b\s*|^(CROSS)\s+JOIN\b\s*/i.exec(rest);
+    const join = /^(,)\s*|^(?:(INNER|(?:LEFT|RIGHT|FULL)(?:\s+OUTER)?)\s+)?(JOIN)\b\s*|^(CROSS)\s+JOIN\b\s*/i.exec(rest);
     if (!join) {
-      const other = /^(?:LEFT|RIGHT|FULL|NATURAL|EXCEPTION)\b(?:\s+\w+)?/i.exec(rest);
+      const other = /^(?:LEFT|RIGHT|NATURAL|EXCEPTION)\b(?:\s+\w+)?/i.exec(rest);
       if (other) throw new NotSupportedError(`${other[0].toUpperCase()} JOIN`);
-      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => mapOutsideSubqueries(text, chunk => rewriteRefs(chunk, sources, inList, aliases)), explain: error => explainNames(error, sources) };
+      return { table: virtual(rows), rest, rewrite: (text, inList, aliases) => {
+        if (inList && using.size > 0 && /(^|,)\s*\*\s*(,|$)/.test(text)) throw new NotSupportedError('SELECT * avec USING');
+        return mapOutsideSubqueries(text, chunk => rewriteRefs(chunk, sources, using, inList, aliases));
+      }, explain: error => explainNames(error, sources) };
     }
     const kind = join[3] === undefined ? 'CROSS' : (join[2]?.split(/\s/)[0].toUpperCase() ?? 'INNER');
     const ref = parseFromTable(rest.slice(join[0].length));
@@ -126,18 +135,36 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
     rest = ref.rest;
     if (kind !== 'CROSS') {
       const on = /^ON\b\s*/i.exec(rest);
-      if (!on) throw new NotSupportedError('JOIN sans condition ON (ou avec USING)');
-      const end = endOfCondition(rest.slice(on[0].length));
-      const condition = rewriteRefs(rest.slice(on[0].length, on[0].length + end), sources, false);
+      const named = /^USING\s*\(([^)]*)\)\s*/i.exec(rest);
+      if (!on && !named) throw new NotSupportedError('JOIN sans condition ON ni USING');
+      let condition: string;
+      if (named) {
+        condition = usingCondition(named[1], sources, using);
+        rest = rest.slice(named[0].length).trim();
+      } else {
+        const end = endOfCondition(rest.slice(on![0].length));
+        condition = rewriteRefs(rest.slice(on![0].length, on![0].length + end), sources, using, false);
+        rest = rest.slice(on![0].length + end).trim();
+      }
       predicate = compileWhere(condition, virtual([]), hostVars);
-      rest = rest.slice(on[0].length + end).trim();
     }
     const matches = (left: any, r: any): any | undefined => {
       const row = { ...left, ...r };
       return !predicate || predicate(row) ? row : undefined;
     };
     // ON décide des paires ; une ligne sans paire est conservée, complétée de NULL, par LEFT (gauche) ou RIGHT (droite)
-    if (kind === 'RIGHT') {
+    if (kind === 'FULL') {
+      const paired = new Set<number>();
+      const joined = rows.flatMap(left => {
+        const pairs = right.flatMap((r, i) => {
+          const row = matches(left, r);
+          if (row) paired.add(i);
+          return row ?? [];
+        });
+        return pairs.length > 0 ? pairs : [{ ...left, ...rightNull }];
+      });
+      rows = [...joined, ...right.flatMap((r, i) => paired.has(i) ? [] : [{ ...leftNull, ...r }])];
+    } else if (kind === 'RIGHT') {
       rows = right.flatMap(r => {
         const pairs = rows.flatMap(left => matches(left, r) ?? []);
         return pairs.length > 0 ? pairs : [{ ...leftNull, ...r }];
@@ -149,6 +176,22 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
       });
     }
   }
+}
+
+// USING (c1, c2) : égalité colonne à colonne entre la table de gauche (ou la fusion déjà faite) et la nouvelle table, de rang le dernier
+function usingCondition(list: string, sources: JoinSource[], using: Map<string, number[]>): string {
+  const rank = sources.length - 1;
+  return list.split(',').map(item => {
+    const column = item.trim().toUpperCase();
+    if (!/^[A-Z_][\w$#@]*$/.test(column)) throw new SqlError(`USING : nom de colonne invalide '${item.trim()}'`, -104, '42601');
+    const owners = sources.slice(0, rank).flatMap((s, i) => s.columns.includes(column) ? [i] : []);
+    const left = using.get(column) ?? owners;
+    if (left.length === 0 || !sources[rank].columns.includes(column)) throw new SqlError(`Colonne inconnue: ${column}`, -206, '42703');
+    if (left.length > 1 && !using.has(column)) throw new SqlError(`Colonne ambiguë: ${column}`, -203, '42702');
+    using.set(column, [...left, rank]);
+    const leftText = left.length > 1 ? `COALESCE(${left.map(i => internalName(i, column)).join(', ')})` : internalName(left[0], column);
+    return `${leftText} = ${internalName(rank, column)}`;
+  }).join(' AND ');
 }
 
 // Ligne dont toutes les colonnes des tables de rang >= from sont NULL (côté non apparié d'une jointure externe)
