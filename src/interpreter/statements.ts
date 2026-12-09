@@ -1,3 +1,4 @@
+import { isPointer } from '../pointers';
 import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
@@ -77,7 +78,7 @@ export function executeDsply(s: InterpreterState, node: any): void {
   if (node.message) {
     // Les blancs de fin d'un char sont invisibles à l'écran
     const value = evaluate(s, node.message);
-    if (isDuration(value)) throw incompatibleTypes(`DSPLY ${describeValue(value)}`);
+    if (isDuration(value) || isPointer(value)) throw incompatibleTypes(`DSPLY ${describeValue(value)}`);
     const numeric = (typeof value === 'number' || typeof value === 'bigint') && !s.options.readableDsply;
     const floating = typeof value === 'number' ? floatLength(s, node.message) : undefined;
     msg = (floating ? formatFloat(value, floating) : numeric ? formatNumericDsply(s, node.message, value) : String(value)).trimEnd();

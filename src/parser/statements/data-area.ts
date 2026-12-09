@@ -45,3 +45,19 @@ export function parseDataAreaOperation(p: ParserState, opToken: Token, operation
   p.expect(TokenType.SEMICOLON);
   return { type: 'DataAreaOperation', operation, area, lock, extender, line: opToken.line };
 }
+
+// DEALLOC{(EN)} pointeur ; renvoie undefined si l'instruction n'est pas un DEALLOC de pointeur (nom de variable ou de procédure)
+export function parseDealloc(p: ParserState, opToken: Token): ASTNode | undefined {
+  let letters = '';
+  let at = p.pos;
+  if (p.check(TokenType.LPAREN)) {
+    const { text, end } = p.parenText();
+    if (p.tokens[end]?.type !== TokenType.RPAREN || !/^[ne]+$/i.test(text)) return undefined;
+    letters = text.toLowerCase();
+    at = end + 1;
+  }
+  const target = p.tokens[at];
+  if (target?.type !== TokenType.IDENTIFIER || p.tokens[at + 1]?.type !== TokenType.SEMICOLON) return undefined;
+  p.pos = at + 2;
+  return { type: 'Dealloc', pointer: target.value.toLowerCase(), noPointer: letters.includes('n'), extender: letters.includes('e'), line: opToken.line };
+}

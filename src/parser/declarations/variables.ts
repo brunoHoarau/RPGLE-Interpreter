@@ -29,18 +29,23 @@ export function parseVariableDeclaration(p: ParserState): ASTNode {
   const name = p.expectName().value;
   const dataType = parseDataType(p);
   rememberDateTime(p, name, dataType);
-  const dimOut: { dim?: DimNode; ctdata?: boolean; perrcd?: number; dtaara?: DataAreaInfo } = {};
+  const dimOut: { dim?: DimNode; ctdata?: boolean; perrcd?: number; dtaara?: DataAreaInfo; based?: string } = {};
   const initialValue = parseDeclarationKeywords(p, 'DCL-S', dataType, undefined, name, dimOut);
   p.expect(TokenType.SEMICOLON);
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto });
   const ctdata = dimOut.ctdata ? ctdataRecords(p, name, dataType, dimOut.dim, dimOut.perrcd ?? 1) : undefined;
   if (dimOut.perrcd && !ctdata) throw new Error(`PERRCD exige CTDATA (tableau ${name.toUpperCase()})`);
+  if (dimOut.based) {
+    if (dataType.typeName !== 'char') throw unsupported(`BASED sur le type ${dataType.typeName.toUpperCase()} de ${name.toUpperCase()} (seules les variables CHAR sont supportées)`, p.tokens[p.pos - 1]);
+    if (dimOut.dim || dimOut.dtaara || dimOut.ctdata) throw unsupported(`BASED combiné à DIM, DTAARA ou CTDATA sur ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
+    if (initialValue) throw new Error(`INZ est impossible sur la variable basée ${name.toUpperCase()} (ligne ${p.tokens[p.pos - 1].line})`);
+  }
   if (dimOut.dtaara) {
     if (dimOut.dim) throw unsupported(`DTAARA sur le tableau ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
     if (p.inProcedure) throw new Error(`DTAARA de ${name.toUpperCase()} : mot-clé permis seulement dans la section principale du source, pas dans une procédure`);
     p.dataAreas.set(name.toLowerCase(), dimOut.dtaara);
   }
-  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim, ...(ctdata ? { ctdata } : {}), ...(dimOut.dtaara ? { dtaara: dimOut.dtaara } : {}) };
+  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim, ...(ctdata ? { ctdata } : {}), ...(dimOut.dtaara ? { dtaara: dimOut.dtaara } : {}), ...(dimOut.based ? { based: dimOut.based } : {}) };
 }
 
 export function parseConstantDeclaration(p: ParserState): ASTNode {

@@ -29,6 +29,7 @@ export type ASTNode =
   | FileDeclarationNode
   | FileOperationNode
   | DataAreaOperationNode
+  | DeallocNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -58,6 +59,16 @@ export interface VariableDeclarationNode {
   dim?: DimNode;
   ctdata?: (string | number)[];  // CTDATA : valeurs des éléments, lues dans la section **CTDATA
   dtaara?: DataAreaInfo;         // DTAARA : data area associée
+  based?: string;                // BASED(pointeur) : nom de la variable POINTER, en minuscules
+}
+
+// DEALLOC{(EN)} pointeur
+export interface DeallocNode {
+  type: 'Dealloc';
+  pointer: string;
+  noPointer: boolean;   // (N) : pointeur remis à *NULL
+  extender: boolean;    // (E)
+  line: number;
 }
 
 // Data area associée à un champ ou à une DS (DTAARA) ; name : nom externe en majuscules, sans bibliothèque
@@ -358,6 +369,7 @@ export interface DataStructureNode {
   like?: DsLike;                 // LIKEDS / LIKEREC / EXTNAME : fields est alors vide
   psds?: boolean;                // PSDS : structure d'état du programme (sous-zones spéciales, voir parser/declarations/psds.ts)
   dtaara?: DataAreaInfo;         // DTAARA : data area associée
+  based?: string;                // BASED(pointeur) : nom de la variable POINTER, en minuscules
   fields: {
     name: string;
     dataType: DataTypeNode;

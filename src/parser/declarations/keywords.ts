@@ -10,7 +10,7 @@ import { parseDim } from './dim';
 // Mots-clés d'une déclaration jusqu'au ';' : INZ, et POS pour un champ de DS (rangé dans fieldPos).
 // DIM(...) n'est reçu que si dimOut est fourni (DCL-S) ; ailleurs, DIM est refusé.
 // Renvoie la valeur de INZ(...), undefined pour INZ seul (valeur par défaut du type).
-export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number; overlay?: { target: string; pos?: number | '*next' } }, fieldName = '', dimOut?: { dim?: DimNode; ctdata?: boolean; perrcd?: number; dtaara?: DataAreaInfo }): ExpressionNode | undefined {
+export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number; overlay?: { target: string; pos?: number | '*next' } }, fieldName = '', dimOut?: { dim?: DimNode; ctdata?: boolean; perrcd?: number; dtaara?: DataAreaInfo; based?: string }): ExpressionNode | undefined {
   let initialValue: ExpressionNode | undefined;
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const token = p.peek();
@@ -28,6 +28,12 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
     } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'ctdata') {
       p.advance();
       dimOut.ctdata = true;
+    } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'based' && p.peekNext()?.type === TokenType.LPAREN) {
+      p.advance();
+      p.advance();
+      if (dimOut.based) throw new Error(`BASED indiqué deux fois pour ${fieldName.toUpperCase()} à la ligne ${token.line}`);
+      dimOut.based = p.expectName().value.toLowerCase();
+      p.expect(TokenType.RPAREN);
     } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'dtaara') {
       p.advance();
       if (dimOut.dtaara) throw new Error(`DTAARA indiqué deux fois pour ${fieldName.toUpperCase()} à la ligne ${token.line}`);
@@ -94,6 +100,7 @@ export function parseDataType(p: ParserState): any {
   }
   p.advance();
   const typeName = typeToken.value;
+  if (typeToken.type === TokenType.POINTER && p.check(TokenType.LPAREN)) throw unsupported(`POINTER(${p.peekNext()?.value.toUpperCase()}) : seul le pointeur de données est supporté, le type`, typeToken);
   if (isDateTimeType(typeName)) return parseDateTimeType(p, typeName);
   let length: number | undefined;
   let decimals: number | undefined;

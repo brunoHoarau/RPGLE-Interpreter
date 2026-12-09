@@ -12,6 +12,7 @@ import { InterpreterState } from './state';
 import { rememberInitial } from './reset';
 import { declarePsds } from './psds';
 import { declareDataArea } from './data-areas';
+import { declareBased } from './pointer-ops';
 
 export const isZeroOrBlank = (expr: ExpressionNode | undefined) =>
   expr?.valueType === 'special' && /^\*(zero|blank)s?$/.test(expr.value);
@@ -36,8 +37,9 @@ export function executeVariableDeclaration(s: InterpreterState, node: any): void
   } else {
     s.runtime.declareVariable(node.name, initial, node.dataType);
   }
-  rememberInitial(s, [node.name]);
+  if (!node.based) rememberInitial(s, [node.name]);   // variable basée : pas de valeur de RESET (octets dans le tas)
   if (node.dtaara) declareDataArea(s, node.name, node.dtaara, node.dataType);
+  if (node.based) declareBased(s, node.name, node.based, node.dataType.length ?? 1);
 }
 
 // Valeur de INZ ; INZ(*SYS) et INZ(*JOB) lisent l'horloge (*JOB : date du jour, faute de travail IBM i)
@@ -90,8 +92,9 @@ export function executeDataStructure(s: InterpreterState, node: any): void {
   if (special.length > 0) s.infdsFields.set(node.name.toUpperCase(), special);
   if (node.psds) declarePsds(s, node);
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
-  rememberInitial(s, [node.name, ...fields]);
+  if (!node.based) rememberInitial(s, [node.name, ...fields]);
   if (node.dtaara) declareDataArea(s, node.name, node.dtaara);
+  if (node.based) declareBased(s, node.name, node.based);
 }
 
 function declareDataStructure(s: InterpreterState, node: any): void {

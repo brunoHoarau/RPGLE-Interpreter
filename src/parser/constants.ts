@@ -7,7 +7,7 @@ export const TYPE_TOKENS = [
 ];
 
 // Types reconnus par la syntaxe mais sans sémantique dans l'interpréteur
-export const UNSUPPORTED_TYPE_TOKENS = [TokenType.POINTER];
+export const UNSUPPORTED_TYPE_TOKENS: TokenType[] = [];
 
 export const DATETIME_LITERALS = new Map<TokenType, DateTimeKind>([
   [TokenType.DATE_LITERAL, 'date'], [TokenType.TIME_LITERAL, 'time'], [TokenType.TIMESTAMP_LITERAL, 'timestamp'],
@@ -36,7 +36,7 @@ export const UNSUPPORTED_OPCODES = new Set([
 ]);
 
 export const INDICATOR = /^\*in(lr|\d\d)$/;
-export const SUPPORTED_SPECIAL_VALUES = new Set(['*on', '*off', '*zero', '*zeros', '*blank', '*blanks', '*none', '*allsep']);
+export const SUPPORTED_SPECIAL_VALUES = new Set(['*null', '*on', '*off', '*zero', '*zeros', '*blank', '*blanks', '*none', '*allsep']);
 
 // Fonctions valides sans parenthèses
 export const NO_ARGUMENT_BUILTINS = new Set(['%date', '%time', '%timestamp', '%status', '%error', '%parms']);

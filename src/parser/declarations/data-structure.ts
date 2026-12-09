@@ -31,6 +31,7 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   let length: number | undefined;
   let lenToken: Token | undefined;
   let dtaara: DataAreaInfo | undefined;
+  let based: string | undefined;
   const fields: any[] = [];
   const layout: { name: string; type: DataTypeNode; pos?: number; token: Token }[] = [];
 
@@ -46,6 +47,12 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
       p.advance();
       if (dtaara) throw new Error(`DTAARA indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
       dtaara = parseDtaara(p, name, undefined, token);
+    } else if (word === 'based' && next?.type === TokenType.LPAREN) {
+      p.advance();
+      p.advance();
+      if (based) throw new Error(`BASED indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
+      based = p.expectName().value.toLowerCase();
+      p.expect(TokenType.RPAREN);
     } else if (word === 'qualified') {
       p.advance();
       isQualified = true;
@@ -86,6 +93,7 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     checkPsdsDeclaration(p, psdsToken);
   }
   if (dtaara) checkDtaaraDs(p, name, dtaara, { like, dim: dimOut.dim, psds: psdsToken, token: nameToken });
+  if (based && (like || dimOut.dim || psdsToken || dtaara || inzLike)) throw unsupported(`BASED combiné à LIKEDS, LIKEREC, EXTNAME, DIM, PSDS, DTAARA ou INZ(*LIKEDS) sur la DS ${name.toUpperCase()}`, nameToken);
   if (length !== undefined && like) throw unsupported(`LEN(${length}) avec ${like.kind.toUpperCase()} sur la DS ${name.toUpperCase()} (la longueur vient du modèle)`, lenToken!);
   if (inzLike && like?.kind !== 'likeds') {
     throw new Error(`INZ(*LIKEDS) sans le mot-clé LIKEDS sur la DS ${name.toUpperCase()} (ligne ${inzLike.line})`);
@@ -157,12 +165,12 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   p.skipToSemicolon(); // end-ds peut répéter le nom
   if (!isInfds(p, name) && !psdsToken) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
 
-  if (dtaara && !fields.every(f => f.dataType.typeName === 'char' && f.dataType.length !== undefined)) {
-    throw unsupported(`DTAARA sur la DS ${name.toUpperCase()} : sous-zones non CHAR (seules les DS de zones CHAR sont supportées)`, nameToken);
+  if ((dtaara || based) && !fields.every(f => f.dataType.typeName === 'char' && f.dataType.length !== undefined)) {
+    throw unsupported(`${dtaara ? 'DTAARA' : 'BASED'} sur la DS ${name.toUpperCase()} : sous-zones non CHAR (seules les DS de zones CHAR sont supportées)`, nameToken);
   }
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);
-  return { type: 'DataStructure', name, isQualified, fields, ...(psdsToken ? { psds: true } : {}), ...(length !== undefined ? { length } : {}), ...(dtaara ? { dtaara } : {}) };
+  return { type: 'DataStructure', name, isQualified, fields, ...(psdsToken ? { psds: true } : {}), ...(length !== undefined ? { length } : {}), ...(dtaara ? { dtaara } : {}), ...(based ? { based } : {}) };
 }
 
 // Les champs sont des valeurs indépendantes : un recouvrement d'octets (via POS) n'est fidèle que dans une DS texte
