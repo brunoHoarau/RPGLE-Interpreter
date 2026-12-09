@@ -35,7 +35,7 @@ const declaredType = (table: TableDefinition, column: string) => {
 };
 
 // Somme exacte : les nombres sont ramenés à des entiers à l'échelle commune, puis additionnés (pas de virgule flottante)
-function exactSum(values: number[]): number {
+function scaledSum(values: number[]): { total: bigint; scale: number } {
   const text = (v: number) => {
     const s = String(Math.abs(v));
     if (/e/i.test(s)) throw new NotSupportedError(`Valeur ${v} en notation exponentielle dans un agrégat`);
@@ -47,8 +47,12 @@ function exactSum(values: number[]): number {
     const scaled = BigInt(whole + fraction.padEnd(scale, '0'));
     return v < 0 ? sum - scaled : sum + scaled;
   }, 0n);
-  return Number(total) / 10 ** scale;
+  return { total, scale };
 }
+const exactSum = (values: number[]): number => {
+  const { total, scale } = scaledSum(values);
+  return Number(total) / 10 ** scale;
+};
 
 export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggregate[]): { [text: string]: any } {
   const known = columnNames(table);
@@ -72,10 +76,21 @@ export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggrega
   return result;
 }
 
-// AVG d'une colonne entière : résultat entier, quotient tronqué vers zéro. Autres types : l'échelle du résultat DB2 for i
-// (DECIMAL, flottant) n'est pas vérifiée, et une colonne sans type déclaré ne permet pas de la déduire : refus explicite
+// AVG selon le type de la colonne (Db2 for i, DECRESULT par défaut : 31 chiffres) :
+// - entier : résultat entier, quotient tronqué vers zéro ;
+// - DECIMAL(p,s) avec p <= 31 : DECIMAL(31, 31-p+s), quotient tronqué à cette échelle (la variable cible tronque à son tour).
+// Flottant, DECIMAL de plus de 31 chiffres (précision 63) et colonne sans type déclaré : refus explicite
 function average(column: string, type: ReturnType<typeof declaredType>, values: number[]): number {
   if (!type) throw new NotSupportedError(`AVG(${column}) : le type de la colonne n'est pas déclaré (schema de context/tables.json) : DB2 for i tronque la moyenne d'un entier, pas celle d'un décimal`);
-  if (!['int', 'uns'].includes(type.typeName)) throw new NotSupportedError(`AVG(${column}) sur ${type.typeName.toUpperCase()} : échelle du résultat DB2 for i non vérifiée`);
-  return Number(BigInt(exactSum(values)) / BigInt(values.length));
+  if (['int', 'uns'].includes(type.typeName)) return Number(BigInt(exactSum(values)) / BigInt(values.length));
+  if (!['packed', 'zoned'].includes(type.typeName)) throw new NotSupportedError(`AVG(${column}) sur ${type.typeName.toUpperCase()} : échelle du résultat DB2 for i non vérifiée`);
+  const p = type.length ?? 0;
+  if (p > 31) throw new NotSupportedError(`AVG(${column}) sur un décimal de ${p} chiffres : précision 63 du résultat DB2 for i non vérifiée`);
+  const resultScale = 31 - p + (type.decimals ?? 0);
+  const { total, scale } = scaledSum(values);
+  const quotient = (total * 10n ** BigInt(Math.max(resultScale, scale))) / (10n ** BigInt(scale) * BigInt(values.length));
+  const digits = String(quotient < 0n ? -quotient : quotient).padStart(Math.max(resultScale, scale) + 1, '0');
+  const cut = digits.length - Math.max(resultScale, scale);
+  const kept = digits.slice(0, cut + resultScale);
+  return Number(`${quotient < 0n ? '-' : ''}${kept.slice(0, cut)}.${kept.slice(cut) || '0'}`);
 }
