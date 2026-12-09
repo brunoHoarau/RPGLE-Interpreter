@@ -7,6 +7,7 @@ import { requireFile } from '../file-operations';
 import { parseExpression } from '../expressions/operators';
 import { parseElement, elementExpression, refuseUnindexed } from '../expressions/element';
 import { isSubstringTarget, parseSubstringAssignment } from './substring';
+import { isDataAreaStatement, parseDataAreaOperation } from './data-area';
 
 // IBM i refuse à la compilation d'affecter une constante ou un paramètre CONST
 export function checkWritable(p: ParserState, name: string, line: number): void {
@@ -73,6 +74,9 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
     if (node.type !== 'Assignment') throw new Error(`EVALR attend une affectation à la ligne ${nameToken.line}`);
     return { ...node, rightAdjust: true } as ASTNode;
   }
+
+  // IN / OUT / UNLOCK d'une data area
+  if ((lower === 'in' || lower === 'out' || lower === 'unlock') && isDataAreaStatement(p, lower)) return parseDataAreaOperation(p, nameToken, lower);
 
   // UNLOCK(E) fichier : seul l'extenseur E est accepté (N ne vaut que pour les lectures)
   let unlockExtender: FileOperationNode['extender'];

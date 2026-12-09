@@ -3,7 +3,7 @@ import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
-import { ASTNode, ProgramNode, FileOperationNode } from '../types';
+import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
@@ -11,6 +11,7 @@ import { executeVariableDeclaration, executeConstantDeclaration, executeDataStru
 import { declareFile, checkRenamedFormats } from './files/declare';
 import { checkDisplayIndds, closeDisplayFiles, declareSubfileVariables, openDisplayFiles } from './screens/declare';
 import { executeFileOperation } from './files/operations';
+import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
@@ -32,6 +33,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
   s.procedures.clear();
   s.prototypes.clear();
   s.files.clear();
+  s.dataAreas.clear();
   s.displays.clear();
   s.fileFields.clear();
   s.lastIndicators = { eof: false, found: false, equal: false };
@@ -126,6 +128,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
 
 // Fin d'un programme : sous-routines, verrous, fichiers écran ouverts (failing : fin sur erreur)
 export function finishProgram(s: InterpreterState, failing: boolean): void {
+  if (!failing) writeAutoAreas(s);
   s.subroutines.pop();
   for (const state of s.files.values()) state.file.release();
   closeDisplayFiles(s, failing);
@@ -239,6 +242,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeConstantDeclaration(s, node as any);
     case 'FileOperation':
       return executeFileOperation(s, node as FileOperationNode);
+    case 'DataAreaOperation':
+      return executeDataAreaOperation(s, node as DataAreaOperationNode);
     case 'Dsply':
       return executeDsply(s, node as any);
     case 'SQL':

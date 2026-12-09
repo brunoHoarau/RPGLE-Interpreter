@@ -11,6 +11,7 @@ import { DsOrigin } from '../ds-shape';
 import { InterpreterState } from './state';
 import { rememberInitial } from './reset';
 import { declarePsds } from './psds';
+import { declareDataArea } from './data-areas';
 
 export const isZeroOrBlank = (expr: ExpressionNode | undefined) =>
   expr?.valueType === 'special' && /^\*(zero|blank)s?$/.test(expr.value);
@@ -36,6 +37,7 @@ export function executeVariableDeclaration(s: InterpreterState, node: any): void
     s.runtime.declareVariable(node.name, initial, node.dataType);
   }
   rememberInitial(s, [node.name]);
+  if (node.dtaara) declareDataArea(s, node.name, node.dtaara, node.dataType);
 }
 
 // Valeur de INZ ; INZ(*SYS) et INZ(*JOB) lisent l'horloge (*JOB : date du jour, faute de travail IBM i)
@@ -89,6 +91,7 @@ export function executeDataStructure(s: InterpreterState, node: any): void {
   if (node.psds) declarePsds(s, node);
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
   rememberInitial(s, [node.name, ...fields]);
+  if (node.dtaara) declareDataArea(s, node.name, node.dtaara);
 }
 
 function declareDataStructure(s: InterpreterState, node: any): void {

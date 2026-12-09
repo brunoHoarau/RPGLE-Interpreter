@@ -1,4 +1,4 @@
-import { Token, TokenType, FileDeclarationNode, ExpressionNode, DataTypeNode } from '../types';
+import { Token, TokenType, FileDeclarationNode, ExpressionNode, DataTypeNode, DataAreaInfo } from '../types';
 import { TYPE_TOKENS, FILE_OPERATION_TOKENS } from './constants';
 
 // Sous-routines d'une portée (programme principal ou procédure)
@@ -40,6 +40,8 @@ export class ParserState {
   // INFDS des fichiers déclarés (nom de la DS en minuscules -> nom du fichier en majuscules)
   infdsNames = new Map<string, string>();
   infdsWorkstn = new Set<string>(); // parmi elles, celles d'un fichier écran (DS en minuscules)
+  // Variables associées à une data area (DTAARA), nom en minuscules
+  dataAreas = new Map<string, DataAreaInfo>();
   psdsDeclared = false; // une PSDS a déjà été déclarée
   inProcedure = false;
   localInfds = new Set<string>(); // INFDS (DS en minuscules) de fichiers locaux à la procédure en cours
