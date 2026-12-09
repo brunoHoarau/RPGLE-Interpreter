@@ -3,7 +3,7 @@
 //
 // À vérifier IBM i : %ALLOC ne garantit pas le contenu (ici octets x'00') ; DEALLOC sans (N) laisse le pointeur sur
 // la zone libérée (tout accès est alors refusé) ; %REALLOC d'un pointeur non situé en début de bloc (426).
-// NON IMPLÉMENTÉ : arithmétique de pointeur, POINTER(*PROC) et %PADDR, %ADDR d'un champ non CHAR, d'un élément de tableau.
+// NON IMPLÉMENTÉ : POINTER(*PROC) et %PADDR, %ADDR d'un champ non CHAR, d'un élément de tableau.
 import { RpgError } from './errors';
 
 export const STATUS_ALLOC_RANGE = 425;     // RNX0425 : longueur demandée hors limites
@@ -56,7 +56,7 @@ export function free(p: Pointer): void {
 function checked(p: Pointer, length: number, label: string): Block {
   if (!p.block) throw new Error(`Variable basée ${label} : son pointeur vaut *NULL`);
   if (p.block.freed) throw new Error(`Variable basée ${label} : la zone désignée par son pointeur a été libérée`);
-  if (p.offset + length > p.block.text.length) {
+  if (p.offset < 0 || p.offset + length > p.block.text.length) {
     throw new Error(`Variable basée ${label} : ${length} octets à l'offset ${p.offset} dépasse la zone allouée (${p.block.text.length} octets)`);
   }
   return p.block;
