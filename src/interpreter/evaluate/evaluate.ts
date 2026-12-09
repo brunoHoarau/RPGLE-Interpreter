@@ -13,6 +13,7 @@ import { dataStructureAsValue } from '../statements';
 import { textDsOf } from '../../ds-text';
 import { executeOperator } from './operators';
 import { elementIndex } from './element';
+import { concatBuiltin, decposBuiltin } from './string-builtins';
 import { lookup } from '../array-ops';
 import { editc } from '../../editc';
 import { InterpreterState } from '../state';
@@ -37,6 +38,8 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
       case '*off': return false;
       case '*zero': case '*zeros': return 0;
       case '*blank': case '*blanks': return '';
+      case '*allsep': throw new Error("*ALLSEP n'est valable que comme 3e opérande de %SPLIT");
+      case '*none': throw new Error("*NONE n'est valable que comme séparateur de %CONCAT");
       default:
         // Indicateurs *INLR, *INxx ; les autres valeurs (*EXT, *JOBLOG) ne viennent que de DSPLY
         return /^\*in(lr|\d\d)$/.test(expr.value) ? s.runtime.getVariable(expr.value) : expr.value;
@@ -90,9 +93,14 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
       return s.lastError;
     }
     // %ELEM : l'argument est un nom de tableau
+    if (builtin === '%elem' && ['%split', '%list'].includes(expr.value.args[0]?.value?.name?.toLowerCase())) {
+      throw new NotSupportedError('%ELEM d\'un tableau temporaire %SPLIT/%LIST');
+    }
     if (builtin === '%elem') return s.runtime.executeBuiltin('%elem', [s.runtime.arrayCount(expr.value.args[0].value)]);
     if (builtin === '%lookup') return s.runtime.executeBuiltin('%lookup', [lookup(s, expr.value.args)]);
     if (builtin === '%editc') return editcBuiltin(s, expr.value.args);
+    if (builtin === '%concat') return concatBuiltin(expr.value.args, e => evaluate(s, e));
+    if (builtin === '%decpos') return decposBuiltin(s, expr.value.args);
     if (builtin === '%parms') return s.parmCounts[s.parmCounts.length - 1] ?? 0;
     if (builtin === '%size') return sizeBuiltin(s, expr.value.args);
     if (builtin === '%editflt') return editfltBuiltin(s, expr.value.args);

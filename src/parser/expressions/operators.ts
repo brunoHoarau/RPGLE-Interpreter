@@ -2,6 +2,7 @@ import { TokenType, ExpressionNode } from '../../types';
 import { ParserState } from '../state';
 import { parseDateTimeSpecial } from '../declarations/variables';
 import { parsePrimary } from './primary';
+import { parseArrayOperand } from './array-operand';
 
 // Priorités RPG, de la plus faible à la plus forte :
 // OR < AND < NOT < comparaisons < + - < * / < ** < + - unaires
@@ -53,6 +54,15 @@ export function parseComparison(p: ParserState): ExpressionNode {
       ? ['*loval', '*hival'] : [];
     const right = parseDateTimeSpecial(p, allowed) ?? parseAddition(p);
     return { type: 'Expression', operator: op, left, right };
+  }
+
+  // x IN tableau | %SUBARR(...) | %LIST(...) | %RANGE(...)
+  if (p.check(TokenType.IDENTIFIER) && p.peek().value.toLowerCase() === 'in') {
+    p.advance();
+    const next = p.peek();
+    const listLike = p.check(TokenType.BUILTIN) && ['%list', '%range'].includes(next.value.toLowerCase());
+    const right = listLike ? parsePrimary(p) : parseArrayOperand(p, 'IN', { subarr: true });
+    return { type: 'Expression', operator: 'in', left, right };
   }
 
   return left;

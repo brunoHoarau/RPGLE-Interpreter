@@ -11,11 +11,13 @@ import { floatLength } from './float';
 import { formatNumericDsply } from './dsply-format';
 import { InterpreterState } from './state';
 import { assignSubstring } from './substring';
+import { assignTempArray, isTempArray } from './temp-array';
 
 export function executeAssignment(s: InterpreterState, node: any): void {
   if (node.substring) return assignSubstring(s, node);
   if (node.rightAdjust) return assignRightAdjusted(s, node);
   if (node.target) return assignElement(s, node);
+  if (s.runtime.isArray(node.variable) && isTempArray(node.value)) return assignTempArray(s, node.variable, node.value);
   if (s.runtime.isArray(node.variable)) throw s.runtime.wholeArray(node.variable);
   if (!node.variable.includes('.') && isDataStructure(s.runtime.lookup(node.variable))) return assignDataStructure(s, node);
   assignTo(s, node.variable, valueFor(s, node.value, s.runtime.getType(node.variable), node.variable));

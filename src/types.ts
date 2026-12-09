@@ -192,6 +192,7 @@ export interface LoopStatementNode {
   variable?: string;          // Pour for
   item?: string;              // Pour foreach : variable (ou DS) qui reçoit chaque élément
   source?: string;            // Pour foreach : tableau parcouru
+  list?: ExpressionNode;      // Pour foreach IN %SPLIT(...) ou %LIST(...)
   start?: ExpressionNode;     // Pour foreach IN %SUBARR(source : début {: nombre})
   count?: ExpressionNode;
   condition?: ExpressionNode; // Pour dow/dou

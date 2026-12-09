@@ -101,6 +101,17 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
 
   // Tableau : arr(i) = ... ; le tableau entier (arr = ..., arr += ...) est refusé
   if (p.arrayNames.has(lower)) {
+    // tableau = %SPLIT(...) / %LIST(...) : seule affectation de tableau entier permise
+    const next = p.peekNext();
+    if (p.check(TokenType.EQUALS) && next?.type === TokenType.BUILTIN && ['%split', '%list'].includes(next.value.toLowerCase())
+      && !p.arrayNames.get(lower)?.ds) {
+      checkWritable(p, name, nameToken.line);
+      p.advance();
+      const value = parseExpression(p);
+      if (value.operator) throw unsupported(`${name.toUpperCase()} = expression contenant ${next.value.toUpperCase()}`, next);
+      p.expect(TokenType.SEMICOLON);
+      return { type: 'Assignment', variable: name, value };
+    }
     if (!p.check(TokenType.LPAREN)) throw refuseUnindexed(p, name, nameToken);
     return parseElementAssignment(p, nameToken);
   }
