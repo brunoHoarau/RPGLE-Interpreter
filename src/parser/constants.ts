@@ -36,7 +36,7 @@ export const UNSUPPORTED_OPCODES = new Set([
 ]);
 
 export const INDICATOR = /^\*in(lr|\d\d)$/;
-export const SUPPORTED_SPECIAL_VALUES = new Set(['*on', '*off', '*zero', '*zeros', '*blank', '*blanks', '*none']);
+export const SUPPORTED_SPECIAL_VALUES = new Set(['*on', '*off', '*zero', '*zeros', '*blank', '*blanks', '*none', '*allsep']);
 
 // Fonctions valides sans parenthèses
 export const NO_ARGUMENT_BUILTINS = new Set(['%date', '%time', '%timestamp', '%status', '%error', '%parms']);

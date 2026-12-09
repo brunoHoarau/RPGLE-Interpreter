@@ -142,6 +142,19 @@ function scan(search: any, source: any, start: number | undefined, length: numbe
   return pos < begin || pos === -1 || pos + what.length > end ? 0 : pos + 1;
 }
 
+// %SPLIT(chaîne : séparateurs {: *ALLSEP}) : sans *ALLSEP, les séparateurs de tête, de queue et consécutifs sont ignorés
+export function splitText(str: string, separators: string, allSep: boolean): string[] {
+  if (str.length === 0) return [];
+  if (separators.length === 0) return [str];
+  const parts: string[] = [];
+  let current = '';
+  for (const c of str) {
+    if (separators.includes(c)) { parts.push(current); current = ''; } else current += c;
+  }
+  parts.push(current);
+  return allSep ? parts : parts.filter(part => part.length > 0);
+}
+
 // *NONE : séparateur vide de %CONCAT
 export class NoSeparator {}
 
@@ -222,6 +235,8 @@ export const BUILTINS: { [name: string]: Builtin } = {
     return Math.sqrt(value);
   },
   '%decpos': () => { throw new NotSupportedError('%DECPOS hors évaluation'); }, // évalué dans interpreter/evaluate/string-builtins.ts
+  '%split': () => { throw new NotSupportedError('%SPLIT hors FOR-EACH et affectation de tableau'); }, // évalué dans interpreter/temp-array.ts
+  '%list': () => { throw new NotSupportedError('%LIST hors FOR-EACH et affectation de tableau'); },
   '%upper': (_, str: any) => String(str).toUpperCase(),
   '%lower': (_, str: any) => String(str).toLowerCase(),
   '%replace': (_, newStr: any, source: any, start: number, length?: number) => {
