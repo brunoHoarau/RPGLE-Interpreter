@@ -184,8 +184,9 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       return s === null ? null : name === 'LTRIM' ? s.replace(/^ +/, '') : s.replace(/ +$/, '');
     }
     case 'LENGTH':
-      // Limite connue : les types de colonne ne sont pas visibles ici, donc pas de blancs de bourrage d'un CHAR(n) ni d'une variable hôte CHAR(n) (LENGTH(TRIM(x)) reste exact)
+      // fixedLength : longueur déclarée d'une colonne ou variable hôte CHAR(n) (length.ts), blancs de bourrage compris
       arity(call, 1, 1);
+      if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
       return text(args[0], name)?.length ?? null;
     case 'SUBSTR': return substr(call, args);
     default: throw new NotSupportedError(`Fonction SQL ${name}`);
