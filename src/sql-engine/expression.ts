@@ -23,7 +23,7 @@ export type SqlExpr =
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
 export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
-export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr };
+export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; fixedLength?: number };
 
 type Token = { start?: number } & (
   | { kind: 'string'; value: string }

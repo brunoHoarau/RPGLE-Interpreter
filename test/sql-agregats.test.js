@@ -31,8 +31,18 @@ test('AVG d\'une colonne entière : résultat entier, tronqué vers zéro (types
   assert.deepEqual(run(HEAD + `exec sql select avg(qte) into :n from art; dsply %char(n);`, negatives), ['-1']);   // -5 / 3
 });
 
-test('AVG sur DECIMAL, ou sur une colonne sans type déclaré : refus (échelle du résultat DB2 for i non vérifiée)', () => {
-  assert.throws(() => run(HEAD + `exec sql select avg(prix) into :t from art;`, typed(ROWS())), /AVG.*PRIX.*pas encore support/i);
+test('AVG sur DECIMAL(p,s), p <= 31 : DECIMAL(31, 31-p+s), quotient tronqué (pas arrondi) à la cible', () => {
+  const rows = typed([{ QTE: 1, PRIX: 1, LIB: 'x' }, { QTE: 1, PRIX: 2, LIB: 'x' }, { QTE: 1, PRIX: 2, LIB: 'x' }, { QTE: 1, PRIX: null, LIB: 'x' }]);
+  const head = HEAD + 'dcl-s q packed(11:4);\n';
+  assert.deepEqual(run(head + `exec sql select avg(prix), avg(prix) into :t, :q from art; dsply %char(t); dsply %char(q);`, rows), ['1.66', '1.6666']);   // 5 / 3 : 1.666... tronqué
+  assert.deepEqual(run(head + `exec sql select avg(prix) into :t from art where qte > 5; dsply %char(sqlcod);`, rows), ['-305']);   // ensemble vide : NULL sans indicateur
+  const neg = typed([{ QTE: 1, PRIX: -1, LIB: 'x' }, { QTE: 1, PRIX: -2, LIB: 'x' }, { QTE: 1, PRIX: -2, LIB: 'x' }]);
+  assert.deepEqual(run(head + `exec sql select avg(prix) into :t from art; dsply %char(t);`, neg), ['-1.66']);   // troncature vers zéro
+});
+
+test('AVG sur DECIMAL de plus de 31 chiffres (mp = 63) : échelle min(31, 63-p+s) ; colonne sans type déclaré : refus', () => {
+  const big = { programs: {}, tables: { ART: { columns: [{ name: 'PRIX', type: 'DECIMAL(40,4)' }], data: [{ PRIX: 1 }, { PRIX: 2 }, { PRIX: 2 }] } } };
+  assert.deepEqual(run(HEAD + 'dcl-s q packed(11:4);\n' + `exec sql select avg(prix) into :q from art; dsply %char(q);`, big), ['1.6666']);
   assert.throws(() => sql('select avg(balance) into :t from customers'), /AVG.*BALANCE.*type.*pas encore support/i);
 });
 

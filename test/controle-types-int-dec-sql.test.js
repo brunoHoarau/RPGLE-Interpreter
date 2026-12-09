@@ -86,6 +86,7 @@ test('SQL : NULL ramené sans indicateur = SQLCOD -305, variable inchangée', ()
 test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER BY, agrégats : voir sql-curseurs, sql-order-by, sql-agregats)', () => {
   for (const sql of [
     'set option commit = *none',
+    'set option decresult = (63, 31, 0)',   // seules les valeurs par défaut de DECRESULT sont simulées (AVG sur DECIMAL)
     'set :n = 1',
     'values 1 into :n',
     'call proc(1)',

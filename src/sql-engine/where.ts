@@ -7,6 +7,7 @@ import type { SqlExpr } from './expression';
 import { substituteGroupExprs } from './group-expression';
 import type { GroupExpr } from './group-expression';
 import { columnNames, getHostVariable } from './support';
+import { annotateLengths } from './length';
 import { resolveSubqueries } from './subquery';
 import type { HostVariables } from './types';
 
@@ -23,6 +24,7 @@ export function compileWhere(clause: string, table: TableDefinition, hostVars: H
     childrenOf(e).forEach(check);
   };
   check(expr);
+  annotateLengths(expr, table, hostVars);
   resolveSubqueries(expr, tables, hostVars, exposed === undefined ? undefined : { exposed, columns: known });
   return (row: any) => {
     const value = evaluateExpression(expr, row, hostVars);

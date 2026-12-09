@@ -20,6 +20,7 @@ import type { IntoTarget } from './into';
 import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
+import { annotateLengths } from './length';
 import { resolveSubqueries } from './subquery';
 
 // Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
@@ -71,12 +72,13 @@ function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables
 }
 
 // Ajoute à chaque ligne les colonnes calculées (clé : l'alias AS, sinon EXPRn où n est le rang dans la liste)
-function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables, tables: { [name: string]: TableDefinition }, exposed: string): any[] {
+function addComputedColumns(rows: any[], items: string[], rawItems: string[], isExpression: boolean[], known: Set<string>, hostVars: HostVariables, tables: { [name: string]: TableDefinition }, exposed: string, table: TableDefinition): any[] {
   const computed = rawItems.flatMap((raw, i) => {
     if (!isExpression[i]) return [];
     const alias = /^(.*\S)\s+AS\s+([A-Za-z_][\w$#@]*)$/is.exec(raw);
     const expr = parseExpression(alias ? alias[1] : raw, known);
     checkExpression(expr, known, hostVars);
+    annotateLengths(expr, table, hostVars);
     resolveSubqueries(expr, tables, hostVars, { exposed, columns: known });
     items[i] = alias ? alias[2].toUpperCase() : `EXPR${i + 1}`;
     return [{ key: items[i], expr }];
@@ -93,10 +95,10 @@ function addComputedColumns(rows: any[], items: string[], rawItems: string[], is
 }
 
 // Trie, après avoir calculé les clés cachées des termes ORDER BY qui sont des expressions (retirées ensuite des lignes)
-function sortWithExpressions(rows: any[], keys: OrderKey[], known: Set<string>, hostVars: HostVariables): any[] {
+function sortWithExpressions(rows: any[], keys: OrderKey[], known: Set<string>, hostVars: HostVariables, table: TableDefinition): any[] {
   const computed = keys.filter(k => k.expr);
   if (computed.length === 0) return sortRows(rows, keys);
-  for (const { expr } of computed) checkExpression(expr!, known, hostVars);
+  for (const { expr } of computed) { checkExpression(expr!, known, hostVars); annotateLengths(expr!, table, hostVars); }
   const withKeys = rows.map(row => {
     const out = { ...row };
     for (const k of computed) out[k.column] = evaluateExpression(k.expr!, row, hostVars);
@@ -193,7 +195,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   if (isExpression.includes(true)) {
     // Groupé : les expressions sont évaluées par groupRows ; seule leur clé de sortie (alias AS, sinon EXPRn) est fixée ici
     if (grouped) isExpression.forEach((isExpr, i) => { if (isExpr) items[i] = /\sAS\s+([A-Za-z_][\w$#@]*)$/i.exec(rawItems[i])?.[1].toUpperCase() ?? `EXPR${i + 1}`; });
-    else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables, from.exposed);
+    else rows = addComputedColumns(rows, items, rawItems, isExpression, knownColumns, hostVars, tables, from.exposed, table);
   }
   const plan: SelectPlan = { table, items, targets, hasInto: intoAt >= 0, rows };
   if (grouped) {
@@ -202,7 +204,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   } else if (parts.orderBy !== undefined) {
     // Les colonnes calculées de la liste (alias) sont des clés de tri valables
     const known = new Set([...knownColumns, ...items.filter((_, i) => isExpression[i])]);
-    plan.rows = sortWithExpressions(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), known), known, hostVars);
+    plan.rows = sortWithExpressions(rows, parseOrderBy(parts.orderBy, selectedColumns(plan), known), known, hostVars, table);
   }
   if (distinct) plan.rows = distinctRows(plan);
   if (parts.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, parseFetchFirst(parts.fetchFirst));
