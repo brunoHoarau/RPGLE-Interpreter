@@ -30,6 +30,8 @@ export type ASTNode =
   | FileOperationNode
   | DataAreaOperationNode
   | DeallocNode
+  | TestNode
+  | DumpNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -46,9 +48,13 @@ export interface ProgramNode {
   cursors?: string[];            // DECLARE CURSOR de tout le programme (procédures comprises), lus à la compilation
 }
 
+export * from './types-opcodes';
+import type { DataAreaInfo, DataAreaOperationNode, DeallocNode, TestNode, DumpNode } from './types-opcodes';
+
 export interface ControlOptionsNode {
   type: 'ControlOptions';
   options: string; // Chaîne brute des options pour l'instant
+  debug?: boolean; // DEBUG, DEBUG(*YES|*INPUT|*DUMP) : les DUMP s'exécutent
 }
 
 export interface VariableDeclarationNode {
@@ -62,31 +68,6 @@ export interface VariableDeclarationNode {
   based?: string;                // BASED(pointeur) : nom de la variable POINTER, en minuscules
 }
 
-// DEALLOC{(EN)} pointeur
-export interface DeallocNode {
-  type: 'Dealloc';
-  pointer: string;
-  noPointer: boolean;   // (N) : pointeur remis à *NULL
-  extender: boolean;    // (E)
-  line: number;
-}
-
-// Data area associée à un champ ou à une DS (DTAARA) ; name : nom externe en majuscules, sans bibliothèque
-export interface DataAreaInfo {
-  name: string;
-  auto: boolean;     // DS DTAARA(*AUTO) : lue à l'initialisation, écrite en fin de programme avec LR
-  usrctl: boolean;   // utilisable avec IN, OUT et UNLOCK
-}
-
-// IN / OUT / UNLOCK sur une data area ; area : variable en minuscules, ou '*dtaara' (toutes celles du programme)
-export interface DataAreaOperationNode {
-  type: 'DataAreaOperation';
-  operation: 'in' | 'out' | 'unlock';
-  area: string;
-  lock: boolean;       // *LOCK
-  extender: boolean;   // (E)
-  line: number;
-}
 
 // DIM(max) ou DIM(*AUTO : max)
 export interface DimNode {
@@ -126,6 +107,7 @@ export interface ProcedureNode {
   parameters: ParameterNode[];
   body: ASTNode[];               // Déclarations locales et instructions, dans l'ordre
   files?: FileDeclarationNode[]; // DCL-F locaux : ouverts à chaque appel, fermés au retour
+  onExit?: { indicator?: string; body: ASTNode[] };   // ON-EXIT : exécuté à chaque fin, indicateur à *ON si fin anormale
 }
 
 // dcl-pr : interface d'un programme (EXTPGM) ou d'une procédure (EXTPROC, ou interne)

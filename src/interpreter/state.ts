@@ -121,6 +121,7 @@ export class InterpreterState {
   fileFields = new Map<string, { type: DataTypeNode; file: string }>(); // Zones des fichiers, en minuscules
   lastIndicators = { eof: false, found: false, equal: false }; // %EOF, %FOUND, %EQUAL sans argument
   lastError = false;
+  debug = false;   // ctl-opt DEBUG : les DUMP s'exécutent
   dataAreas = new Map<string, DataAreaState>();   // Data areas du programme (DTAARA), par nom de variable en minuscules
   procedureCalls: { procedure: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de procédures bouchonnées
   mockCalls: { program: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de bouchons

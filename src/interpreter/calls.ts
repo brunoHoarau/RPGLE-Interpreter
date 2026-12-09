@@ -120,14 +120,17 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
     });
     for (const declaration of proc.files ?? []) closeLocal.push(declareLocalFile(s, declaration));
     if (closeLocal.length > 0) checkFileChanges(s, proc.body);
+    let failure: { error: unknown } | undefined;
     try {
       executeBlock(s, mainline);
     } catch (e) {
-      if (e instanceof LeaveSignal) throw new Error(`LEAVE en dehors d'une boucle dans ${proc.name}`);
-      if (e instanceof IterSignal) throw new Error(`ITER en dehors d'une boucle dans ${proc.name}`);
-      if (!(e instanceof ReturnSignal)) throw e;
-      returnValue = coerce(e.value, proc.returnType, proc.name);
+      if (e instanceof LeaveSignal) failure = { error: new Error(`LEAVE en dehors d'une boucle dans ${proc.name}`) };
+      else if (e instanceof IterSignal) failure = { error: new Error(`ITER en dehors d'une boucle dans ${proc.name}`) };
+      else if (!(e instanceof ReturnSignal)) failure = { error: e };
+      else returnValue = coerce(e.value, proc.returnType, proc.name);
     }
+    if (proc.onExit) returnValue = runOnExit(s, proc, failure, returnValue);
+    else if (failure) throw failure.error;
     params.forEach((p, i) => {
       if (byReference[i]) outValues[i] = dsArgs[i] ? { ...s.runtime.getVariable(p.name) } : s.runtime.getVariable(p.name);
     });
@@ -313,4 +316,21 @@ export function callSourceProgram(s: InterpreterState, proto: PrototypeNode, tar
 
 export function executeProcedureCall(s: InterpreterState, node: any): void {
   return callProcedure(s, node.name, node.args);
+}
+
+// ON-EXIT : exécuté une fois à chaque fin de procédure, dans son cadre. Fin normale : un RETURN ou une erreur de la section
+// remplace le résultat ; fin anormale : la section ne change rien, l'erreur d'origine continue.
+function runOnExit(s: InterpreterState, proc: ProcedureNode, failure: { error: unknown } | undefined, returnValue: any): any {
+  const { indicator, body } = proc.onExit!;
+  if (indicator) s.runtime.setVariable(indicator, failure !== undefined);
+  try {
+    executeBlock(s, body);
+  } catch (e) {
+    if (!failure) {
+      if (!(e instanceof ReturnSignal)) throw e;
+      returnValue = coerce(e.value, proc.returnType, proc.name);
+    }
+  }
+  if (failure) throw failure.error;
+  return returnValue;
 }
