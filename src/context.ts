@@ -43,6 +43,7 @@ export interface ExecutionContext {
   tables: { [tableName: string]: TableDefinition };
   programs: { [programName: string]: ProgramMock };
   displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
+  messageFiles?: { [file: string]: { [messageId: string]: string } };   // Fichiers de messages (messages.json) pour %MSG : texte de chaque message (&1 = texte de remplacement)
   dataAreas?: { [name: string]: string | number };   // Data areas (dataareas.json), nom en majuscules sans bibliothèque ; modifiées en place par OUT
   procedureStubs?: { [procedureName: string]: ProcedureStub };   // Bouchons de procédures du programme (tests)
   warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
@@ -61,6 +62,9 @@ export function loadContextFromFolder(folderPath: string): ExecutionContext {
 
   const displays = readJson(folderPath, 'displays.json');
   if (displays !== undefined) context.displays = normalizeDisplays(displays.content, displays.path);
+
+  const messages = readJson(folderPath, 'messages.json');
+  if (messages !== undefined) context.messageFiles = normalizeMessageFiles(messages.content, messages.path);
 
   const dataAreas = readJson(folderPath, 'dataareas.json');
   if (dataAreas !== undefined) context.dataAreas = normalizeDataAreas(dataAreas.content, dataAreas.path);
@@ -93,6 +97,22 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
       throw new Error(`Bouchon '${name}' de ${sourcePath} : une liste "calls" est attendue`);
     }
     result[name.toUpperCase()] = { calls: mock.calls };
+  }
+  return result;
+}
+
+// Fichiers de messages : { "FICHIER": { "ABC0001": "texte &1" } } ; noms de fichier et de message en majuscules, bibliothèque ignorée
+function normalizeMessageFiles(raw: any, sourcePath: string): { [file: string]: { [messageId: string]: string } } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`Fichier ${sourcePath} : un objet { "FICHIER": { "IDMSG": "texte" } } est attendu`);
+  const result: { [file: string]: { [messageId: string]: string } } = {};
+  for (const [file, messages] of Object.entries(raw)) {
+    if (typeof messages !== 'object' || messages === null || Array.isArray(messages)) throw new Error(`Fichier de messages '${file}' de ${sourcePath} : un objet { "IDMSG": "texte" } est attendu`);
+    const key = file.slice(file.lastIndexOf('/') + 1).toUpperCase();
+    const target = (result[key] ??= {});
+    for (const [id, text] of Object.entries(messages)) {
+      if (typeof text !== 'string') throw new Error(`Message '${id}' de ${file} (${sourcePath}) : un texte est attendu`);
+      target[id.toUpperCase()] = text;
+    }
   }
   return result;
 }

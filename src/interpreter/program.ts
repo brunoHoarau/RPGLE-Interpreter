@@ -3,7 +3,7 @@ import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
-import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode, TestNode, DumpNode } from '../types';
+import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode, TestNode, DumpNode, SndMsgNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
@@ -14,6 +14,7 @@ import { executeFileOperation } from './files/operations';
 import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
 import { executeDealloc } from './pointer-ops';
 import { executeDump, executeTest } from './test-opcode';
+import { executeSndMsg } from './snd-msg';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
@@ -247,6 +248,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeConstantDeclaration(s, node as any);
     case 'FileOperation':
       return executeFileOperation(s, node as FileOperationNode);
+    case 'SndMsg':
+      return executeSndMsg(s, node as SndMsgNode);
     case 'Dump':
       return executeDump(s, node as DumpNode);
     case 'Test':

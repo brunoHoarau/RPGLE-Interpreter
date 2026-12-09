@@ -43,3 +43,14 @@ export interface DataAreaOperationNode {
   extender: boolean;   // (E)
   line: number;
 }
+
+// SND-MSG{(E)} {type} texte | %MSG(id : fichier {: remplacement}) {%TARGET(*SELF | *CALLER)}
+export interface SndMsgNode {
+  type: 'SndMsg';
+  msgType: 'info' | 'comp' | 'diag' | 'escape' | 'notify' | 'status';
+  text?: ExpressionNode;
+  msg?: { id: ExpressionNode; file: ExpressionNode; replacement?: ExpressionNode };
+  target: 'self' | 'caller';
+  extender: boolean;
+  line: number;
+}

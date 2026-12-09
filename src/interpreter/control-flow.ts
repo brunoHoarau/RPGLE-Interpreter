@@ -115,6 +115,7 @@ export function executeMonitor(s: InterpreterState, node: any): void {
   } catch (error) {
     // Les signaux LEAVE/ITER/RETURN et les erreurs de l'interpréteur ne sont pas des RpgError
     if (!(error instanceof RpgError)) throw error;
+    if (error.uncatchableAt !== undefined && s.runtime.callDepth >= error.uncatchableAt) throw error;
     const { status } = error;
     const handler = node.catchBlocks.find((c: any) => matchesStatus(c.errorCodes, status));
     if (!handler) throw error;
