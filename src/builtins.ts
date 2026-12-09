@@ -4,7 +4,7 @@
 import { DateTimeKind, DurationUnit, RpgDate, RpgDuration, RpgTime, RpgTimestamp, diffDateTime, fromClock, isDateTime, kindOf, parseIso, subdt, unitFromName } from './datetime';
 import { checkFloat, floatFromText } from './float';
 import { describeValue } from './datatypes';
-import { NotSupportedError, RpgError, STATUS_INVALID_DATE, STATUS_INVALID_NUMERIC, STATUS_STRING_RANGE, incompatibleTypes } from './errors';
+import { NotSupportedError, RpgError, STATUS_INVALID_DATE, STATUS_INVALID_NUMERIC, STATUS_SQRT_NEGATIVE, STATUS_STRING_RANGE, incompatibleTypes } from './errors';
 
 // %INT et %DEC sur un texte : il doit être numérique, sinon RNX0105
 // Grammaire IBM : blancs n'importe où, un signe en tête ou en queue, un seul séparateur décimal (. ou ,), un chiffre au moins
@@ -133,6 +133,18 @@ export function stringRange(name: string, str: string, start: number = 1, length
   return [start - 1, start - 1 + len];
 }
 
+// %SCAN / %SCANR(motif : source {: début {: longueur}}) : la position rendue est celle de la chaîne entière
+function scan(search: any, source: any, start: number | undefined, length: number | undefined, last: boolean): number {
+  const str = String(source), what = String(search);
+  let begin = 0, end = str.length;
+  if (start !== undefined || length !== undefined) [begin, end] = stringRange(last ? '%SCANR' : '%SCAN', str, start, length);
+  const pos = last ? str.slice(0, end).lastIndexOf(what) : str.indexOf(what, begin);
+  return pos < begin || pos === -1 || pos + what.length > end ? 0 : pos + 1;
+}
+
+// *NONE : séparateur vide de %CONCAT
+export class NoSeparator {}
+
 // %XLATE(from : to : chaîne {: début}) : un caractère répété dans from prend sa première correspondance ;
 // les caractères de from au-delà de la longueur de to ne sont pas traduits
 function xlate(from: any, to: any, source: any, start?: number): string {
@@ -202,10 +214,14 @@ export const BUILTINS: { [name: string]: Builtin } = {
   '%editflt': () => { throw new NotSupportedError('%EDITFLT hors évaluation'); }, // évalué dans interpreter/evaluate/float-builtins.ts
   // %EDITC a besoin du type déclaré : évalué dans interpreter/evaluate/evaluate.ts
   '%editc': () => { throw new NotSupportedError('%EDITC hors évaluation'); },
-  '%scan': (_, search: any, source: any) => {
-    const pos = String(source).indexOf(String(search));
-    return pos === -1 ? 0 : pos + 1;
+  '%scan': (_, search: any, source: any, start?: number, length?: number) => scan(search, source, start, length, false),
+  '%scanr': (_, search: any, source: any, start?: number, length?: number) => scan(search, source, start, length, true),
+  '%concat': (_, separator: any, ...parts: any[]) => parts.map(String).join(separator instanceof NoSeparator ? '' : String(separator)),
+  '%sqrt': (_, value: number) => {
+    if (value < 0) throw new RpgError(STATUS_SQRT_NEGATIVE, "%SQRT : racine carrée d'un nombre négatif");
+    return Math.sqrt(value);
   },
+  '%decpos': () => { throw new NotSupportedError('%DECPOS hors évaluation'); }, // évalué dans interpreter/evaluate/string-builtins.ts
   '%upper': (_, str: any) => String(str).toUpperCase(),
   '%lower': (_, str: any) => String(str).toLowerCase(),
   '%replace': (_, newStr: any, source: any, start: number, length?: number) => {
@@ -219,6 +235,15 @@ export const BUILTINS: { [name: string]: Builtin } = {
     const baseStr = String(base);
     for (let i = start - 1; i < baseStr.length; i++) {
       if (comp.indexOf(baseStr[i]) === -1) return i + 1;
+    }
+    return 0;
+  },
+  '%checkr': (_, comparator: any, base: any, start?: number) => {
+    const comp = String(comparator), str = String(base);
+    const from = start ?? str.length;
+    if (start !== undefined) stringRange('%CHECKR', str, start, 1);
+    for (let i = from - 1; i >= 0; i--) {
+      if (comp.indexOf(str[i]) === -1) return i + 1;
     }
     return 0;
   },

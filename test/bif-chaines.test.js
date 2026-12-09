@@ -71,3 +71,50 @@ test('%SUBST lu : position ou longueur hors de la chaîne → statut 00100', () 
   assert.deepEqual(statusOf(`%subst('abc':2:3)`), '100');
   assert.deepEqual(run(`dsply %subst('Hello World':5+2:10-7);`), ['Wor']);
 });
+
+test('%SCAN : position de départ et longueur de la plage (résultat dans la chaîne entière)', () => {
+  assert.deepEqual(run(`dsply %scan('a':'banana':3);`), ['4']);
+  assert.deepEqual(run(`dsply %scan('a':'banana':2:1);`), ['2']);
+  assert.deepEqual(run(`dsply %scan('n':'banana':1:2);`), ['0']);
+});
+
+test('%SCANR : dernière position du motif, plage facultative', () => {
+  assert.deepEqual(run(`dsply %scanr('/':'/a/b/c.txt');`), ['5']);
+  assert.deepEqual(run(`dsply %scanr('.':'/a.b/c':5);`), ['0']);
+  assert.deepEqual(run(`dsply %scanr('a':'banana':1:4);`), ['4']);
+  assert.deepEqual(run(`dsply %scanr('z':'banana');`), ['0']);
+});
+
+test('%CHECKR : dernière position hors du comparateur, 0 si aucune', () => {
+  assert.deepEqual(run(`dsply %checkr('0123456789':'123abc');`), ['6']);
+  assert.deepEqual(run(`dsply %checkr('0123456789':'123abc':3);`), ['0']);
+  assert.deepEqual(run(`dsply %checkr('abc':'12abc':5);`), ['2']);
+  assert.deepEqual(run(`dsply %checkr('ab':'abab');`), ['0']);
+});
+
+test('%CONCAT : séparateur, *BLANK(S) et *NONE', () => {
+  assert.deepEqual(run(`dsply %concat(', ':'cat':'dog':'eel');`), ['cat, dog, eel']);
+  assert.deepEqual(run(`dsply %concat(*blanks:'cat':'dog');`), ['cat dog']);
+  assert.deepEqual(run(`dsply %concat(*none:'cat':'dog');`), ['catdog']);
+});
+
+test('%SQRT : entier, décimal et racine de zéro ; négatif → statut 00101', () => {
+  assert.deepEqual(run(`dcl-s p packed(9:2);
+p = %sqrt(239874);
+dsply p;`), ['489.76']);
+  assert.deepEqual(run(`dsply %int(%sqrt(16));`), ['4']);
+  assert.equal(statusOf('%sqrt(-1)'), '101');
+});
+
+test('%DECPOS : décimales d\'une variable ou d\'un produit (constante)', () => {
+  assert.deepEqual(run(`dcl-s p7 packed(7:3);
+dcl-s s9 zoned(9:5);
+dsply %decpos(p7);
+dsply %decpos(s9);
+dsply %decpos(p7 * s9);`), ['3', '5', '8']);
+});
+
+test('*NONE hors de %CONCAT est refusé', () => {
+  assert.throws(() => run(`dcl-s a varchar(5);
+a = *none;`), /\*NONE/);
+});

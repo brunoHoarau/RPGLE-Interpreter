@@ -82,7 +82,7 @@ function combine(operator: string, a: NumericFormat, b: NumericFormat): NumericF
   return { kind: 'dec', digits: Math.max(a.digits - a.decimals, b.digits - b.decimals) + 1 + decimals, decimals };
 }
 
-function formatOf(s: InterpreterState, expr: ExpressionNode): NumericFormat | undefined {
+export function formatOf(s: InterpreterState, expr: ExpressionNode): NumericFormat | undefined {
   if (expr.operator === 'neg') {
     if (!expr.left?.operator && expr.left?.valueType === 'number') return literalFormat(expr.left);
     const operand = formatOf(s, expr.left!);
