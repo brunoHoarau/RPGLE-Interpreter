@@ -1,5 +1,6 @@
 // TEST(E{D|T|Z}) {*ISO | *ISO0} zone : validité d'une date, d'une heure ou d'un timestamp
-import { ASTNode, TestNode, Token, TokenType } from '../../types';
+import { ASTNode, DumpNode, TestNode, Token, TokenType } from '../../types';
+import { parseExpression } from '../expressions/operators';
 import { ParserState } from '../state';
 import { unsupported } from '../constants';
 
@@ -47,5 +48,26 @@ export function parseTest(p: ParserState, nameToken: Token): ASTNode {
   }
   if (!kindLetters) throw new Error(`TEST de ${field.toUpperCase()} : un des extenseurs D, T ou Z est exigé pour une zone caractère ou numérique (ligne ${nameToken.line})`);
   node.kind = KINDS[kindLetters];
+  return node;
+}
+
+// DUMP{(A)} {identifiant} : le mot DUMP (déjà consommé) est-il l'opcode ? Sinon : variable ou procédure nommées dump
+export function isDumpOpcode(p: ParserState): boolean {
+  if (p.check(TokenType.SEMICOLON) || p.check(TokenType.STRING) || p.check(TokenType.IDENTIFIER)) return true;
+  if (!p.check(TokenType.LPAREN)) return false;
+  const { text, end } = p.parenText();
+  return text.toLowerCase() === 'a' && p.tokens[end]?.type === TokenType.RPAREN;
+}
+
+export function parseDump(p: ParserState, nameToken: Token): ASTNode {
+  let always = false;
+  if (p.check(TokenType.LPAREN)) {
+    const { end } = p.parenText();
+    always = true;
+    p.pos = end + 1;
+  }
+  const node: DumpNode = { type: 'Dump', always, line: nameToken.line };
+  if (!p.check(TokenType.SEMICOLON)) node.title = parseExpression(p);
+  p.expect(TokenType.SEMICOLON);
   return node;
 }

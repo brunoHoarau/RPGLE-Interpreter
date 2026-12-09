@@ -31,6 +31,7 @@ export type ASTNode =
   | DataAreaOperationNode
   | DeallocNode
   | TestNode
+  | DumpNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -47,9 +48,13 @@ export interface ProgramNode {
   cursors?: string[];            // DECLARE CURSOR de tout le programme (procédures comprises), lus à la compilation
 }
 
+export * from './types-opcodes';
+import type { DataAreaInfo, DataAreaOperationNode, DeallocNode, TestNode, DumpNode } from './types-opcodes';
+
 export interface ControlOptionsNode {
   type: 'ControlOptions';
   options: string; // Chaîne brute des options pour l'instant
+  debug?: boolean; // DEBUG, DEBUG(*YES|*INPUT|*DUMP) : les DUMP s'exécutent
 }
 
 export interface VariableDeclarationNode {
@@ -63,40 +68,6 @@ export interface VariableDeclarationNode {
   based?: string;                // BASED(pointeur) : nom de la variable POINTER, en minuscules
 }
 
-// TEST(E{D|T|Z}) {*ISO|*ISO0} zone : kind absent pour un champ date, heure ou timestamp (toujours valide)
-export interface TestNode {
-  type: 'Test';
-  kind?: 'date' | 'time' | 'timestamp';
-  format: 'iso' | 'iso0';
-  field: string;
-  line: number;
-}
-
-// DEALLOC{(EN)} pointeur
-export interface DeallocNode {
-  type: 'Dealloc';
-  pointer: string;
-  noPointer: boolean;   // (N) : pointeur remis à *NULL
-  extender: boolean;    // (E)
-  line: number;
-}
-
-// Data area associée à un champ ou à une DS (DTAARA) ; name : nom externe en majuscules, sans bibliothèque
-export interface DataAreaInfo {
-  name: string;
-  auto: boolean;     // DS DTAARA(*AUTO) : lue à l'initialisation, écrite en fin de programme avec LR
-  usrctl: boolean;   // utilisable avec IN, OUT et UNLOCK
-}
-
-// IN / OUT / UNLOCK sur une data area ; area : variable en minuscules, ou '*dtaara' (toutes celles du programme)
-export interface DataAreaOperationNode {
-  type: 'DataAreaOperation';
-  operation: 'in' | 'out' | 'unlock';
-  area: string;
-  lock: boolean;       // *LOCK
-  extender: boolean;   // (E)
-  line: number;
-}
 
 // DIM(max) ou DIM(*AUTO : max)
 export interface DimNode {

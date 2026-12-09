@@ -29,7 +29,7 @@ export const FILE_BUILTINS = new Set(['%eof', '%found', '%equal', '%open', '%sta
 // Codes opération RPG free form non supportés (reconnus quand ils ne sont pas
 // suivis de '=', '.' ou '(' : sinon ce sont des noms de variable ou de procédure)
 export const UNSUPPORTED_OPCODES = new Set([
-  'acq', 'data-gen', 'data-into', 'dealloc', 'dump',
+  'acq', 'data-gen', 'data-into', 'dealloc',
   'except', 'feod', 'force', 'in', 'next',
   'on-excp', 'on-exit', 'out', 'post', 'rel',
   'snd-msg', 'xml-into', 'xml-sax',

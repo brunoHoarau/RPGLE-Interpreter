@@ -107,7 +107,7 @@ test('un appel récursif de sous-routine est refusé, direct ou indirect', () =>
 });
 
 test('les autres codes opération non supportés sont refusés', () => {
-  for (const op of ['dump x;']) {
+  for (const op of ['feod x;']) {
     assert.throws(() => parse(op), NOT_SUPPORTED, op);
   }
 });

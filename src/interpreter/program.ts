@@ -3,7 +3,7 @@ import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
-import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode, TestNode } from '../types';
+import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode, TestNode, DumpNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
@@ -13,7 +13,7 @@ import { checkDisplayIndds, closeDisplayFiles, declareSubfileVariables, openDisp
 import { executeFileOperation } from './files/operations';
 import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
 import { executeDealloc } from './pointer-ops';
-import { executeTest } from './test-opcode';
+import { executeDump, executeTest } from './test-opcode';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
@@ -36,6 +36,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
   s.prototypes.clear();
   s.files.clear();
   s.dataAreas.clear();
+  s.debug = false;
   s.displays.clear();
   s.fileFields.clear();
   s.lastIndicators = { eof: false, found: false, equal: false };
@@ -79,7 +80,9 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
 
   // Première passe : déclarer variables, constantes, procédures
   for (const node of ast.body) {
-    if (node.type === 'VariableDeclaration') {
+    if (node.type === 'ControlOptions') {
+      s.debug = (node as any).debug === true;
+    } else if (node.type === 'VariableDeclaration') {
       executeVariableDeclaration(s, node as any);
     } else if (node.type === 'ConstantDeclaration') {
       executeConstantDeclaration(s, node as any);
@@ -244,6 +247,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeConstantDeclaration(s, node as any);
     case 'FileOperation':
       return executeFileOperation(s, node as FileOperationNode);
+    case 'Dump':
+      return executeDump(s, node as DumpNode);
     case 'Test':
       return executeTest(s, node as TestNode);
     case 'Dealloc':

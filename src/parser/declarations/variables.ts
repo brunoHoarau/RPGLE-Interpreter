@@ -9,8 +9,12 @@ import { parseExpression } from '../expressions/operators';
 // Options sans effet ici, sauf DATFMT et TIMFMT : un autre format que *ISO changerait les dates
 export function parseControlOptions(p: ParserState): ASTNode {
   p.expect(TokenType.CTL_OPT);
+  let debug = false;
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const keyword = p.advance().value.toLowerCase();
+    if (keyword === 'debug') {
+      debug = !(p.check(TokenType.LPAREN) && p.peekNext()?.value.toLowerCase() === '*no');
+    }
     if ((keyword === 'datfmt' || keyword === 'timfmt') && p.check(TokenType.LPAREN)) {
       p.advance();
       const format = p.advance();
@@ -21,7 +25,7 @@ export function parseControlOptions(p: ParserState): ASTNode {
     }
   }
   p.expect(TokenType.SEMICOLON);
-  return { type: 'ControlOptions' } as any;
+  return { type: 'ControlOptions', ...(debug ? { debug } : {}) } as any;
 }
 
 export function parseVariableDeclaration(p: ParserState): ASTNode {
