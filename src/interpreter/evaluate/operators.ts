@@ -1,4 +1,4 @@
-import { isPointer, samePointer } from '../../pointers';
+import { Pointer, isPointer, samePointer } from '../../pointers';
 import { ExpressionNode } from '../../types';
 import { describeValue } from '../../datatypes';
 import { RpgError, STATUS_DIVIDE_BY_ZERO, NotSupportedError, incompatibleTypes } from '../../errors';
@@ -112,13 +112,24 @@ export function applyOperator(op: string, left: any, right: any): any {
   }
 }
 
-// Les pointeurs se comparent (= et <>) entre eux ; le reste (arithmétique, ordre) n'est pas supporté
-function pointerOperation(op: string, left: any, right: any): boolean {
-  if (isPointer(left) && isPointer(right) && (op === '=' || op === '<>')) return samePointer(left, right) === (op === '=');
-  if (!isPointer(left) || !isPointer(right)) {
-    if (['=', '<>', '<', '<=', '>', '>='].includes(op) || op === 'neg' || op === 'not' || op === 'and' || op === 'or') {
-      throw incompatibleTypes(`Opérateur ${op.toUpperCase()} entre ${describeValue(left)} et ${describeValue(right)}`);
-    }
+// Pointeurs : = et <> entre pointeurs ; + et - avec un entier d'octets ; différence et ordre entre pointeurs d'une même zone
+function pointerOperation(op: string, left: any, right: any): any {
+  const refuse = () => incompatibleTypes(`Opérateur ${op.toUpperCase()} entre ${describeValue(left)} et ${describeValue(right)}`);
+  if (isPointer(left) && isPointer(right)) {
+    if (op === '=' || op === '<>') return samePointer(left, right) === (op === '=');
+    if (!['-', '<', '<=', '>', '>='].includes(op)) throw new NotSupportedError(`Opérateur ${op.toUpperCase()} sur des pointeurs`);
+    if (left.block !== right.block || !left.block) throw new Error(`Opérateur ${op.toUpperCase()} entre deux pointeurs de zones différentes (ou *NULL) : seuls des pointeurs d'une même zone allouée se comparent et se soustraient`);
+    return op === '-' ? left.offset - right.offset : COMPARISONS[op](compare(left.offset, right.offset));
   }
-  throw new NotSupportedError(`Opérateur ${op.toUpperCase()} sur des pointeurs (arithmétique et ordre de pointeurs)`);
+  const pointer = isPointer(left) ? left : right;
+  const other = isPointer(left) ? right : left;
+  if ((op === '+' && typeof other === 'number') || (op === '-' && isPointer(left) && typeof other === 'number')) {
+    if (!Number.isInteger(other)) throw new Error(`Opérateur ${op.toUpperCase()} sur un pointeur : un nombre entier d'octets est attendu, reçu ${other}`);
+    if (!pointer.block) throw new Error(`Opérateur ${op.toUpperCase()} sur un pointeur *NULL`);
+    return new Pointer(pointer.block, pointer.offset + (op === '+' ? other : -other));
+  }
+  if (['*', '/', '**', 'and', 'or', 'not', 'neg'].includes(op) && (isPointer(left) && isPointer(right) || op === '*' || op === '/' || op === '**')) {
+    throw new NotSupportedError(`Opérateur ${op.toUpperCase()} sur des pointeurs`);
+  }
+  throw refuse();
 }

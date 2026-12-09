@@ -192,7 +192,7 @@ endif;
 });
 
 test('refus explicites', () => {
-  assert.throws(() => run(`dcl-s p pointer; p = p + 1;`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s p pointer; dcl-s q pointer; p = p * q;`), NOT_SUPPORTED);
   assert.throws(() => run(`dcl-s p pointer; dsply p;`), /pointeur|incompatible/i);
   assert.throws(() => parse(`dcl-s p pointer(*proc);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer; dcl-s n int(10) based(p);`), NOT_SUPPORTED);
@@ -202,4 +202,78 @@ test('refus explicites', () => {
   assert.throws(() => run(`dcl-s v char(3) based(zz);`), /ZZ/);
   assert.throws(() => run(`dcl-s n char(3); dcl-s v char(3) based(n);`), /pointeur/i);
   assert.throws(() => parse(`dcl-ds d based(p); n packed(5:0); end-ds;`), NOT_SUPPORTED);
+});
+
+test('arithmétique : p + n, p - n, p += n, p -= n', () => {
+  assert.deepEqual(run(`
+dcl-s a char(6) inz('abcdef');
+dcl-s p pointer;
+dcl-s q pointer;
+dcl-s v char(2) based(q);
+p = %addr(a);
+q = p;
+q += 2;
+v = 'XY';
+q = q + 2;
+v = 'ZW';
+q = q - 4;
+dsply v;
+q -= 0;
+dsply a;
+`), ['ab', 'abXYZW']);
+});
+
+test('arithmétique : la valeur lue à travers le pointeur déplacé', () => {
+  assert.deepEqual(run(`
+dcl-s a char(6) inz('abcdef');
+dcl-s p pointer;
+dcl-s q pointer;
+dcl-s v char(2) based(q);
+p = %addr(a);
+q = p + 3;
+dsply v;
+q = 2 + p;
+dsply v;
+`), ['de', 'cd']);
+});
+
+test('différence de deux pointeurs du même bloc ; ordre', () => {
+  assert.deepEqual(run(`
+dcl-s p pointer;
+dcl-s q pointer;
+dcl-s n int(10);
+p = %alloc(10);
+q = p + 7;
+n = q - p;
+dsply n;
+if p < q;
+  dsply 'p avant q';
+endif;
+if q >= p;
+  dsply 'q après p';
+endif;
+`), ['7', 'p avant q', 'q après p']);
+});
+
+test('boucle sur une zone par arithmétique', () => {
+  assert.deepEqual(run(`
+dcl-s a char(4) inz('wxyz');
+dcl-s p pointer;
+dcl-s c char(1) based(p);
+dcl-s i int(10);
+p = %addr(a);
+for i = 1 to 4;
+  dsply c;
+  p += 1;
+endfor;
+`), ['w', 'x', 'y', 'z']);
+});
+
+test('arithmétique : *NULL, décimal, blocs différents, DEALLOC d\'un pointeur déplacé', () => {
+  assert.throws(() => run(`dcl-s p pointer; p = p + 1;`), /NULL/);
+  assert.throws(() => run(`dcl-s p pointer; p = %alloc(4); p = p + 1.5;`), /entier/);
+  assert.throws(() => run(`dcl-s p pointer; dcl-s q pointer; dcl-s n int(10); p = %alloc(2); q = %alloc(2); n = p - q;`), /même zone|blocs/);
+  assert.throws(() => run(`dcl-s p pointer; dcl-s q pointer; p = %alloc(2); q = %alloc(2); if p < q; endif;`), /même zone|blocs/);
+  assert.throws(() => run(`dcl-s p pointer; p = %alloc(4); p += 1; dealloc p;`), /426/);
+  assert.throws(() => run(`dcl-s p pointer; dcl-s v char(1) based(p); p = %alloc(2); p -= 1; v = 'a';`), /dépasse/);
 });
