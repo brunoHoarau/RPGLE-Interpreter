@@ -28,6 +28,7 @@ export type ASTNode =
   | SQLNode
   | FileDeclarationNode
   | FileOperationNode
+  | DataAreaOperationNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -56,6 +57,24 @@ export interface VariableDeclarationNode {
   initialValue?: ExpressionNode;
   dim?: DimNode;
   ctdata?: (string | number)[];  // CTDATA : valeurs des éléments, lues dans la section **CTDATA
+  dtaara?: DataAreaInfo;         // DTAARA : data area associée
+}
+
+// Data area associée à un champ ou à une DS (DTAARA) ; name : nom externe en majuscules, sans bibliothèque
+export interface DataAreaInfo {
+  name: string;
+  auto: boolean;     // DS DTAARA(*AUTO) : lue à l'initialisation, écrite en fin de programme avec LR
+  usrctl: boolean;   // utilisable avec IN, OUT et UNLOCK
+}
+
+// IN / OUT / UNLOCK sur une data area ; area : variable en minuscules, ou '*dtaara' (toutes celles du programme)
+export interface DataAreaOperationNode {
+  type: 'DataAreaOperation';
+  operation: 'in' | 'out' | 'unlock';
+  area: string;
+  lock: boolean;       // *LOCK
+  extender: boolean;   // (E)
+  line: number;
 }
 
 // DIM(max) ou DIM(*AUTO : max)
@@ -338,6 +357,7 @@ export interface DataStructureNode {
   dim?: DimNode;                 // DS tableau : DIM(n) ou DIM(*AUTO : n)
   like?: DsLike;                 // LIKEDS / LIKEREC / EXTNAME : fields est alors vide
   psds?: boolean;                // PSDS : structure d'état du programme (sous-zones spéciales, voir parser/declarations/psds.ts)
+  dtaara?: DataAreaInfo;         // DTAARA : data area associée
   fields: {
     name: string;
     dataType: DataTypeNode;

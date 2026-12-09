@@ -1,4 +1,4 @@
-import { TokenType, ASTNode, ExpressionNode, DataTypeNode, DimNode } from '../../types';
+import { TokenType, ASTNode, ExpressionNode, DataTypeNode, DimNode, DataAreaInfo } from '../../types';
 import { isDateTimeType } from '../../datetime';
 import { ParserState } from '../state';
 import { ctdataRecords } from './ctdata';
@@ -29,13 +29,18 @@ export function parseVariableDeclaration(p: ParserState): ASTNode {
   const name = p.expectName().value;
   const dataType = parseDataType(p);
   rememberDateTime(p, name, dataType);
-  const dimOut: { dim?: DimNode; ctdata?: boolean; perrcd?: number } = {};
-  const initialValue = parseDeclarationKeywords(p, 'DCL-S', dataType, undefined, '', dimOut);
+  const dimOut: { dim?: DimNode; ctdata?: boolean; perrcd?: number; dtaara?: DataAreaInfo } = {};
+  const initialValue = parseDeclarationKeywords(p, 'DCL-S', dataType, undefined, name, dimOut);
   p.expect(TokenType.SEMICOLON);
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto });
   const ctdata = dimOut.ctdata ? ctdataRecords(p, name, dataType, dimOut.dim, dimOut.perrcd ?? 1) : undefined;
   if (dimOut.perrcd && !ctdata) throw new Error(`PERRCD exige CTDATA (tableau ${name.toUpperCase()})`);
-  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim, ...(ctdata ? { ctdata } : {}) };
+  if (dimOut.dtaara) {
+    if (dimOut.dim) throw unsupported(`DTAARA sur le tableau ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
+    if (p.inProcedure) throw new Error(`DTAARA de ${name.toUpperCase()} : mot-clé permis seulement dans la section principale du source, pas dans une procédure`);
+    p.dataAreas.set(name.toLowerCase(), dimOut.dtaara);
+  }
+  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim, ...(ctdata ? { ctdata } : {}), ...(dimOut.dtaara ? { dtaara: dimOut.dtaara } : {}) };
 }
 
 export function parseConstantDeclaration(p: ParserState): ASTNode {

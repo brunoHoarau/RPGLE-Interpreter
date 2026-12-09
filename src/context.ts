@@ -43,6 +43,7 @@ export interface ExecutionContext {
   tables: { [tableName: string]: TableDefinition };
   programs: { [programName: string]: ProgramMock };
   displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
+  dataAreas?: { [name: string]: string | number };   // Data areas (dataareas.json), nom en majuscules sans bibliothèque ; modifiées en place par OUT
   procedureStubs?: { [procedureName: string]: ProcedureStub };   // Bouchons de procédures du programme (tests)
   warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
 }
@@ -60,6 +61,9 @@ export function loadContextFromFolder(folderPath: string): ExecutionContext {
 
   const displays = readJson(folderPath, 'displays.json');
   if (displays !== undefined) context.displays = normalizeDisplays(displays.content, displays.path);
+
+  const dataAreas = readJson(folderPath, 'dataareas.json');
+  if (dataAreas !== undefined) context.dataAreas = normalizeDataAreas(dataAreas.content, dataAreas.path);
 
   const dds = loadDdsFiles(folderPath, context.tables, context.displays);
   context.displays = { ...dds.displays, ...context.displays };
@@ -89,6 +93,19 @@ function normalizePrograms(raw: any, sourcePath: string): { [name: string]: Prog
       throw new Error(`Bouchon '${name}' de ${sourcePath} : une liste "calls" est attendue`);
     }
     result[name.toUpperCase()] = { calls: mock.calls };
+  }
+  return result;
+}
+
+// Data areas : { "NOM": "texte" | nombre } ; noms en majuscules, bibliothèque ignorée
+function normalizeDataAreas(raw: any, sourcePath: string): { [name: string]: string | number } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`Fichier ${sourcePath} : un objet { "NOM": valeur } est attendu`);
+  const result: { [name: string]: string | number } = {};
+  for (const [name, value] of Object.entries(raw)) {
+    if (typeof value !== 'string' && typeof value !== 'number') throw new Error(`Data area '${name}' de ${sourcePath} : un texte ou un nombre est attendu`);
+    const key = name.slice(name.lastIndexOf('/') + 1).toUpperCase();
+    if (key in result) throw new Error(`Data area '${key}' de ${sourcePath} : définie deux fois`);
+    result[key] = value;
   }
   return result;
 }
