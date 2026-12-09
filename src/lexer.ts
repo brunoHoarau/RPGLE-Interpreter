@@ -1,6 +1,6 @@
 import { Token, TokenType } from './types';
 import { CopyOptions, compileDirective } from './copybooks';
-
+import { splitCtdata, CtdataSections } from './ctdata';
 export type LexerOptions = CopyOptions;
 
 export class Lexer {
@@ -10,9 +10,9 @@ export class Lexer {
   private column: number = 1;
   private tokens: Token[] = [];
   private options: LexerOptions;
-
+  private ctdata: CtdataSections;
   constructor(code: string, options: LexerOptions = {}) {
-    this.code = code;
+    ({ code: this.code, sections: this.ctdata } = splitCtdata(code));
     this.options = options;
   }
 
@@ -133,6 +133,7 @@ export class Lexer {
     }
 
     this.addToken(TokenType.EOF, '');
+    if (this.ctdata.size > 0) this.tokens[this.tokens.length - 1].ctdata = this.ctdata;
     return this.tokens;
   }
 

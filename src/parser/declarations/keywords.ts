@@ -9,7 +9,7 @@ import { parseDim } from './dim';
 // Mots-clés d'une déclaration jusqu'au ';' : INZ, et POS pour un champ de DS (rangé dans fieldPos).
 // DIM(...) n'est reçu que si dimOut est fourni (DCL-S) ; ailleurs, DIM est refusé.
 // Renvoie la valeur de INZ(...), undefined pour INZ seul (valeur par défaut du type).
-export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number; overlay?: { target: string; pos?: number | '*next' } }, fieldName = '', dimOut?: { dim?: DimNode }): ExpressionNode | undefined {
+export function parseDeclarationKeywords(p: ParserState, context: string, dataType: DataTypeNode, fieldPos?: { pos?: number; overlay?: { target: string; pos?: number | '*next' } }, fieldName = '', dimOut?: { dim?: DimNode; ctdata?: boolean; perrcd?: number }): ExpressionNode | undefined {
   let initialValue: ExpressionNode | undefined;
   while (!p.check(TokenType.SEMICOLON) && !p.isAtEnd()) {
     const token = p.peek();
@@ -24,6 +24,18 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
       p.advance();
       if (dimOut.dim) throw new Error(`DIM indiqué deux fois à la ligne ${token.line}`);
       dimOut.dim = parseDim(p);
+    } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'ctdata') {
+      p.advance();
+      dimOut.ctdata = true;
+    } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'perrcd' && p.peekNext()?.type === TokenType.LPAREN) {
+      p.advance();
+      p.advance();
+      const arg = p.advance();
+      if (arg.type !== TokenType.NUMBER || !/^[0-9]+$/.test(arg.value) || parseInt(arg.value) < 1 || !p.check(TokenType.RPAREN)) {
+        throw new Error(`PERRCD(${arg.value}) invalide à la ligne ${arg.line} : un entier supérieur ou égal à 1 est attendu`);
+      }
+      p.advance();
+      dimOut.perrcd = parseInt(arg.value);
     } else if (fieldPos && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'overlay' && p.peekNext()?.type === TokenType.LPAREN) {
       p.advance();
       if (fieldPos.overlay) throw new Error(`OVERLAY indiqué deux fois pour le champ ${fieldName.toUpperCase()} à la ligne ${token.line}`);
