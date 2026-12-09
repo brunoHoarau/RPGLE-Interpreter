@@ -237,6 +237,7 @@ export const BUILTINS: { [name: string]: Builtin } = {
   '%decpos': () => { throw new NotSupportedError('%DECPOS hors évaluation'); }, // évalué dans interpreter/evaluate/string-builtins.ts
   '%split': () => { throw new NotSupportedError('%SPLIT hors FOR-EACH et affectation de tableau'); }, // évalué dans interpreter/temp-array.ts
   '%list': () => { throw new NotSupportedError('%LIST hors FOR-EACH et affectation de tableau'); },
+  '%range': () => { throw new NotSupportedError("%RANGE ne s'emploie qu'après l'opérateur IN"); },
   '%upper': (_, str: any) => String(str).toUpperCase(),
   '%lower': (_, str: any) => String(str).toLowerCase(),
   '%replace': (_, newStr: any, source: any, start: number, length?: number) => {
