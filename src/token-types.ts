@@ -131,5 +131,6 @@ export interface Token {
   column: number;
   member?: string;      // membre /COPY d'où vient le token (le plus interne)
   includedAt?: number;  // ligne, dans le source principal, du /COPY qui l'a inclus
+  ctdata?: Map<string, string[]>;  // jeton EOF : enregistrements des sections **CTDATA (nom en minuscules)
 }
 

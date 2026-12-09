@@ -58,6 +58,9 @@ export class Parser {
     }
 
     finishSubScope(p);
+    for (const name of p.ctdata.keys()) {
+      if (!p.ctdataUsed.has(name)) throw new Error(`Section **CTDATA ${name.toUpperCase()} sans tableau CTDATA déclaré`);
+    }
 
     const program: ProgramNode = files.length > 0 ? { type: 'Program', body, parameters, files } : { type: 'Program', body, parameters };
     if (p.cursors.length > 0) program.cursors = p.cursors;

@@ -31,6 +31,7 @@ export function executeVariableDeclaration(s: InterpreterState, node: any): void
   const initial = initialValue(s, node.initialValue, node.dataType, node.name);
   if (node.dim) {
     s.runtime.declareArray(node.name, node.dataType, node.dim.max, node.dim.auto, () => initial);
+    (node.ctdata ?? []).forEach((value: string | number, i: number) => s.runtime.setElement(node.name, i + 1, value));
   } else {
     s.runtime.declareVariable(node.name, initial, node.dataType);
   }

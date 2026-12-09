@@ -55,6 +55,7 @@ export interface VariableDeclarationNode {
   dataType: DataTypeNode;
   initialValue?: ExpressionNode;
   dim?: DimNode;
+  ctdata?: (string | number)[];  // CTDATA : valeurs des éléments, lues dans la section **CTDATA
 }
 
 // DIM(max) ou DIM(*AUTO : max)

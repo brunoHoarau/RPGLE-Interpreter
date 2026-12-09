@@ -47,8 +47,13 @@ export class ParserState {
   subScope: SubScope = newSubScope(false);
   currentSub?: string; // Sous-routine en cours d'analyse (minuscules)
 
+  // Enregistrements des sections **CTDATA (nom en minuscules), portés par le jeton EOF
+  ctdata: Map<string, string[]>;
+  ctdataUsed = new Set<string>(); // sections lues par un tableau CTDATA
+
   constructor(tokens: Token[]) {
     this.tokens = tokens;
+    this.ctdata = tokens[tokens.length - 1]?.ctdata ?? new Map();
   }
 
   // Helper methods

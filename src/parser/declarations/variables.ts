@@ -1,6 +1,7 @@
 import { TokenType, ASTNode, ExpressionNode, DataTypeNode, DimNode } from '../../types';
 import { isDateTimeType } from '../../datetime';
 import { ParserState } from '../state';
+import { ctdataRecords } from './ctdata';
 import { unsupported } from '../constants';
 import { parseDeclarationKeywords, parseDataType } from './keywords';
 import { parseExpression } from '../expressions/operators';
@@ -28,11 +29,13 @@ export function parseVariableDeclaration(p: ParserState): ASTNode {
   const name = p.expectName().value;
   const dataType = parseDataType(p);
   rememberDateTime(p, name, dataType);
-  const dimOut: { dim?: DimNode } = {};
+  const dimOut: { dim?: DimNode; ctdata?: boolean; perrcd?: number } = {};
   const initialValue = parseDeclarationKeywords(p, 'DCL-S', dataType, undefined, '', dimOut);
   p.expect(TokenType.SEMICOLON);
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto });
-  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim };
+  const ctdata = dimOut.ctdata ? ctdataRecords(p, name, dataType, dimOut.dim, dimOut.perrcd ?? 1) : undefined;
+  if (dimOut.perrcd && !ctdata) throw new Error(`PERRCD exige CTDATA (tableau ${name.toUpperCase()})`);
+  return { type: 'VariableDeclaration', name, dataType, initialValue, dim: dimOut.dim, ...(ctdata ? { ctdata } : {}) };
 }
 
 export function parseConstantDeclaration(p: ParserState): ASTNode {
