@@ -32,7 +32,7 @@ export const UNSUPPORTED_OPCODES = new Set([
   'acq', 'data-gen', 'data-into', 'dealloc', 'dump',
   'except', 'feod', 'force', 'in', 'next',
   'on-excp', 'on-exit', 'out', 'post', 'rel',
-  'snd-msg', 'test', 'xml-into', 'xml-sax',
+  'snd-msg', 'xml-into', 'xml-sax',
 ]);
 
 export const INDICATOR = /^\*in(lr|\d\d)$/;

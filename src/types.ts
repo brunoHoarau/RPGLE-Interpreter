@@ -30,6 +30,7 @@ export type ASTNode =
   | FileOperationNode
   | DataAreaOperationNode
   | DeallocNode
+  | TestNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -60,6 +61,15 @@ export interface VariableDeclarationNode {
   ctdata?: (string | number)[];  // CTDATA : valeurs des éléments, lues dans la section **CTDATA
   dtaara?: DataAreaInfo;         // DTAARA : data area associée
   based?: string;                // BASED(pointeur) : nom de la variable POINTER, en minuscules
+}
+
+// TEST(E{D|T|Z}) {*ISO|*ISO0} zone : kind absent pour un champ date, heure ou timestamp (toujours valide)
+export interface TestNode {
+  type: 'Test';
+  kind?: 'date' | 'time' | 'timestamp';
+  format: 'iso' | 'iso0';
+  field: string;
+  line: number;
 }
 
 // DEALLOC{(EN)} pointeur

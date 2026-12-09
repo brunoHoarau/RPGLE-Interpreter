@@ -3,7 +3,7 @@ import { executeSorta } from './array-ops';
 import { executeClear } from './clear';
 import { executeEvalCorr } from './eval-corr';
 import { executeReset, rememberGlobals, rememberParameter } from './reset';
-import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode } from '../types';
+import { ASTNode, ProgramNode, FileOperationNode, DataAreaOperationNode, DeallocNode, TestNode } from '../types';
 import { describeValue, defaultValue } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { isDateTimeType, kindOf } from '../datetime';
@@ -13,6 +13,7 @@ import { checkDisplayIndds, closeDisplayFiles, declareSubfileVariables, openDisp
 import { executeFileOperation } from './files/operations';
 import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
 import { executeDealloc } from './pointer-ops';
+import { executeTest } from './test-opcode';
 import { checkFileChanges } from './files/changes';
 import { executeAssignment, executeDsply, executeSQL } from './statements';
 import { executeIf, executeSelect, executeLoop, executeReturn, executeMonitor } from './control-flow';
@@ -243,6 +244,8 @@ export function executeNode(s: InterpreterState, node: ASTNode): any {
       return executeConstantDeclaration(s, node as any);
     case 'FileOperation':
       return executeFileOperation(s, node as FileOperationNode);
+    case 'Test':
+      return executeTest(s, node as TestNode);
     case 'Dealloc':
       return executeDealloc(s, node as DeallocNode);
     case 'DataAreaOperation':
