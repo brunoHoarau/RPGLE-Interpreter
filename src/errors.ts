@@ -2,6 +2,8 @@
 // Seules ces erreurs sont interceptées par MONITOR ; les erreurs de l'interpréteur
 // (syntaxe, variable inconnue, limites de sécurité) remontent toujours.
 export class RpgError extends Error {
+  // SND-MSG *ESCAPE vers l'appelant : niveau d'appel de l'envoi ; un MONITOR de ce niveau ou d'un niveau plus profond ne l'intercepte pas
+  uncatchableAt?: number;
   constructor(public readonly status: number, message: string) {
     super(message);
   }

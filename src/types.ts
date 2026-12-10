@@ -32,6 +32,8 @@ export type ASTNode =
   | DeallocNode
   | TestNode
   | DumpNode
+  | SndMsgNode
+  | DataIntoNode
   | LeaveNode
   | IterNode
   | SubroutineNode
@@ -49,7 +51,7 @@ export interface ProgramNode {
 }
 
 export * from './types-opcodes';
-import type { DataAreaInfo, DataAreaOperationNode, DeallocNode, TestNode, DumpNode } from './types-opcodes';
+import type { DataAreaInfo, DataAreaOperationNode, DeallocNode, TestNode, DumpNode, SndMsgNode, DataIntoNode } from './types-opcodes';
 
 export interface ControlOptionsNode {
   type: 'ControlOptions';

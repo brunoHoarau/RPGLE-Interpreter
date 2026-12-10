@@ -7,6 +7,8 @@ import { requireFile } from '../file-operations';
 import { parseExpression } from '../expressions/operators';
 import { parseElement, elementExpression, refuseUnindexed } from '../expressions/element';
 import { isSubstringTarget, parseSubstringAssignment } from './substring';
+import { parseSndMsg } from './snd-msg';
+import { parseDataInto } from './data-into';
 import { isDumpOpcode, isTestOpcode, parseDump, parseTest } from './test-opcode';
 import { isDataAreaStatement, parseDataAreaOperation, parseDealloc } from './data-area';
 
@@ -80,6 +82,8 @@ export function parseAssignmentOrCall(p: ParserState): ASTNode {
   if ((lower === 'in' || lower === 'out' || lower === 'unlock') && isDataAreaStatement(p, lower)) return parseDataAreaOperation(p, nameToken, lower);
 
   if (lower === 'test' && isTestOpcode(p)) return parseTest(p, nameToken);
+  if (lower === 'snd-msg') return parseSndMsg(p, nameToken);
+  if (lower === 'data-into') return parseDataInto(p, nameToken);
   if (lower === 'dump' && isDumpOpcode(p)) return parseDump(p, nameToken);
   if (lower === 'dealloc') {
     const dealloc = parseDealloc(p, nameToken);

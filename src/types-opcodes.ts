@@ -43,3 +43,25 @@ export interface DataAreaOperationNode {
   extender: boolean;   // (E)
   line: number;
 }
+
+// SND-MSG{(E)} {type} texte | %MSG(id : fichier {: remplacement}) {%TARGET(*SELF | *CALLER)}
+export interface SndMsgNode {
+  type: 'SndMsg';
+  msgType: 'info' | 'comp' | 'diag' | 'escape' | 'notify' | 'status';
+  text?: ExpressionNode;
+  msg?: { id: ExpressionNode; file: ExpressionNode; replacement?: ExpressionNode };
+  target: 'self' | 'caller';
+  extender: boolean;
+  line: number;
+}
+
+// DATA-INTO{(E)} cible %DATA(document {: options}) %PARSER(analyseur) ; cible : variable, DS, tableau ou sous-zone qualifiée
+export interface DataIntoNode {
+  type: 'DataInto';
+  target: string;
+  document: ExpressionNode;
+  options?: ExpressionNode;
+  parser: ExpressionNode;
+  extender: boolean;
+  line: number;
+}
