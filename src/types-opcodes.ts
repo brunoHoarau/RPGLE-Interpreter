@@ -54,3 +54,14 @@ export interface SndMsgNode {
   extender: boolean;
   line: number;
 }
+
+// DATA-INTO{(E)} cible %DATA(document {: options}) %PARSER(analyseur) ; cible : variable, DS, tableau ou sous-zone qualifiée
+export interface DataIntoNode {
+  type: 'DataInto';
+  target: string;
+  document: ExpressionNode;
+  options?: ExpressionNode;
+  parser: ExpressionNode;
+  extender: boolean;
+  line: number;
+}
