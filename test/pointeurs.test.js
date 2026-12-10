@@ -277,3 +277,17 @@ test('arithmétique : *NULL, décimal, blocs différents, DEALLOC d\'un pointeur
   assert.throws(() => run(`dcl-s p pointer; p = %alloc(4); p += 1; dealloc p;`), /426/);
   assert.throws(() => run(`dcl-s p pointer; dcl-s v char(1) based(p); p = %alloc(2); p -= 1; v = 'a';`), /dépasse/);
 });
+
+test('DEALLOC et %REALLOC d\'un pointeur sur une variable du programme : 426, pointeur inchangé', () => {
+  assert.deepEqual(run(`
+dcl-s fld char(1);
+dcl-s p pointer;
+p = %addr(fld);
+dealloc(en) p;
+dsply %status;
+if p <> *null;
+  dsply 'inchangé';
+endif;
+`), ['426', 'inchangé']);
+  assert.throws(() => run(`dcl-s fld char(1); dcl-s p pointer; p = %addr(fld); p = %realloc(p : 4);`), /426/);
+});

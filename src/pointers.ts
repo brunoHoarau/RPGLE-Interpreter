@@ -12,7 +12,8 @@ const MAX_ALLOC = 16776704;
 
 export class Block {
   freed = false;
-  constructor(public text: string) {}
+  // heap : allouée par %ALLOC ; sinon c'est le stockage d'une variable du programme (%ADDR), que DEALLOC et %REALLOC refusent
+  constructor(public text: string, readonly heap = false) {}
 }
 
 export class Pointer {
@@ -27,13 +28,14 @@ export function allocate(size: number): Pointer {
   if (!Number.isInteger(size) || size < 1 || size > MAX_ALLOC) {
     throw new RpgError(STATUS_ALLOC_RANGE, `%ALLOC(${size}) : longueur hors limites, 1 à ${MAX_ALLOC} attendus (statut 00425)`);
   }
-  return new Pointer(new Block('\0'.repeat(size)));
+  return new Pointer(new Block('\0'.repeat(size), true));
 }
 
 // Début d'un bloc vivant, sinon erreur 426
 function liveStart(p: Pointer, what: string): Block {
   if (!p.block) throw new RpgError(STATUS_STORAGE_ERROR, `${what} : pointeur *NULL (statut 00426)`);
   if (p.block.freed) throw new RpgError(STATUS_STORAGE_ERROR, `${what} : zone déjà libérée (statut 00426)`);
+  if (!p.block.heap) throw new RpgError(STATUS_STORAGE_ERROR, `${what} : le pointeur désigne le stockage d'une variable du programme, pas une zone allouée (statut 00426)`);
   if (p.offset !== 0) throw new RpgError(STATUS_STORAGE_ERROR, `${what} : le pointeur ne désigne pas le début de la zone allouée (statut 00426)`);
   return p.block;
 }
