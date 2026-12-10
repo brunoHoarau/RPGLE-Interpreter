@@ -10,6 +10,7 @@ export const STATUS_DOC_MISMATCH = 356;   // Le document ne correspond pas à la
 
 export interface IntoOptions {
   case: 'lower' | 'upper' | 'any';
+  caseGiven: boolean;   // sans option case, le path se compare tel quel (doc IBM : sensible à la casse)
   trim: boolean;
   allowMissing: boolean;
   allowExtra: boolean;
