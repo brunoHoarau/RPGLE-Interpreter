@@ -1,5 +1,7 @@
 // Représentation en mémoire IBM i des zones numériques (réf. ILE RPG, « Formats de données ») : packed, zoned, int, uns, float (IEEE 754).
 // Un octet = un caractère de code 0..255, comme les blocs du tas (pointers.ts).
+// Référence des octets IBM i, dont le zoned (zone F0-F9, signe D0-D9). Les fichiers décrits par programme (files/record-codec.ts) gardent
+// volontairement un zoned en texte lisible : voir l'en-tête de ce fichier avant d'unifier.
 //
 // À vérifier IBM i : l'octet de signe lu est toléré pour A/C/E/F (positif) et B/D (négatif) ; la zone des chiffres non terminaux d'un
 // zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés ; dates, VARCHAR non codés.

@@ -1,5 +1,11 @@
 // Codec d'enregistrement d'un fichier décrit par programme : un caractère = un octet (0-255).
 // Grand-boutiste. Chars = texte tel quel ; zoned = chiffres texte (dernier chiffre J-R ou } si négatif : zone D EBCDIC).
+//
+// ZONED : représentation volontairement différente de num-codec.ts (référence des octets IBM i : zone F0-F9, signe D0-D9 sur le dernier octet).
+// Ici le tampon est la vue « caractères EBCDIC » de ces octets : F1F2F3 s'écrit 123, F1F2D3 s'écrit 12L. Les fichiers de test restent lisibles et
+// éditables à la main, et un CHAR superposé à un zoned de fichier voit les mêmes caractères que sur IBM i. Seule différence : les valeurs d'octets
+// (0x31 au lieu de 0xF1), visibles par un littéral X'..' ou HEX(). Ne pas aligner sur num-codec.ts sans décision d'architecture.
+// PACKED, INT, UNS et VARCHAR(2 octets) sont codés ici comme dans num-codec.ts (code dupliqué).
 import { DataTypeNode } from '../types';
 import { NotSupportedError, RpgError, STATUS_VARYING_LENGTH } from '../errors';
 import { DateTimeKind, isDateTime, parseIso } from '../datetime';
