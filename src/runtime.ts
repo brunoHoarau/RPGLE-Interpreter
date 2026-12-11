@@ -1,4 +1,5 @@
 import { ExecutionContext, emptyContext } from './context';
+import { splitQualified } from './qualified';
 import { SQLEngine, SQLResult } from './sql-engine';
 import { hostVariables } from './host-variables';
 import { BasedView, readBased, writeBased } from './based';
@@ -279,7 +280,7 @@ export class Runtime {
 
   // Type déclaré d'une variable ('nom') ou d'un champ de DS ('ds.champ' ou 'champ' si non qualifiée)
   getType(name: string): DataTypeNode | undefined {
-    const [owner, field] = name.toLowerCase().split('.');
+    const [owner, field] = splitQualified(name.toLowerCase());
     const resolved = this.resolve(owner);
     if (!resolved) return undefined;
     if (resolved.dsName) return resolved.scope.types.get(`${resolved.dsName}.${owner}`);

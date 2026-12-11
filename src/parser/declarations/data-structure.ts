@@ -9,6 +9,7 @@ import { parseDim } from './dim';
 import { isInfds, checkInfdsDeclaration, parseSpecialField, ordinaryInfdsField } from './infds';
 import { checkPsdsDeclaration, parsePsdsKeyword, ordinaryPsdsField } from './psds';
 import { parseLikeDs, parseLikeRec, parseExtname, rememberDsLike } from './ds-like';
+import { GroupField, groupSize, likedsGroup, nestedGroup, placeGroup, rememberGroups } from './ds-nested';
 
 export function parseDataStructure(p: ParserState): ASTNode {
   p.expect(TokenType.DCL_DS);
@@ -16,13 +17,14 @@ export function parseDataStructure(p: ParserState): ASTNode {
   const name = nameToken.value;
   p.readOnlyNames.delete(name.toLowerCase());
   p.arrayNames.delete(name.toLowerCase()); // une DS locale masque le tableau global homonyme
-  const dimOut: { dim?: DimNode } = {};
+  const dimOut: { dim?: DimNode; template?: boolean } = {};
   const node = parseDsBody(p, nameToken, name, dimOut);
+  if (dimOut.template) p.templateDs.add(name.toLowerCase());
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto, ds: true });
   return dimOut.dim ? { ...node, dim: dimOut.dim } as ASTNode : node;
 }
 
-function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode }): ASTNode {
+function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode; template?: boolean }): ASTNode {
   let isQualified = false;
   let psdsToken: Token | undefined;
   let like: DsLike | undefined;
@@ -53,6 +55,9 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
       if (based) throw new Error(`BASED indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
       based = p.expectName().value.toLowerCase();
       p.expect(TokenType.RPAREN);
+    } else if (word === 'template' && next?.type !== TokenType.LPAREN) {
+      p.advance();
+      dimOut.template = true;
     } else if (word === 'qualified') {
       p.advance();
       isQualified = true;
@@ -121,9 +126,25 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   let nextStart = 1;
   const cursors = new Map<string, number>();   // *NEXT : position relative suivante, par cible d'OVERLAY
   let overlaid = false;
+  // Sous-zone imbriquée (DCL-DS ou LIKEDS) : champs aplatis « groupe.champ » à la suite des précédents
+  const addGroup = (group: GroupField[], token: Token) => {
+    if (!isQualified || psdsToken || isInfds(p, name)) throw new Error(`Une sous-zone DS imbriquée exige une DS parente QUALIFIED, hors PSDS et INFDS (DS ${name.toUpperCase()}, ligne ${token.line})`);
+    for (const f of placeGroup(group, nextStart)) {
+      fields.push({ name: f.name, dataType: f.dataType, initialValue: f.initialValue, start: f.start });
+      rememberDateTime(p, `${name}.${f.name}`, f.dataType);
+    }
+    rememberGroups(p, name, group);
+    nextStart += groupSize(group);
+  };
   while (!p.check(TokenType.END_DS) && !p.isAtEnd()) {
     const fieldToken = p.peek();
+    if (p.check(TokenType.DCL_DS)) { addGroup(nestedGroup(p), fieldToken); continue; }
     const fieldName = p.expectName().value;
+    if (p.check(TokenType.IDENTIFIER) && /^likeds$/i.test(p.peek().value)) {
+      const group = likedsGroup(p, fieldName);
+      addGroup(group.map(f => ({ ...f, name: f.name })), fieldToken);
+      continue;
+    }
     const psdsKeyword = psdsToken ? parsePsdsKeyword(p) : undefined;
     const special = psdsKeyword ?? parseSpecialField(p, name);
     const fieldType = special ? special.type : parseDataType(p);
@@ -170,7 +191,7 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   if ((dtaara || based) && !fields.every(f => (f.dataType.typeName === 'char' && f.dataType.length !== undefined) || numeric(f.dataType.typeName))) {
     throw unsupported(`${dtaara ? 'DTAARA' : 'BASED'} sur la DS ${name.toUpperCase()} : sous-zones autres que CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT (non supportées)`, nameToken);
   }
-  p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
+  p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType, start: field.start })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);
   return { type: 'DataStructure', name, isQualified, fields, ...(psdsToken ? { psds: true } : {}), ...(length !== undefined ? { length } : {}), ...(dtaara ? { dtaara } : {}), ...(based ? { based } : {}) };
 }

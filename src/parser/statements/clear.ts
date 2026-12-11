@@ -1,3 +1,4 @@
+import { refuseGroup } from '../declarations/ds-nested';
 import { TokenType, ASTNode } from '../../types';
 import { ParserState } from '../state';
 import { INDICATOR, unsupported } from '../constants';
@@ -48,6 +49,7 @@ export function parseClear(p: ParserState): ASTNode {
     p.advance();
     name += `.${p.expectName().value}`;
   }
+  refuseGroup(p, name, nameToken);
   checkWritable(p, name, line);
   p.expect(TokenType.SEMICOLON);
   return { type, name, line } as ASTNode;

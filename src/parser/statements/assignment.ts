@@ -14,6 +14,7 @@ import { isDataAreaStatement, parseDataAreaOperation, parseDealloc } from './dat
 
 // IBM i refuse à la compilation d'affecter une constante ou un paramètre CONST
 export function checkWritable(p: ParserState, name: string, line: number): void {
+  if (p.templateDs.has(name.split('.')[0].toLowerCase())) throw new Error(`${name.toUpperCase()} est une structure de données TEMPLATE : affectation refusée (ligne ${line})`);
   // d.x : la sous-zone d'un paramètre DS CONST est en lecture seule comme le paramètre
   const kind = p.readOnlyNames.get(name.toLowerCase()) ?? p.readOnlyNames.get(name.split('.')[0].toLowerCase());
   if (kind) {

@@ -1,4 +1,5 @@
 // Pointeurs côté exécution : variables BASED, %ADDR, DEALLOC. Le tas et les valeurs POINTER sont dans src/pointers.ts.
+import { splitQualified } from '../qualified';
 import { DataTypeNode, DeallocNode, ElementRef, ExpressionNode } from '../types';
 import { byteLength } from '../datatypes';
 import { encodeValue, isCodable, varyingPrefix } from '../num-codec';
@@ -95,7 +96,7 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
   if (args.length === 1 && arg?.valueType === 'element') return elementAddress(s, arg.value);
   if (args.length !== 1 || arg?.valueType !== 'identifier') throw new NotSupportedError('%ADDR d\'autre chose qu\'une variable, une DS ou une de ses sous-zones');
   const name = String(arg.value);
-  const [owner, field] = name.split('.');
+  const [owner, field] = splitQualified(name);
   if (field !== undefined) return fieldAddress(s, name, owner, field);
   if (s.runtime.isArray(owner)) return arrayAddress(s, owner, 1);
   if (!s.runtime.hasVariable(owner)) throw new Error(`Variable non déclarée: ${name}`);

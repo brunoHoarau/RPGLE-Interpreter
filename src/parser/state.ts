@@ -20,6 +20,9 @@ export class ParserState {
   // Noms déclarés DATE / TIME / TIMESTAMP ('var', 'ds.champ', champ de DS non qualifiée) :
   // *LOVAL et *HIVAL ne sont acceptés que pour eux
   dateTimeNames = new Set<string>();
+  templateDs = new Set<string>();   // DS déclarées TEMPLATE (minuscules) : modèles pour LIKEDS, jamais des variables
+  templateOk = 0;                   // > 0 pendant %SIZE(...) : un modèle y est permis
+  dsGroups = new Set<string>();   // « ds.groupe » des sous-zones DS imbriquées (minuscules)
   // Tableaux DIM visibles (nom en minuscules -> true si DIM(*AUTO)) : arr(i) est un élément, pas un appel
   arrayNames = new Map<string, { auto: boolean; ds?: boolean }>();
   // Constantes DCL-C et paramètres CONST visibles (nom en minuscules -> genre) : toute affectation est refusée
@@ -28,7 +31,7 @@ export class ParserState {
   constants = new Map<string, ExpressionNode>();
   // Structures de données déclarées (nom en minuscules) ; fields vide si les sous-zones ne sont connues
   // qu'à l'exécution (LIKEREC, EXTNAME) ; fromFile : DS tirée d'un fichier (ou LIKEDS d'une telle DS)
-  dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode }[]; fromFile?: boolean }>();
+  dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode; start?: number }[]; fromFile?: boolean }>();
   // DECLARE CURSOR rencontrés (texte SQL), enregistrés au démarrage du programme
   cursors: string[] = [];
   // Fichiers déclarés par DCL-F (noms en majuscules)

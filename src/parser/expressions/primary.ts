@@ -1,3 +1,4 @@
+import { refuseGroup, refuseTemplate } from '../declarations/ds-nested';
 import { TokenType, ExpressionNode, Token } from '../../types';
 import { isSupportedBuiltin } from '../../builtins';
 import { parseIso, unitFromName } from '../../datetime';
@@ -195,6 +196,8 @@ export function parsePrimary(p: ParserState): ExpressionNode {
           name += '.' + nextPart;
       }
 
+      refuseGroup(p, name, nameToken);
+      refuseTemplate(p, name, nameToken);
       if (p.check(TokenType.LPAREN)) {
           const args = parseCallArguments(p);
           return { type: 'Expression', value: { name, args }, valueType: 'call' };
@@ -229,7 +232,7 @@ function parseSize(p: ParserState, name: string, line: number): ExpressionNode {
     && after !== undefined && after.type !== TokenType.LPAREN;
   const args: ExpressionNode[] = [wholeArray
     ? { type: 'Expression', value: String(p.advance().value), valueType: 'array' }
-    : parseExpression(p)];
+    : (() => { p.templateOk++; try { return parseExpression(p); } finally { p.templateOk--; } })()];
   if (p.check(TokenType.COLON)) {
     p.advance();
     const all = p.advance();

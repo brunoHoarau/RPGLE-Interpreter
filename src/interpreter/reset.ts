@@ -1,4 +1,5 @@
 import { isDataStructure } from '../datatypes';
+import { splitQualified } from '../qualified';
 import { NotSupportedError, RpgError, STATUS_RESET_DURING_INIT } from '../errors';
 import { elementTarget } from './evaluate/element';
 import { assignTo } from './statements';
@@ -87,7 +88,7 @@ export function executeReset(s: InterpreterState, node: any): void {
     restoreValues(runtime.array(name), name, saved, copy);
     return;
   }
-  if (name.includes('.')) return assignTo(s, name, copy(saved[name.split('.')[1].toLowerCase()]));
+  if (name.includes('.')) return assignTo(s, name, copy(saved[splitQualified(name)[1]!.toLowerCase()]));
   if (runtime.isStructure(name)) {
     return shapeOf(s, name).fields.forEach(f => runtime.setField(name, f.name, saved[f.name.toLowerCase()]));
   }
