@@ -51,8 +51,8 @@ export function parsePrimary(p: ParserState): ExpressionNode {
   }
 
   if (p.check(TokenType.STRING)) {
-    const value = p.advance().value;
-    return { type: 'Expression', value, valueType: 'string' };
+    const token = p.advance();
+    return token.hex ? { type: 'Expression', value: token.value, valueType: 'string', hex: true } : { type: 'Expression', value: token.value, valueType: 'string' };
   }
 
   const literalKind = DATETIME_LITERALS.get(p.peek().type);

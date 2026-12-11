@@ -129,6 +129,7 @@ export interface Token {
   value: string;
   line: number;
   column: number;
+  hex?: boolean;        // STRING issue d'un littéral hexadécimal X'..' (value : les octets décodés)
   member?: string;      // membre /COPY d'où vient le token (le plus interne)
   includedAt?: number;  // ligne, dans le source principal, du /COPY qui l'a inclus
   ctdata?: Map<string, string[]>;  // jeton EOF : enregistrements des sections **CTDATA (nom en minuscules)
