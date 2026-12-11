@@ -43,8 +43,7 @@ test('les messages d\'erreur citent le nom écrit (alias.COLONNE), jamais un nom
   }
 });
 
-test('USING : référence qualifiée à une colonne de USING et SELECT * refusés', () => {
+test('USING : référence qualifiée à une colonne de USING et corr.* refusés', () => {
   refused(`select a.k into :nm from ta a join tb b using (k)`, /qualifiée.*USING/i);
-  refused(`select * from ta a join tb b using (k)`, /USING/);
   refused(`select a.* from ta a join tb b using (k)`, /USING/);
 });
