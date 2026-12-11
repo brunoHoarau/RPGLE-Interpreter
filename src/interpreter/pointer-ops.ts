@@ -1,5 +1,7 @@
 // Pointeurs côté exécution : variables BASED, %ADDR, DEALLOC. Le tas et les valeurs POINTER sont dans src/pointers.ts.
-import { DeallocNode, ExpressionNode } from '../types';
+import { DeallocNode, ElementRef, ExpressionNode } from '../types';
+import { elementPointer, materialize, outOfRange } from '../arrays';
+import { elementIndex } from './evaluate/element';
 import { NotSupportedError, RpgError } from '../errors';
 import { textDsOf, TextDs } from '../ds-text';
 import { Block, NULL_POINTER, Pointer, free, isPointer, readBytes, writeBytes } from '../pointers';
@@ -18,8 +20,12 @@ function basingPointer(s: InterpreterState, variable: string, pointerName: strin
 }
 
 // Variable CHAR ou DS texte déjà déclarée : ses octets sont désormais ceux du tas, à l'adresse du pointeur
-export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number): void {
+export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number, isArray = false): void {
   const pointer = basingPointer(s, name, pointerName);
+  if (isArray) {
+    s.runtime.array(name).heap = { pointer, length: charLength! };   // éléments contigus à partir du pointeur
+    return;
+  }
   if (charLength !== undefined) {
     s.runtime.setBased(name, { pointer, length: charLength });
     return;
@@ -46,11 +52,13 @@ function dsAddress(ds: TextDs, name: string): Pointer {
 // %ADDR(variable) : variable CHAR, DS de zones CHAR, ou sous-zone d'une telle DS
 export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointer {
   const arg = args[0];
+  if (args.length === 1 && arg?.valueType === 'array') return arrayAddress(s, String(arg.value), 1);
+  if (args.length === 1 && arg?.valueType === 'element') return elementAddress(s, arg.value);
   if (args.length !== 1 || arg?.valueType !== 'identifier') throw new NotSupportedError('%ADDR d\'autre chose qu\'une variable, une DS ou une de ses sous-zones');
   const name = String(arg.value);
   const [owner, field] = name.split('.');
   if (field !== undefined) return fieldAddress(s, name, owner, field);
-  if (s.runtime.isArray(owner)) throw new NotSupportedError(`%ADDR du tableau ${name.toUpperCase()}`);
+  if (s.runtime.isArray(owner)) return arrayAddress(s, owner, 1);
   if (!s.runtime.hasVariable(owner)) throw new Error(`Variable non déclarée: ${name}`);
   const value = s.runtime.getVariable(owner);
   const ds = textDsOf(value);
@@ -62,6 +70,26 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
   const home = new Pointer(new Block(String(value)));
   s.runtime.setBased(owner, { pointer: () => home, length: type.length });
   return home;
+}
+
+// %ADDR(arr) et %ADDR(arr(i)) : tableau CHAR(n) de taille fixe ; à la première prise d'adresse ses éléments passent, contigus, dans un bloc du tas
+function arrayAddress(s: InterpreterState, name: string, index: number): Pointer {
+  const store = s.runtime.array(name);
+  const type = store.type;
+  if (type.typeName !== 'char' || type.length === undefined || s.runtime.isDsArray(name) || store.auto) {
+    throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR de taille fixe sont supportés)`);
+  }
+  if (index < 1 || index > store.max) throw outOfRange(name, index);
+  if (!store.heap) {
+    const home = new Pointer(new Block(materialize(store).map(v => String(v).padEnd(type.length!)).join('')));
+    store.heap = { pointer: () => home, length: type.length };
+  }
+  return elementPointer(store.heap, index);
+}
+
+function elementAddress(s: InterpreterState, ref: { name: string; index: ExpressionNode | '*' | '*next'; field?: string }): Pointer {
+  if (ref.field || ref.index === '*' || ref.index === '*next') throw new NotSupportedError(`%ADDR(${ref.name.toUpperCase()}(${ref.index === '*' || ref.index === '*next' ? ref.index : '…'})${ref.field ? '.' + ref.field.toUpperCase() : ''})`);
+  return arrayAddress(s, ref.name, elementIndex(s, ref as ElementRef));
 }
 
 function fieldAddress(s: InterpreterState, name: string, owner: string, field: string): Pointer {

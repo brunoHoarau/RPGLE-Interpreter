@@ -41,7 +41,8 @@ export function parseVariableDeclaration(p: ParserState): ASTNode {
   if (dimOut.perrcd && !ctdata) throw new Error(`PERRCD exige CTDATA (tableau ${name.toUpperCase()})`);
   if (dimOut.based) {
     if (dataType.typeName !== 'char') throw unsupported(`BASED sur le type ${dataType.typeName.toUpperCase()} de ${name.toUpperCase()} (seules les variables CHAR sont supportées)`, p.tokens[p.pos - 1]);
-    if (dimOut.dim || dimOut.dtaara || dimOut.ctdata) throw unsupported(`BASED combiné à DIM, DTAARA ou CTDATA sur ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
+    if (dimOut.dim?.auto) throw unsupported(`BASED avec DIM(*AUTO) sur ${name.toUpperCase()} (les éléments d'un tableau dans le tas sont en nombre fixe)`, p.tokens[p.pos - 1]);
+    if (dimOut.dtaara || dimOut.ctdata) throw unsupported(`BASED combiné à DTAARA ou CTDATA sur ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
     if (initialValue) throw new Error(`INZ est impossible sur la variable basée ${name.toUpperCase()} (ligne ${p.tokens[p.pos - 1].line})`);
   }
   if (dimOut.dtaara) {
