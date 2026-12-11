@@ -5,9 +5,10 @@
 // Ici le tampon est la vue « caractères EBCDIC » de ces octets : F1F2F3 s'écrit 123, F1F2D3 s'écrit 12L. Les fichiers de test restent lisibles et
 // éditables à la main, et un CHAR superposé à un zoned de fichier voit les mêmes caractères que sur IBM i. Seule différence : les valeurs d'octets
 // (0x31 au lieu de 0xF1), visibles par un littéral X'..' ou HEX(). Ne pas aligner sur num-codec.ts sans décision d'architecture.
-// PACKED, INT, UNS et VARCHAR(2 octets) sont codés ici comme dans num-codec.ts (code dupliqué).
+// PACKED, INT, UNS et VARCHAR (préfixe de 2 ou 4 octets) délèguent à num-codec.ts : ici seuls les contrôles de valeur et les messages propres aux fichiers.
 import { DataTypeNode } from '../types';
-import { NotSupportedError, RpgError, STATUS_VARYING_LENGTH } from '../errors';
+import { NotSupportedError, RpgError } from '../errors';
+import { decodeNumber, decodeValue, encodeNumber, encodeValue, varyingPrefix, STATUS_DECIMAL_DATA } from '../num-codec';
 import { DateTimeKind, isDateTime, parseIso } from '../datetime';
 
 const NEGATIVE_LAST = '}JKLMNOPQR';   // zone D0-D9 EBCDIC du dernier chiffre d'un zoned négatif
@@ -23,12 +24,8 @@ function intBytes(type: DataTypeNode): number {
   return bytes;
 }
 
-// VARCHAR(n) : préfixe de 2 octets ; le préfixe de 4 octets (n > 65535 ou VARCHAR(n:4)) n'est pas simulé
-function varcharSize(type: DataTypeNode): number {
-  const n = type.length ?? 0;
-  if (type.decimals === 4 || n > 65535) throw new NotSupportedError(`VARCHAR(${n}) avec un préfixe de 4 octets non supporté dans un fichier décrit par programme`);
-  return n + 2;
-}
+// VARCHAR(n) : préfixe de 2 octets, ou de 4 (n > 65535 ou VARCHAR(n : 4))
+const varcharSize = (type: DataTypeNode): number => (type.length ?? 0) + varyingPrefix(type);
 
 export function byteSize(type: DataTypeNode): number {
   const length = type.length ?? 0;
@@ -58,9 +55,9 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
   if (type.typeName === 'char') return String(value).slice(0, size).padEnd(size, ' ');
   if (type.typeName === 'varchar') {
     const text = String(value);
-    const capacity = size - 2;
+    const capacity = type.length ?? 0;
     if (text.length > capacity) throw new NotSupportedError(`Valeur de ${text.length} caractères : ne tient pas dans VARCHAR(${capacity})`);
-    return String.fromCharCode(text.length >> 8, text.length & 0xFF) + text.padEnd(capacity, ' ');
+    return encodeValue(text, type);
   }
   if (type.typeName in DATE_BYTES) {
     const kind = type.typeName as DateTimeKind;
@@ -74,12 +71,9 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
       const text = digitsOf(type, n);
       return negative ? text.slice(0, -1) + NEGATIVE_LAST[Number(text.slice(-1))] : text;
     }
-    case 'packed': {
-      const nibbles = digitsOf(type, n).padStart(size * 2 - 1, '0') + (negative ? 'D' : 'F');
-      let bytes = '';
-      for (let i = 0; i < nibbles.length; i += 2) bytes += String.fromCharCode(parseInt(nibbles.slice(i, i + 2), 16));
-      return bytes;
-    }
+    case 'packed':
+      digitsOf(type, n);   // contrôle : la valeur doit tenir dans les chiffres déclarés
+      return encodeNumber(n, type);
     default: {   // int, uns
       const bits = BigInt(size * 8);
       const signed = type.typeName === 'int';
@@ -87,10 +81,7 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
       const max = signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n;
       const min = signed ? -(1n << (bits - 1n)) : 0n;
       if (big > max || big < min) throw new NotSupportedError(`Valeur ${value} : ne tient pas dans ${type.typeName.toUpperCase()}(${type.length})`);
-      let unsigned = BigInt.asUintN(size * 8, big);
-      let bytes = '';
-      for (let i = 0; i < size; i++) { bytes = String.fromCharCode(Number(unsigned & 0xFFn)) + bytes; unsigned >>= 8n; }
-      return bytes;
+      return encodeNumber(n, type);
     }
   }
 }
@@ -98,9 +89,7 @@ export function encodeField(type: DataTypeNode, value: number | string): string 
 export function decodeField(type: DataTypeNode, bytes: string): number | string {
   if (type.typeName === 'char') return bytes;
   if (type.typeName === 'varchar') {
-    const length = (bytes.charCodeAt(0) << 8) | bytes.charCodeAt(1);
-    if (length > bytes.length - 2) throw new RpgError(STATUS_VARYING_LENGTH, `Longueur ${length} d'une variable VARCHAR(${bytes.length - 2}) hors limites (RNX0115)`);
-    return bytes.slice(2, 2 + length);
+    return decodeValue(bytes, type);
   }
   if (type.typeName in DATE_BYTES) {
     const kind = type.typeName as DateTimeKind;
@@ -117,18 +106,14 @@ export function decodeField(type: DataTypeNode, bytes: string): number | string 
       if (!/^[0-9]+$/.test(digits)) throw new NotSupportedError(`Octets zoned invalide : '${bytes}'`);
       return (negative ? -1 : 1) * Number(digits) / scale;
     }
-    case 'packed': {
-      let hex = '';
-      for (const ch of bytes) hex += ch.charCodeAt(0).toString(16).padStart(2, '0');
-      const sign = hex.slice(-1).toUpperCase();
-      if (!/^[0-9]+$/.test(hex.slice(0, -1)) || !'ACEFBD'.includes(sign)) throw new NotSupportedError(`Octets packed invalide : '${hex}'`);
-      return ('BD'.includes(sign) ? -1 : 1) * Number(hex.slice(0, -1)) / scale;
-    }
-    default: {   // int, uns
-      let unsigned = 0n;
-      for (const ch of bytes) unsigned = (unsigned << 8n) | BigInt(ch.charCodeAt(0));
-      const value = type.typeName === 'int' ? BigInt.asIntN(bytes.length * 8, unsigned) : unsigned;
-      return Number(value);
-    }
+    case 'packed':
+      try {
+        return decodeNumber(bytes, type);
+      } catch (error) {
+        if (!(error instanceof RpgError) || error.status !== STATUS_DECIMAL_DATA) throw error;
+        throw new NotSupportedError(`Octets packed invalide : '${[...bytes].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('')}'`);
+      }
+    default:   // int, uns
+      return decodeNumber(bytes, type);
   }
 }
