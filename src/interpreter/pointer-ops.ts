@@ -1,5 +1,7 @@
 // Pointeurs côté exécution : variables BASED, %ADDR, DEALLOC. Le tas et les valeurs POINTER sont dans src/pointers.ts.
-import { DeallocNode, ElementRef, ExpressionNode } from '../types';
+import { DataTypeNode, DeallocNode, ElementRef, ExpressionNode } from '../types';
+import { byteLength } from '../datatypes';
+import { encodeNumber, isCodableNumeric } from '../num-codec';
 import { elementPointer, materialize, outOfRange } from '../arrays';
 import { elementIndex } from './evaluate/element';
 import { NotSupportedError, RpgError } from '../errors';
@@ -20,8 +22,12 @@ function basingPointer(s: InterpreterState, variable: string, pointerName: strin
 }
 
 // Variable CHAR ou DS texte déjà déclarée : ses octets sont désormais ceux du tas, à l'adresse du pointeur
-export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number, isArray = false): void {
+export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number, isArray = false, type?: DataTypeNode): void {
   const pointer = basingPointer(s, name, pointerName);
+  if (type && isCodableNumeric(type)) {
+    s.runtime.setBased(name, { pointer, length: byteLength(type), type });
+    return;
+  }
   if (isArray) {
     s.runtime.array(name).heap = { pointer, length: charLength! };   // éléments contigus à partir du pointeur
     return;
@@ -66,7 +72,12 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
   const based = s.runtime.basedView(owner);
   if (based) return based.pointer();
   const type = s.runtime.getType(owner);
-  if (type?.typeName !== 'char' || type.length === undefined) throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seules les variables CHAR et les DS de zones CHAR sont supportées)`);
+  if (isCodableNumeric(type)) {
+    const home = new Pointer(new Block(encodeNumber(value, type!)));
+    s.runtime.setBased(owner, { pointer: () => home, length: byteLength(type!), type });
+    return home;
+  }
+  if (type?.typeName !== 'char' || type.length === undefined) throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls CHAR, PACKED, ZONED, INT, UNS et les DS de zones CHAR sont supportés)`);
   const home = new Pointer(new Block(String(value)));
   s.runtime.setBased(owner, { pointer: () => home, length: type.length });
   return home;

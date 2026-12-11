@@ -40,7 +40,9 @@ export function parseVariableDeclaration(p: ParserState): ASTNode {
   const ctdata = dimOut.ctdata ? ctdataRecords(p, name, dataType, dimOut.dim, dimOut.perrcd ?? 1) : undefined;
   if (dimOut.perrcd && !ctdata) throw new Error(`PERRCD exige CTDATA (tableau ${name.toUpperCase()})`);
   if (dimOut.based) {
-    if (dataType.typeName !== 'char') throw unsupported(`BASED sur le type ${dataType.typeName.toUpperCase()} de ${name.toUpperCase()} (seules les variables CHAR sont supportées)`, p.tokens[p.pos - 1]);
+    const numeric = ['packed', 'zoned', 'int', 'uns'].includes(dataType.typeName);
+    if (dataType.typeName !== 'char' && !numeric) throw unsupported(`BASED sur le type ${dataType.typeName.toUpperCase()} de ${name.toUpperCase()} (seuls CHAR, PACKED, ZONED, INT et UNS sont supportés)`, p.tokens[p.pos - 1]);
+    if (numeric && dimOut.dim) throw unsupported(`BASED avec DIM sur le type ${dataType.typeName.toUpperCase()} de ${name.toUpperCase()} (seuls les tableaux CHAR sont supportés)`, p.tokens[p.pos - 1]);
     if (dimOut.dim?.auto) throw unsupported(`BASED avec DIM(*AUTO) sur ${name.toUpperCase()} (les éléments d'un tableau dans le tas sont en nombre fixe)`, p.tokens[p.pos - 1]);
     if (dimOut.dtaara || dimOut.ctdata) throw unsupported(`BASED combiné à DTAARA ou CTDATA sur ${name.toUpperCase()}`, p.tokens[p.pos - 1]);
     if (initialValue) throw new Error(`INZ est impossible sur la variable basée ${name.toUpperCase()} (ligne ${p.tokens[p.pos - 1].line})`);
