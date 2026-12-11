@@ -52,7 +52,7 @@ export function executeClear(s: InterpreterState, node: any): void {
   if (runtime.isArray(name)) {
     // DIM(*AUTO) : CLEAR remet le nombre d'éléments à 0, comme %ELEM(tab) = 0 (confirmé sur IBM i)
     if (runtime.isAutoArray(name)) { runtime.array(name).values.length = 0; return; }
-    const items = materialize(runtime.array(name));
+    const items = materialize(runtime.array(name), name);
     if (runtime.isDsArray(name)) {
       const shape = shapeOf(s, name);
       items.forEach((_, i) => { items[i] = defaultFields(shape); });

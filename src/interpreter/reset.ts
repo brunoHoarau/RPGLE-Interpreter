@@ -4,7 +4,7 @@ import { elementTarget } from './evaluate/element';
 import { assignTo } from './statements';
 import { shapeOf, checkTarget } from './clear';
 import { InterpreterState } from './state';
-import { assertInValues } from '../arrays';
+import { restoreValues, snapshotValues } from '../arrays';
 import { subarrRange } from './array-ops';
 
 // Valeurs de RESET : celles de fin d'initialisation (INZ, puis *INZSR) pour le programme principal,
@@ -20,7 +20,7 @@ const scopeKey = (s: InterpreterState): string =>
   s.runtime.callDepth === 0 ? '' : s.runtime.getCallStack().slice(-1)[0].toLowerCase();
 
 function current(s: InterpreterState, name: string): any {
-  return s.runtime.isArray(name) ? (assertInValues(s.runtime.array(name)), s.runtime.array(name).values.map(copy)) : copy(s.runtime.lookup(name));
+  return s.runtime.isArray(name) ? snapshotValues(s.runtime.array(name), name, copy) : copy(s.runtime.lookup(name));
 }
 
 function snapshots(s: InterpreterState, key: string): Map<string, any> {
@@ -84,9 +84,7 @@ export function executeReset(s: InterpreterState, node: any): void {
     return;
   }
   if (runtime.isArray(name)) {
-    const values = runtime.array(name).values;
-    values.length = 0;
-    values.push(...copy(saved));
+    restoreValues(runtime.array(name), name, saved, copy);
     return;
   }
   if (name.includes('.')) return assignTo(s, name, copy(saved[name.split('.')[1].toLowerCase()]));

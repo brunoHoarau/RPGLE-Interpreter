@@ -227,8 +227,9 @@ export class Runtime {
       if (!type) throw new Error(`Champ '${field}' non trouvé dans '${name}'`);
       return [key, coerce(value, type, `${name}(${at}).${field}`)] as [string, any];
     });
-    if (at < 1 || at > store.values.length) writeElement(store, name, at, store.fresh());
-    for (const [key, value] of values) store.values[at - 1][key] = value;
+    if (!store.heap && (at < 1 || at > store.values.length)) writeElement(store, name, at, store.fresh());
+    const element = store.heap ? readElement(store, name, at) : store.values[at - 1];   // dans le tas : vue sur les octets de l'élément
+    for (const [key, value] of values) element[key] = value;
   }
 
   isAutoArray(name: string): boolean {

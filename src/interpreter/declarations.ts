@@ -94,7 +94,7 @@ export function executeDataStructure(s: InterpreterState, node: any): void {
   const fields = node.isQualified ? [] : s.runtime.getShape(node.name)!.fields.map(f => f.name);
   if (!node.based) rememberInitial(s, [node.name, ...fields]);
   if (node.dtaara) declareDataArea(s, node.name, node.dtaara);
-  if (node.based) declareBased(s, node.name, node.based);
+  if (node.based) declareBased(s, node.name, node.based, undefined, node.dim !== undefined);
 }
 
 function declareDataStructure(s: InterpreterState, node: any): void {

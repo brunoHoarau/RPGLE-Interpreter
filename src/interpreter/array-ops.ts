@@ -74,7 +74,7 @@ export function subarrRange(s: InterpreterState, name: string, start?: Expressio
 export function executeSorta(s: InterpreterState, node: any): void {
   operandType(s, node, 'SORTA');
   const [from, to] = subarrRange(s, node.name, node.start, node.count);
-  const items = materialize(s.runtime.array(node.name));
+  const items = materialize(s.runtime.array(node.name), node.name);
   const key = (item: any) => (node.field ? item[node.field.toLowerCase()] : item);
   const sorted = items.slice(from - 1, to).sort((a, b) => (node.descending ? -1 : 1) * compare(key(a), key(b)));
   sorted.forEach((item, i) => { items[from - 1 + i] = item; });
