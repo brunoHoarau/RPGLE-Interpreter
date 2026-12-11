@@ -20,6 +20,8 @@ export class ParserState {
   // Noms déclarés DATE / TIME / TIMESTAMP ('var', 'ds.champ', champ de DS non qualifiée) :
   // *LOVAL et *HIVAL ne sont acceptés que pour eux
   dateTimeNames = new Set<string>();
+  templateDs = new Set<string>();   // DS déclarées TEMPLATE (minuscules) : modèles pour LIKEDS, jamais des variables
+  templateOk = 0;                   // > 0 pendant %SIZE(...) : un modèle y est permis
   dsGroups = new Set<string>();   // « ds.groupe » des sous-zones DS imbriquées (minuscules)
   // Tableaux DIM visibles (nom en minuscules -> true si DIM(*AUTO)) : arr(i) est un élément, pas un appel
   arrayNames = new Map<string, { auto: boolean; ds?: boolean }>();

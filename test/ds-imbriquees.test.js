@@ -106,3 +106,11 @@ test('le groupe imbriqué entier comme opérande est refusé (CLEAR, DSPLY, %SIZ
   }
   assert.deepEqual(run(`${head}o.inner.a = 'x';\no.inner.n = 9;\nclear o;\ndsply %char(o.inner.n);\n`), ['0']);
 });
+
+test('DS TEMPLATE : sert de modèle à LIKEDS (sous-zone ou DS) et à %SIZE ; usage comme variable refusé', () => {
+  const tpl = 'dcl-ds tpl qualified template;\n  a char(2);\n  n packed(3:0);\nend-ds;\n';
+  assert.deepEqual(run(`${tpl}dcl-ds o qualified;\n  inner likeds(tpl);\nend-ds;\ndcl-ds t likeds(tpl);\nt.a = 'ok';\no.inner.a = 'in';\ndsply t.a;\ndsply o.inner.a;\ndsply %char(%size(tpl));\n`), ['ok', 'in', '4']);
+  assert.throws(() => parse(`${tpl}tpl.a = 'x';`), /TEMPLATE/);
+  assert.throws(() => parse(`${tpl}dsply tpl.a;`), /TEMPLATE/);
+  assert.throws(() => parse(`${tpl}clear tpl;`), /TEMPLATE/);
+});

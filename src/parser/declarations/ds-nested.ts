@@ -75,6 +75,13 @@ export function rememberGroups(p: ParserState, owner: string, fields: GroupField
   }
 }
 
+// Un modèle (TEMPLATE) ne sert qu'à LIKEDS, LIKE et %SIZE (réf. ILE RPG : TEMPLATE)
+export function refuseTemplate(p: ParserState, name: string, token: Token): void {
+  if (!p.templateOk && p.templateDs.has(name.split('.')[0].toLowerCase())) {
+    throw new Error(`${name.toUpperCase()} est une structure de données TEMPLATE : elle ne sert qu'à définir d'autres données (LIKEDS, LIKE, %SIZE), pas de variable (ligne ${token.line})`);
+  }
+}
+
 export function refuseGroup(p: ParserState, name: string, token: Token): void {
   if (p.dsGroups.has(name.toLowerCase())) throw unsupported(`La sous-zone DS imbriquée ${name.toUpperCase()} comme opérande entier (affectation, CLEAR, RESET, %SIZE, paramètre) : seules ses sous-zones sont`, token);
 }

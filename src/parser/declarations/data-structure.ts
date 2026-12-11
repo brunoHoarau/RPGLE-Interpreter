@@ -17,13 +17,14 @@ export function parseDataStructure(p: ParserState): ASTNode {
   const name = nameToken.value;
   p.readOnlyNames.delete(name.toLowerCase());
   p.arrayNames.delete(name.toLowerCase()); // une DS locale masque le tableau global homonyme
-  const dimOut: { dim?: DimNode } = {};
+  const dimOut: { dim?: DimNode; template?: boolean } = {};
   const node = parseDsBody(p, nameToken, name, dimOut);
+  if (dimOut.template) p.templateDs.add(name.toLowerCase());
   if (dimOut.dim) p.arrayNames.set(name.toLowerCase(), { auto: dimOut.dim.auto, ds: true });
   return dimOut.dim ? { ...node, dim: dimOut.dim } as ASTNode : node;
 }
 
-function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode }): ASTNode {
+function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { dim?: DimNode; template?: boolean }): ASTNode {
   let isQualified = false;
   let psdsToken: Token | undefined;
   let like: DsLike | undefined;
@@ -54,6 +55,9 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
       if (based) throw new Error(`BASED indiqué deux fois sur la DS ${name.toUpperCase()} (ligne ${token.line})`);
       based = p.expectName().value.toLowerCase();
       p.expect(TokenType.RPAREN);
+    } else if (word === 'template' && next?.type !== TokenType.LPAREN) {
+      p.advance();
+      dimOut.template = true;
     } else if (word === 'qualified') {
       p.advance();
       isQualified = true;
