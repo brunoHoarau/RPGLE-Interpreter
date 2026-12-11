@@ -167,11 +167,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   if (!isInfds(p, name) && !psdsToken) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
 
   const numeric = (t: string) => ['packed', 'zoned', 'int', 'uns', 'float', 'varchar'].includes(t);
-  if (dtaara && !fields.every(f => f.dataType.typeName === 'char' && f.dataType.length !== undefined)) {
-    throw unsupported(`DTAARA sur la DS ${name.toUpperCase()} : sous-zones non CHAR (seules les DS de zones CHAR sont supportées)`, nameToken);
-  }
-  if (based && !fields.every(f => (f.dataType.typeName === 'char' && f.dataType.length !== undefined) || numeric(f.dataType.typeName))) {
-    throw unsupported(`BASED sur la DS ${name.toUpperCase()} : sous-zones autres que CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT (non supportées)`, nameToken);
+  if ((dtaara || based) && !fields.every(f => (f.dataType.typeName === 'char' && f.dataType.length !== undefined) || numeric(f.dataType.typeName))) {
+    throw unsupported(`${dtaara ? 'DTAARA' : 'BASED'} sur la DS ${name.toUpperCase()} : sous-zones autres que CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT (non supportées)`, nameToken);
   }
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);

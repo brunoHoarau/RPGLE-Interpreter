@@ -75,7 +75,7 @@ function dataAddress(s: InterpreterState, args: ExpressionNode[]): Pointer {
 }
 
 // DS dont les octets sont adressables : DS texte, ou DS ordinaire à sous-zones CHAR / numériques codées (posée alors sur des octets) ; undefined si ce n'est pas une DS
-function dsOf(s: InterpreterState, name: string): TextDs | undefined {
+export function dsOf(s: InterpreterState, name: string): TextDs | undefined {
   const value = s.runtime.getVariable(name);
   const known = textDsOf(value);
   if (known) return known;
