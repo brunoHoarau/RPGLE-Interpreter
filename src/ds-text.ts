@@ -6,7 +6,7 @@ import { DsShape } from './ds-shape';
 import { Pointer, readBytes, writeBytes } from './pointers';
 import { DataTypeNode } from './types';
 import { byteLength, coerce } from './datatypes';
-import { decodeNumber, encodeNumber, isCodableNumeric } from './num-codec';
+import { decodeValue, encodeValue, isCodable } from './num-codec';
 
 export interface TextDs {
   length: number;
@@ -59,13 +59,13 @@ export function createTextDs(shape: DsShape, initial: { [key: string]: any }, de
   return object;
 }
 
-// Sous-zones CHAR ou numériques codées (packed, zoned, int, uns) : la DS peut vivre dans des octets (tas)
+// Sous-zones CHAR, numériques codées ou VARCHAR : la DS peut vivre dans des octets (tas)
 export const isByteBackable = (shape: DsShape): boolean =>
-  shape.fields.length > 0 && shape.fields.every(f => (f.type.typeName === 'char' && f.type.length !== undefined) || isCodableNumeric(f.type));
+  shape.fields.length > 0 && shape.fields.every(f => (f.type.typeName === 'char' && f.type.length !== undefined) || isCodable(f.type));
 
 // Première sous-zone qui empêche de poser la DS sur des octets (undefined si aucune)
 export const firstUnbackable = (shape: DsShape): { name: string; type: DataTypeNode } | undefined =>
-  shape.fields.find(f => !((f.type.typeName === 'char' && f.type.length !== undefined) || isCodableNumeric(f.type)));
+  shape.fields.find(f => !((f.type.typeName === 'char' && f.type.length !== undefined) || isCodable(f.type)));
 
 // Lecture / écriture d'une sous-zone CHAR ou numérique codée dans les octets de sa DS
 function fieldCodec(field: DsShape['fields'][number]) {
@@ -74,8 +74,8 @@ function fieldCodec(field: DsShape['fields'][number]) {
   const label = field.name.toUpperCase();
   const encode = (value: any): string => field.type.typeName === 'char'
     ? String(value ?? '').slice(0, size).padEnd(size, ' ')
-    : encodeNumber(coerce(value ?? 0, field.type, label), field.type);
-  const decode = (bytes: string): any => field.type.typeName === 'char' ? bytes : decodeNumber(bytes, field.type);
+    : encodeValue(coerce(value ?? (field.type.typeName === 'varchar' ? '' : 0), field.type, label), field.type);
+  const decode = (bytes: string): any => field.type.typeName === 'char' ? bytes : decodeValue(bytes, field.type);
   return { at, size, encode, decode };
 }
 

@@ -3,7 +3,7 @@ import { DsShape } from './ds-shape';
 import { dsElementView } from './ds-text';
 import { RpgError, STATUS_ARRAY_INDEX } from './errors';
 import { Pointer, readBytes, writeBytes } from './pointers';
-import { decodeNumber, encodeNumber } from './num-codec';
+import { decodeValue, encodeValue } from './num-codec';
 
 // Tableau déclaré par DIM : valeurs explicitement écrites (values) ; au-delà, un élément fixe vaut `fresh()`.
 // Un tableau fixe a toujours `max` éléments ; un tableau DIM(*AUTO : max) n'a que ceux qui ont été écrits.
@@ -28,7 +28,7 @@ export function readElement(a: ArrayStore, name: string, index: number): any {
   if (a.heap?.shape) return dsElementView(a.heap.shape, () => elementPointer(a.heap!, index), name.toUpperCase());
   if (a.heap) {
     const bytes = readBytes(elementPointer(a.heap, index), a.heap.length, name.toUpperCase());
-    return a.heap.type ? decodeNumber(bytes, a.heap.type) : bytes;
+    return a.heap.type ? decodeValue(bytes, a.heap.type) : bytes;
   }
   return index <= a.values.length ? a.values[index - 1] : a.fresh();
 }
@@ -41,7 +41,7 @@ export function writeElement(a: ArrayStore, name: string, index: number, value: 
     for (const key of Object.keys(view)) if (key in value) view[key] = value[key];
     return;
   }
-  if (a.heap) return writeBytes(elementPointer(a.heap, index), a.heap.length, a.heap.type ? encodeNumber(value, a.heap.type) : String(value), name.toUpperCase());
+  if (a.heap) return writeBytes(elementPointer(a.heap, index), a.heap.length, a.heap.type ? encodeValue(value, a.heap.type) : String(value), name.toUpperCase());
   while (a.values.length < index - 1) a.values.push(a.fresh());
   a.values[index - 1] = value;
 }

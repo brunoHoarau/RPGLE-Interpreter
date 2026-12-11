@@ -68,6 +68,14 @@ test('codec : varchar(n) = préfixe de 2 octets grand-boutiste + n octets', () =
   assert.equal(encodeField(V(6), ''), '\x00\x00      ');
   assert.throws(() => decodeField(V(6), '\x40\x40      '), error => error.status === 115 && /RNX0115/.test(error.message));
   assert.throws(() => encodeField(V(3), 'ABCD'), /ne tient pas/);
-  assert.throws(() => byteSize(V(70000)), /préfixe de 4 octets/);
-  assert.throws(() => byteSize({ ...V(5), decimals: 4 }), /préfixe de 4 octets/);
+});
+
+test('codec : varchar avec préfixe de 4 octets (VARCHAR(n : 4) ou n > 65535), délégué à num-codec', () => {
+  const V = (n, decimals) => ({ type: 'DataType', typeName: 'varchar', length: n, decimals });
+  assert.equal(byteSize(V(5, 4)), 9);
+  assert.equal(byteSize(V(70000)), 70004);
+  assert.equal(encodeField(V(5, 4), 'abc'), '\x00\x00\x00\x03abc  ');
+  assert.equal(decodeField(V(5, 4), '\x00\x00\x00\x02abxyz'), 'ab');
+  assert.throws(() => decodeField(V(5, 4), '\x00\x00\x00\x09abxyz'), error => error.status === 115);
+  assert.throws(() => encodeField(V(3, 4), 'ABCD'), /ne tient pas/);
 });

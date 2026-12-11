@@ -84,8 +84,8 @@ test('élément d\'un tableau numérique : index hors limites (121), octets inva
   assert.throws(() => run(`dcl-s p pointer;\ndcl-s b packed(5:0) based(p) dim(2);\np = %alloc(6);\ndsply %char(b(1));`), /décimal|907/i);
 });
 
-test('refus explicites : tableau BASED varchar ou DIM(*AUTO), %ADDR de tableau varchar', () => {
-  assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b varchar(5) based(p) dim(2);`), NOT_SUPPORTED);
+test('refus explicites : tableau BASED date ou DIM(*AUTO), %ADDR de tableau date', () => {
+  assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b date based(p) dim(2);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b int(10) based(p) dim(*auto : 5);`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-s a varchar(5) dim(2);\ndcl-s p pointer;\np = %addr(a(1));`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s a date dim(2);\ndcl-s p pointer;\np = %addr(a(1));`), NOT_SUPPORTED);
 });

@@ -1,10 +1,12 @@
 // Représentation en mémoire IBM i des zones numériques (réf. ILE RPG, « Formats de données ») : packed, zoned, int, uns, float (IEEE 754).
 // Un octet = un caractère de code 0..255, comme les blocs du tas (pointers.ts).
+// Référence des octets IBM i, dont le zoned (zone F0-F9, signe D0-D9). Les fichiers décrits par programme (files/record-codec.ts) gardent
+// volontairement un zoned en texte lisible : voir l'en-tête de ce fichier avant d'unifier.
 //
 // À vérifier IBM i : l'octet de signe lu est toléré pour A/C/E/F (positif) et B/D (négatif) ; la zone des chiffres non terminaux d'un
 // zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés ; dates, VARCHAR non codés.
 import { DataTypeNode } from './types';
-import { RpgError } from './errors';
+import { RpgError, STATUS_VARYING_LENGTH } from './errors';
 import { byteLength } from './datatypes';
 
 export const STATUS_DECIMAL_DATA = 907;   // RNQ0907 : données décimales invalides
@@ -88,3 +90,31 @@ export function decodeNumber(bytes: string, type: DataTypeNode): number {
     }
   }
 }
+
+// VARCHAR(n) ou VARCHAR(n : 4) : préfixe UNS gros-boutiste de 2 ou 4 octets (longueur courante), puis n octets de données
+export const isCodable = (type: DataTypeNode | undefined): boolean =>
+  isCodableNumeric(type) || (type?.typeName === 'varchar' && type.length !== undefined);
+
+export const varyingPrefix = (type: DataTypeNode): number => (type.decimals === 4 || (type.length ?? 0) > 65535 ? 4 : 2);
+
+function encodeVarying(value: string, type: DataTypeNode): string {
+  const capacity = type.length ?? 0;
+  const text = String(value).slice(0, capacity);
+  let prefix = '';
+  for (let i = varyingPrefix(type) - 1; i >= 0; i--) prefix += String.fromCharCode((text.length >>> (8 * i)) & 0xFF);
+  return prefix + text.padEnd(capacity, ' ');
+}
+
+function decodeVarying(bytes: string, type: DataTypeNode): string {
+  const size = varyingPrefix(type);
+  let length = 0;
+  for (let i = 0; i < size; i++) length = length * 256 + (bytes.charCodeAt(i) & 0xFF);
+  if (length > (type.length ?? 0)) throw new RpgError(STATUS_VARYING_LENGTH, `Longueur ${length} d'une variable VARCHAR(${type.length}) hors limites (RNX0115)`);
+  return bytes.slice(size, size + length);
+}
+
+// Octets d'une valeur de zone numérique ou VARCHAR, et réciproquement
+export const encodeValue = (value: any, type: DataTypeNode): string =>
+  type.typeName === 'varchar' ? encodeVarying(value, type) : encodeNumber(Number(value), type);
+export const decodeValue = (bytes: string, type: DataTypeNode): number | string =>
+  type.typeName === 'varchar' ? decodeVarying(bytes, type) : decodeNumber(bytes, type);
