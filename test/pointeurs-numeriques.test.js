@@ -80,6 +80,16 @@ dsply %char(k);
 `), /décimal|907/i);
 });
 
+test('première affectation à un packed basé sur un bloc neuf (octets x\'00\' invalides) : pas de lecture préalable', () => {
+  assert.deepEqual(run(`
+dcl-s p pointer;
+dcl-s n packed(5:0) based(p);
+p = %alloc(3);
+n = 42;
+dsply %char(n);
+`), ['42']);
+});
+
 test('zone de nombres dans un bloc alloué : parcours par arithmétique de pointeur', () => {
   assert.deepEqual(run(`
 dcl-s p pointer;

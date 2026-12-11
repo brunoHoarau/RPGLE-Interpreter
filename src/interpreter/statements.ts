@@ -20,7 +20,7 @@ export function executeAssignment(s: InterpreterState, node: any): void {
   if (node.target) return assignElement(s, node);
   if (s.runtime.isArray(node.variable) && isTempArray(node.value)) return assignTempArray(s, node.variable, node.value);
   if (s.runtime.isArray(node.variable)) throw s.runtime.wholeArray(node.variable);
-  if (!node.variable.includes('.') && isDataStructure(s.runtime.lookup(node.variable))) return assignDataStructure(s, node);
+  if (!node.variable.includes('.') && s.runtime.isStructure(node.variable)) return assignDataStructure(s, node);
   assignTo(s, node.variable, valueFor(s, node.value, s.runtime.getType(node.variable), node.variable));
 }
 
@@ -51,7 +51,7 @@ function assignRightAdjusted(s: InterpreterState, node: any): void {
 }
 
 export function assignTo(s: InterpreterState, variable: string, value: any): void {
-  if (!variable.includes('.') && isDataStructure(s.runtime.lookup(variable))) throw dataStructureAsValue(s, variable);
+  if (!variable.includes('.') && s.runtime.isStructure(variable)) throw dataStructureAsValue(s, variable);
   // Gestion des structures de données qualifiées
   if (variable.includes('.')) {
       const [dsName, fieldName] = variable.split('.');

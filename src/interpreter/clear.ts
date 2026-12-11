@@ -62,7 +62,7 @@ export function executeClear(s: InterpreterState, node: any): void {
     return;
   }
   checkTarget(s, name, 'CLEAR');
-  if (!name.includes('.') && isDataStructure(runtime.lookup(name))) {
+  if (!name.includes('.') && runtime.isStructure(name)) {
     return shapeOf(s, name).fields.forEach(f => runtime.setField(name, f.name, defaultValue(f.type)));
   }
   const type = runtime.getType(name);
