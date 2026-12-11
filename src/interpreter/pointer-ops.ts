@@ -24,12 +24,13 @@ function basingPointer(s: InterpreterState, variable: string, pointerName: strin
 // Variable CHAR ou DS texte déjà déclarée : ses octets sont désormais ceux du tas, à l'adresse du pointeur
 export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number, isArray = false, type?: DataTypeNode): void {
   const pointer = basingPointer(s, name, pointerName);
-  if (type && isCodableNumeric(type)) {
-    s.runtime.setBased(name, { pointer, length: byteLength(type), type });
+  if (isArray) {
+    const numeric = type && isCodableNumeric(type);
+    s.runtime.array(name).heap = { pointer, length: numeric ? byteLength(type!) : charLength!, ...(numeric ? { type } : {}) };   // éléments contigus à partir du pointeur
     return;
   }
-  if (isArray) {
-    s.runtime.array(name).heap = { pointer, length: charLength! };   // éléments contigus à partir du pointeur
+  if (type && isCodableNumeric(type)) {
+    s.runtime.setBased(name, { pointer, length: byteLength(type), type });
     return;
   }
   if (charLength !== undefined) {
@@ -99,13 +100,15 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
 function arrayAddress(s: InterpreterState, name: string, index: number): Pointer {
   const store = s.runtime.array(name);
   const type = store.type;
-  if (type.typeName !== 'char' || type.length === undefined || s.runtime.isDsArray(name) || store.auto) {
-    throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR de taille fixe sont supportés)`);
+  const numeric = isCodableNumeric(type);
+  if ((type.typeName !== 'char' || type.length === undefined) && !numeric || s.runtime.isDsArray(name) || store.auto) {
+    throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR, PACKED, ZONED, INT, UNS et FLOAT de taille fixe sont supportés)`);
   }
   if (index < 1 || index > store.max) throw outOfRange(name, index);
   if (!store.heap) {
-    const home = new Pointer(new Block(materialize(store).map(v => String(v).padEnd(type.length!)).join('')));
-    store.heap = { pointer: () => home, length: type.length };
+    const size = byteLength(type);
+    const home = new Pointer(new Block(materialize(store).map(v => numeric ? encodeNumber(Number(v), type) : String(v).padEnd(size)).join('')));
+    store.heap = { pointer: () => home, length: size, ...(numeric ? { type } : {}) };
   }
   return elementPointer(store.heap, index);
 }

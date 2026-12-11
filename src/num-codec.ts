@@ -1,8 +1,8 @@
-// Représentation en mémoire IBM i des zones numériques (réf. ILE RPG, « Formats de données ») : packed, zoned, int, uns.
+// Représentation en mémoire IBM i des zones numériques (réf. ILE RPG, « Formats de données ») : packed, zoned, int, uns, float (IEEE 754).
 // Un octet = un caractère de code 0..255, comme les blocs du tas (pointers.ts).
 //
 // À vérifier IBM i : l'octet de signe lu est toléré pour A/C/E/F (positif) et B/D (négatif) ; la zone des chiffres non terminaux d'un
-// zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés ; flottants, dates, VARCHAR non codés.
+// zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés ; dates, VARCHAR non codés.
 import { DataTypeNode } from './types';
 import { RpgError } from './errors';
 import { byteLength } from './datatypes';
@@ -10,7 +10,7 @@ import { byteLength } from './datatypes';
 export const STATUS_DECIMAL_DATA = 907;   // RNQ0907 : données décimales invalides
 
 export const isCodableNumeric = (type: DataTypeNode | undefined): boolean =>
-  type !== undefined && ['packed', 'zoned', 'int', 'uns'].includes(type.typeName);
+  type !== undefined && ['packed', 'zoned', 'int', 'uns', 'float'].includes(type.typeName);
 
 const decimalError = (type: DataTypeNode, bytes: string): RpgError =>
   new RpgError(STATUS_DECIMAL_DATA, `Données décimales invalides pour ${type.typeName.toUpperCase()}(${type.length}${type.decimals ? ':' + type.decimals : ''}) : X'${[...bytes].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').toUpperCase()}' (statut 00907)`);
@@ -32,6 +32,11 @@ export function encodeNumber(value: number, type: DataTypeNode): string {
     case 'zoned': {
       const text = digitsOf(value, type, digits);
       return [...text].map((c, i) => String.fromCharCode((i === digits - 1 && value < 0 ? 0xD0 : 0xF0) | Number(c))).join('');
+    }
+    case 'float': {   // IEEE 754 gros-boutiste, 4 ou 8 octets
+      const buffer = Buffer.alloc(size);
+      if (size === 4) buffer.writeFloatBE(value); else buffer.writeDoubleBE(value);
+      return buffer.toString('latin1');
     }
     default: {   // int, uns : gros-boutiste, complément à deux
       let n = BigInt(Math.trunc(value));
@@ -70,6 +75,10 @@ export function decodeNumber(bytes: string, type: DataTypeNode): number {
       }
       const zone = code(size - 1) >> 4;
       return (zone === 0xB || zone === 0xD ? -1 : 1) * Number(digits) / 10 ** decimals;
+    }
+    case 'float': {
+      const buffer = Buffer.from(bytes, 'latin1');
+      return size === 4 ? buffer.readFloatBE(0) : buffer.readDoubleBE(0);
     }
     default: {
       let n = 0n;

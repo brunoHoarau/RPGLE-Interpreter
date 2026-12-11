@@ -1,6 +1,7 @@
 import { DataTypeNode } from './types';
 import { NotSupportedError, RpgError, STATUS_ARRAY_INDEX } from './errors';
 import { Pointer, readBytes, writeBytes } from './pointers';
+import { decodeNumber, encodeNumber } from './num-codec';
 
 // Tableau déclaré par DIM : valeurs explicitement écrites (values) ; au-delà, un élément fixe vaut `fresh()`.
 // Un tableau fixe a toujours `max` éléments ; un tableau DIM(*AUTO : max) n'a que ceux qui ont été écrits.
@@ -9,7 +10,7 @@ export interface ArrayStore {
   max: number;
   auto: boolean;
   type: DataTypeNode;
-  heap?: { pointer(): Pointer; length: number };   // tableau CHAR(length) dont les éléments, contigus, vivent dans le tas (BASED, %ADDR) ; values est alors inutilisé
+  heap?: { pointer(): Pointer; length: number; type?: DataTypeNode };   // éléments contigus de `length` octets dans le tas (BASED, %ADDR) ; type : zone numérique codée, absent pour CHAR ; values est alors inutilisé
   fresh: () => any; // valeur initiale d'un élément (une copie neuve pour un élément de DS)
 }
 
@@ -22,14 +23,17 @@ export function outOfRange(name: string, index: number): RpgError {
 // Lecture : 1..%ELEM
 export function readElement(a: ArrayStore, name: string, index: number): any {
   if (index < 1 || index > elementCount(a)) throw outOfRange(name, index);
-  if (a.heap) return readBytes(elementPointer(a.heap, index), a.heap.length, name.toUpperCase());
+  if (a.heap) {
+    const bytes = readBytes(elementPointer(a.heap, index), a.heap.length, name.toUpperCase());
+    return a.heap.type ? decodeNumber(bytes, a.heap.type) : bytes;
+  }
   return index <= a.values.length ? a.values[index - 1] : a.fresh();
 }
 
 // Écriture : 1..DIM ; un tableau *AUTO s'étend jusqu'à l'index (éléments intermédiaires à leur valeur initiale)
 export function writeElement(a: ArrayStore, name: string, index: number, value: any): void {
   if (index < 1 || index > a.max) throw outOfRange(name, index);
-  if (a.heap) return writeBytes(elementPointer(a.heap, index), a.heap.length, String(value), name.toUpperCase());
+  if (a.heap) return writeBytes(elementPointer(a.heap, index), a.heap.length, a.heap.type ? encodeNumber(value, a.heap.type) : String(value), name.toUpperCase());
   while (a.values.length < index - 1) a.values.push(a.fresh());
   a.values[index - 1] = value;
 }
