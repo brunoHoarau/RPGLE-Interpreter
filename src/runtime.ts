@@ -165,7 +165,10 @@ export class Runtime {
   // Variable CHAR de la portée courante dont la valeur vit dans le tas (BASED, %ADDR)
   setBased(name: string, view: BasedView): void { (this.resolve(name)?.scope ?? this.currentScope).based.set(name.toLowerCase(), view); }
   // Le nom désigne une structure de données (sans décoder une zone numérique basée, dont les octets peuvent être invalides)
-  isStructure(name: string): boolean { return !this.basedView(name)?.type && isDataStructure(this.lookup(name)); }
+  isStructure(name: string): boolean {
+    if (this.resolve(name)?.dsName) return false;   // sous-zone d'une DS non qualifiée : jamais une DS, et sa lecture décoderait des octets peut-être invalides
+    return !this.basedView(name)?.type && isDataStructure(this.lookup(name));
+  }
   basedView(name: string): BasedView | undefined { return this.resolve(name)?.scope.based.get(name.toLowerCase()); }
 
   // Tableau DIM : max éléments, ou *AUTO jusqu'à max ; fresh() donne la valeur initiale d'un élément
@@ -267,7 +270,9 @@ export class Runtime {
   }
 
   setField(dsName: string, field: string, value: any): void {
-    this.getField(dsName, field); // Vérifie que le champ existe
+    // Vérifie que le champ existe, sans le lire (une sous-zone numérique d'une DS dans le tas peut contenir des octets invalides)
+    const ds = this.getVariable(dsName);
+    if (typeof ds !== 'object' || ds === null || !(field.toLowerCase() in ds)) throw new Error(`Champ '${field}' non trouvé dans '${dsName}'`);
     this.getVariable(dsName)[field.toLowerCase()] = coerce(value, this.getType(`${dsName}.${field}`), `${dsName}.${field}`);
   }
 

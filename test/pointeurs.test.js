@@ -201,7 +201,7 @@ test('refus explicites', () => {
   assert.throws(() => run(`dcl-s p pointer; p = 'abc';`), /incompatible|Affectation/i);
   assert.throws(() => run(`dcl-s v char(3) based(zz);`), /ZZ/);
   assert.throws(() => run(`dcl-s n char(3); dcl-s v char(3) based(n);`), /pointeur/i);
-  assert.throws(() => parse(`dcl-ds d based(p); n packed(5:0); end-ds;`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-ds d based(p); f float(8); end-ds;`), NOT_SUPPORTED);
 });
 
 test('arithmétique : p + n, p - n, p += n, p -= n', () => {
