@@ -118,6 +118,8 @@ export interface PrototypeNode {
   name: string;
   kind: 'program' | 'procedure';
   externalName: string;          // Nom du programme / de la procédure appelé
+  explicitName?: boolean;        // EXTPROC('nom') ou EXTPGM('nom') littéral (sinon : nom du prototype)
+  externalPointer?: string;      // EXTPROC(pointeur) : variable POINTER(*PROC) désignant la procédure à l'appel
   returnType?: DataTypeNode;
   parameters: ParameterNode[];
 }

@@ -17,6 +17,7 @@ import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 import { rememberParameter } from './reset';
 import { declareLocalFile, bindFileParameter } from './files/declare';
 import { checkFileChanges } from './files/changes';
+import { callThroughPointer } from './proc-pointers';
 
 // Appelle une procédure utilisateur, sinon une procédure du runtime.
 // Les arguments restent des expressions : un paramètre passé par référence
@@ -215,6 +216,7 @@ export function checkArgumentCount(s: InterpreterState, name: string, params: Pa
 // Appel d'un programme (EXTPGM) ou d'une procédure externe, simulé par le bouchon
 // de context/programs.json. Sans bouchon : erreur 00211, comme un programme introuvable.
 export function callExternal(s: InterpreterState, proto: PrototypeNode, argExprs: ExpressionNode[]): any {
+  if (proto.externalPointer) return callThroughPointer(s, proto, argExprs);
   const target = proto.externalName.toUpperCase();
   const what = proto.kind === 'program' ? 'Programme' : 'Procédure externe';
   refuseDsParameters(proto.name, proto.parameters);

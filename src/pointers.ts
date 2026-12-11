@@ -3,7 +3,7 @@
 //
 // À vérifier IBM i : %ALLOC ne garantit pas le contenu (ici octets x'00') ; DEALLOC sans (N) laisse le pointeur sur
 // la zone libérée (tout accès est alors refusé) ; %REALLOC d'un pointeur non situé en début de bloc (426).
-// NON IMPLÉMENTÉ : POINTER(*PROC) et %PADDR ; dans le tas : DS imbriquées, dates, DIM(*AUTO) (num-codec.ts : packed, zoned, int, uns, float)
+// NON IMPLÉMENTÉ : dans le tas : DS imbriquées, dates, DIM(*AUTO) (num-codec.ts : packed, zoned, int, uns, float)
 import { RpgError } from './errors';
 
 export const STATUS_ALLOC_RANGE = 425;     // RNX0425 : longueur demandée hors limites
@@ -20,9 +20,16 @@ export class Pointer {
   constructor(readonly block: Block | null, readonly offset = 0) {}
 }
 
+// POINTER(*PROC) : désigne un point d'entrée par son nom (interpreter/proc-pointers.ts), jamais une adresse de données
+export class ProcPointer extends Pointer {
+  constructor(readonly entry: string) { super(null); }
+}
+
 export const NULL_POINTER = new Pointer(null);
 export const isPointer = (value: any): value is Pointer => value instanceof Pointer;
-export const samePointer = (a: Pointer, b: Pointer): boolean => a.block === b.block && a.offset === b.offset;
+export const samePointer = (a: Pointer, b: Pointer): boolean => a instanceof ProcPointer || b instanceof ProcPointer
+  ? a instanceof ProcPointer && b instanceof ProcPointer && a.entry === b.entry
+  : a.block === b.block && a.offset === b.offset;
 
 export function allocate(size: number): Pointer {
   if (!Number.isInteger(size) || size < 1 || size > MAX_ALLOC) {

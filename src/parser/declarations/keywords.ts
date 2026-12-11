@@ -103,7 +103,14 @@ export function parseDataType(p: ParserState): any {
   }
   p.advance();
   const typeName = typeToken.value;
-  if (typeToken.type === TokenType.POINTER && p.check(TokenType.LPAREN)) throw unsupported(`POINTER(${p.peekNext()?.value.toUpperCase()}) : seul le pointeur de données est supporté, le type`, typeToken);
+  if (typeToken.type === TokenType.POINTER && p.check(TokenType.LPAREN)) {
+    const argument = p.peekNext();
+    if (argument?.type !== TokenType.SPECIAL_VALUE || argument.value.toLowerCase() !== '*proc') throw unsupported(`POINTER(${argument?.value.toUpperCase()}) : seuls POINTER et POINTER(*PROC) sont supportés, le type`, typeToken);
+    p.advance();
+    p.advance();
+    p.expect(TokenType.RPAREN);
+    return { type: 'DataType', typeName, format: '*proc' };
+  }
   if (isDateTimeType(typeName)) return parseDateTimeType(p, typeName);
   let length: number | undefined;
   let decimals: number | undefined;

@@ -204,6 +204,7 @@ export const BUILTINS: { [name: string]: Builtin } = {
   '%diff': (_, a: any, b: any, unit: string) => diff(a, b, unit),
   '%subdt': (_, value: any, unit: string) => subdtBuiltin(value, unit),
   '%len': (_, str: any) => String(str).length,
+  '%paddr': () => { throw new NotSupportedError('%PADDR hors évaluation'); }, // évalué dans interpreter/proc-pointers.ts
   '%addr': () => { throw new NotSupportedError('%ADDR hors évaluation'); }, // évalué dans interpreter/pointer-ops.ts
   '%alloc': (_, size: any) => allocate(size),
   '%realloc': (_, pointer: any, size: any) => reallocate(pointer, size),

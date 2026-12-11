@@ -2,10 +2,10 @@
 //
 // À vérifier IBM i : la valeur de statut 00413 n'est pas utilisée (IN/OUT en erreur d'accès non simulable).
 // NON IMPLÉMENTÉ : verrou pris par un autre programme (statuts 431/432) ; DTAARA(*VAR : nom) en format fixe ; *CURLIB refusé par IBM mais non contrôlé ;
-// *PDA ; DS DTAARA avec sous-zones non CHAR ; *DTAARA DEFINE (format fixe) ; création de la data area par OUT (elle doit exister dans le contexte, sauf DS *AUTO créée à blanc).
+// *PDA ; DS DTAARA avec sous-zones date ou DS imbriquée ; *DTAARA DEFINE (format fixe) ; création de la data area par OUT (elle doit exister dans le contexte, sauf DS *AUTO créée à blanc).
 import { DataAreaInfo, DataAreaOperationNode, DataTypeNode } from '../types';
 import { RpgError } from '../errors';
-import { textDsOf } from '../ds-text';
+import { dsOf } from './pointer-ops';
 import { InterpreterState } from './state';
 
 export interface DataAreaState extends DataAreaInfo {
@@ -25,7 +25,7 @@ export function declareDataArea(s: InterpreterState, variable: string, info: Dat
   s.dataAreas.set(variable.toLowerCase(), area);
   if (!info.auto) return;
   // DS *AUTO : lue et verrouillée à l'initialisation ; absente, elle est créée à blanc
-  if (!(info.name in areasOf(s))) areasOf(s)[info.name] = ' '.repeat(textDsOf(s.runtime.getVariable(variable))!.length);
+  if (!(info.name in areasOf(s))) areasOf(s)[info.name] = ' '.repeat(dsOf(s, variable)!.length);
   retrieve(s, area);
   area.locked = true;
 }
@@ -36,7 +36,7 @@ function retrieve(s: InterpreterState, area: DataAreaState): void {
   const label = `Data area ${area.name} (variable ${area.variable.toUpperCase()})`;
   if (value === undefined) throw new RpgError(STATUS_AREA_NOT_FOUND, `${label} introuvable dans le contexte (dataAreas) (statut 00401)`);
   const mismatch = (why: string) => new RpgError(STATUS_AREA_MISMATCH, `${label} : ${why} (statut 00411)`);
-  const ds = area.type ? undefined : textDsOf(s.runtime.getVariable(area.variable))!;
+  const ds = area.type ? undefined : dsOf(s, area.variable)!;
   if (ds || area.type!.typeName === 'char') {
     const length = ds ? ds.length : area.type!.length ?? 1;
     if (typeof value !== 'string') throw mismatch('un texte est attendu');
@@ -49,7 +49,7 @@ function retrieve(s: InterpreterState, area: DataAreaState): void {
 }
 
 function store(s: InterpreterState, area: DataAreaState): void {
-  const ds = area.type ? undefined : textDsOf(s.runtime.getVariable(area.variable))!;
+  const ds = area.type ? undefined : dsOf(s, area.variable)!;
   areasOf(s)[area.name] = ds ? ds.text() : s.runtime.getVariable(area.variable);
 }
 

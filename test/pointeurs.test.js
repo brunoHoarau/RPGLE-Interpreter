@@ -194,7 +194,7 @@ endif;
 test('refus explicites', () => {
   assert.throws(() => run(`dcl-s p pointer; dcl-s q pointer; p = p * q;`), NOT_SUPPORTED);
   assert.throws(() => run(`dcl-s p pointer; dsply p;`), /pointeur|incompatible/i);
-  assert.throws(() => parse(`dcl-s p pointer(*proc);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer(*other);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer; dcl-s n date based(p);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer; dcl-s v char(3) based(p) inz('a');`), /INZ/);
   assert.throws(() => run(`dcl-s n date; dcl-s p pointer; p = %addr(n);`), NOT_SUPPORTED);

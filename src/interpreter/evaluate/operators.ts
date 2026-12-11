@@ -1,4 +1,4 @@
-import { Pointer, isPointer, samePointer } from '../../pointers';
+import { Pointer, ProcPointer, isPointer, samePointer } from '../../pointers';
 import { ExpressionNode } from '../../types';
 import { describeValue } from '../../datatypes';
 import { RpgError, STATUS_DIVIDE_BY_ZERO, NotSupportedError, incompatibleTypes } from '../../errors';
@@ -116,12 +116,15 @@ export function applyOperator(op: string, left: any, right: any): any {
 function pointerOperation(op: string, left: any, right: any): any {
   const refuse = () => incompatibleTypes(`Opérateur ${op.toUpperCase()} entre ${describeValue(left)} et ${describeValue(right)}`);
   if (isPointer(left) && isPointer(right)) {
+    // Un pointeur de procédure ne se compare qu'à un pointeur de procédure ou à *NULL (%PADDR : « compared with and assigned to only items of type procedure pointer »)
+    if ((left instanceof ProcPointer) !== (right instanceof ProcPointer) && (left.block || right.block)) throw refuse();
     if (op === '=' || op === '<>') return samePointer(left, right) === (op === '=');
     if (!['-', '<', '<=', '>', '>='].includes(op)) throw new NotSupportedError(`Opérateur ${op.toUpperCase()} sur des pointeurs`);
     if (left.block !== right.block || !left.block) throw new Error(`Opérateur ${op.toUpperCase()} entre deux pointeurs de zones différentes (ou *NULL) : seuls des pointeurs d'une même zone allouée se comparent et se soustraient`);
     return op === '-' ? left.offset - right.offset : COMPARISONS[op](compare(left.offset, right.offset));
   }
   const pointer = isPointer(left) ? left : right;
+  if (pointer instanceof ProcPointer) throw new Error(`Opérateur ${op.toUpperCase()} sur un pointeur de procédure : seuls = et <> sont permis`);
   const other = isPointer(left) ? right : left;
   if ((op === '+' && typeof other === 'number') || (op === '-' && isPointer(left) && typeof other === 'number')) {
     if (!Number.isInteger(other)) throw new Error(`Opérateur ${op.toUpperCase()} sur un pointeur : un nombre entier d'octets est attendu, reçu ${other}`);

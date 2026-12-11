@@ -211,12 +211,55 @@ test('DTAARA : type non supporté, sous-zone, *PDA : refusés', () => {
   assert.throws(() => parse(`dcl-s v char(3) dtaara(*pda);`), NOT_SUPPORTED);
 });
 
-test('DS DTAARA avec une sous-zone non caractère : refusée à l\'exécution', () => {
-  assert.throws(() => run(`
-dcl-ds d dtaara(*auto);
+test('DS DTAARA à sous-zones packed, zoned, int, varchar : lecture par IN, octets IBM i', () => {
+  assert.deepEqual(run(`
+dcl-ds d dtaara('D');
+  code char(2);
   n packed(5:0);
+  w int(5);
+  z zoned(3:0);
 end-ds;
-`, ctx({ D: '00000' })), NOT_SUPPORTED);
+in d;
+dsply code;
+dsply %char(n);
+dsply %char(w);
+dsply %char(z);
+`, ctx({ D: 'AB\x01\x23\x4F\x01\x02\xF1\xF2\xD3' })), ['AB', '1234', '258', '-123']);
+});
+
+test('DS DTAARA à sous-zones numériques : IN *LOCK puis OUT écrit les octets dans le contexte', () => {
+  const context = ctx({ D: 'AB\x00\x00\x0F\x00\x00' });
+  run(`
+dcl-ds d dtaara('D');
+  code char(2);
+  n packed(5:0);
+  w int(5);
+end-ds;
+in *lock d;
+n = 99;
+w = 258;
+out d;
+`, context);
+  assert.equal(context.dataAreas.D, 'AB\x00\x09\x9F\x01\x02');
+});
+
+test('DS DTAARA(*AUTO) à sous-zone numérique : lue à l\'initialisation, écrite en fin de programme avec LR', () => {
+  const context = ctx({ INFO: 'ZZ\x00\x00\x5F' });
+  assert.deepEqual(run(`
+dcl-ds info dtaara(*auto);
+  code char(2);
+  qty packed(5:0);
+end-ds;
+dsply %char(qty);
+qty = 42;
+*inlr = *on;
+`, context), ['5']);
+  assert.equal(context.dataAreas.INFO, 'ZZ\x00\x04\x2F');
+});
+
+test('DS DTAARA à sous-zone numérique : longueur différente de la data area : erreur 411 ; date refusée', () => {
+  assert.throws(() => run(`dcl-ds d dtaara('D');\n  n packed(5:0);\nend-ds;\nin d;`, ctx({ D: 'xx' })), /411|caractères/);
+  assert.throws(() => parse(`dcl-ds d dtaara('D');\n  f date;\nend-ds;`), NOT_SUPPORTED);
 });
 
 test('dataareas.json : chargé depuis le dossier de contexte', () => {

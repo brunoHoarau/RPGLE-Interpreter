@@ -17,6 +17,7 @@ function basingPointer(s: InterpreterState, variable: string, pointerName: strin
   const name = pointerName.toUpperCase();
   if (!s.runtime.hasVariable(pointerName)) throw new Error(`BASED(${name}) de ${variable.toUpperCase()} : ${name} n'est pas déclaré`);
   if (s.runtime.getType(pointerName)?.typeName !== 'pointer') throw new Error(`BASED(${name}) de ${variable.toUpperCase()} : ${name} n'est pas un pointeur (type POINTER attendu)`);
+  if (s.runtime.getType(pointerName)?.format === '*proc') throw new Error(`BASED(${name}) de ${variable.toUpperCase()} : ${name} est un pointeur de procédure, un pointeur de données est attendu`);
   // Déclarée dans la section principale, la variable basée suit le pointeur global même vue d'une procédure
   return s.runtime.callDepth === 0 ? () => s.runtime.getGlobal(pointerName) : () => s.runtime.getVariable(pointerName);
 }
@@ -75,7 +76,7 @@ function dataAddress(s: InterpreterState, args: ExpressionNode[]): Pointer {
 }
 
 // DS dont les octets sont adressables : DS texte, ou DS ordinaire à sous-zones CHAR / numériques codées (posée alors sur des octets) ; undefined si ce n'est pas une DS
-function dsOf(s: InterpreterState, name: string): TextDs | undefined {
+export function dsOf(s: InterpreterState, name: string): TextDs | undefined {
   const value = s.runtime.getVariable(name);
   const known = textDsOf(value);
   if (known) return known;
