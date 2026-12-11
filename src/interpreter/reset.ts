@@ -4,6 +4,7 @@ import { elementTarget } from './evaluate/element';
 import { assignTo } from './statements';
 import { shapeOf, checkTarget } from './clear';
 import { InterpreterState } from './state';
+import { assertInValues } from '../arrays';
 import { subarrRange } from './array-ops';
 
 // Valeurs de RESET : celles de fin d'initialisation (INZ, puis *INZSR) pour le programme principal,
@@ -19,7 +20,7 @@ const scopeKey = (s: InterpreterState): string =>
   s.runtime.callDepth === 0 ? '' : s.runtime.getCallStack().slice(-1)[0].toLowerCase();
 
 function current(s: InterpreterState, name: string): any {
-  return s.runtime.isArray(name) ? s.runtime.array(name).values.map(copy) : copy(s.runtime.lookup(name));
+  return s.runtime.isArray(name) ? (assertInValues(s.runtime.array(name)), s.runtime.array(name).values.map(copy)) : copy(s.runtime.lookup(name));
 }
 
 function snapshots(s: InterpreterState, key: string): Map<string, any> {

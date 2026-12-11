@@ -1,6 +1,7 @@
 import { Token, TokenType } from './types';
 import { CopyOptions, compileDirective } from './copybooks';
 import { splitCtdata, CtdataSections } from './ctdata';
+import { KEYWORDS } from './lexer-keywords';
 export type LexerOptions = CopyOptions;
 
 export class Lexer {
@@ -122,6 +123,8 @@ export class Lexer {
         this.readBuiltin();
       } else if (char === '*') {
         this.readSpecialValue();
+      } else if (/x/i.test(char) && this.peek(1) === "'") {
+        this.readHexLiteral();
       } else if (/[dtz]/i.test(char) && this.peek(1) === "'") {
         // Littéraux D'2026-10-04', T'13.45.00', Z'2026-10-04-13.45.00.000000'
         this.readDateTimeLiteral(char.toLowerCase() as 'd' | 't' | 'z');
@@ -186,6 +189,19 @@ export class Lexer {
 
     this.advance(); // Skip closing quote
     this.addToken(TokenType.STRING, value);
+  }
+
+  // X'C1F2' : chaque paire de chiffres hexadécimaux est un octet (un caractère de code 0..255) ; nombre pair de chiffres exigé
+  private readHexLiteral() {
+    const line = this.line;
+    this.advance(); // X ; readString lit le texte entre apostrophes
+    this.readString("'");
+    const token = this.tokens[this.tokens.length - 1];
+    if (token.value.length === 0 || token.value.length % 2 !== 0 || !/^[0-9A-Fa-f]+$/.test(token.value)) {
+      throw new Error(`Littéral hexadécimal X'${token.value}' invalide à la ligne ${line} : un nombre pair (non nul) de chiffres hexadécimaux 0-9, A-F est attendu`);
+    }
+    token.value = token.value.replace(/../g, pair => String.fromCharCode(parseInt(pair, 16)));
+    token.hex = true;
   }
 
   private readDateTimeLiteral(letter: 'd' | 't' | 'z') {
@@ -271,76 +287,7 @@ export class Lexer {
   ]);
 
   private getKeywordType(keyword: string): TokenType | null {
-    const keywords: { [key: string]: TokenType } = {
-      'ctl-opt': TokenType.CTL_OPT,
-      'dcl-s': TokenType.DCL_S,
-      'dcl-c': TokenType.DCL_C,
-      'dcl-ds': TokenType.DCL_DS,
-      'dcl-f': TokenType.DCL_F,
-      'dcl-proc': TokenType.DCL_PROC,
-      'dcl-pi': TokenType.DCL_PI,
-      'dcl-pr': TokenType.DCL_PR,
-      'end-ds': TokenType.END_DS,
-      'end-pi': TokenType.END_PI,
-      'end-pr': TokenType.END_PR,
-      'end-proc': TokenType.END_PROC,
-      'endif': TokenType.ENDIF,
-      'endsl': TokenType.ENDSL,
-      'enddo': TokenType.ENDDO,
-      'endfor': TokenType.ENDFOR,
-      'endmon': TokenType.ENDMON,
-      'if': TokenType.IF,
-      'elseif': TokenType.ELSEIF,
-      'else': TokenType.ELSE,
-      'select': TokenType.SELECT,
-      'when': TokenType.WHEN,
-      'other': TokenType.OTHER,
-      'dow': TokenType.DOW,
-      'dou': TokenType.DOU,
-      'for': TokenType.FOR,
-      'for-each': TokenType.FOR_EACH,
-      'to': TokenType.TO,
-      'downto': TokenType.DOWNTO,
-      'by': TokenType.BY,
-      'monitor': TokenType.MONITOR,
-      'on-error': TokenType.ON_ERROR,
-      'return': TokenType.RETURN,
-      'leave': TokenType.LEAVE,
-      'iter': TokenType.ITER,
-      'and': TokenType.AND,
-      'or': TokenType.OR,
-      'not': TokenType.NOT,
-      'char': TokenType.CHAR,
-      'varchar': TokenType.VARCHAR,
-      'packed': TokenType.PACKED,
-      'zoned': TokenType.ZONED,
-      'float': TokenType.FLOAT,
-      'int': TokenType.INT,
-      'uns': TokenType.UNS,
-      'date': TokenType.DATE,
-      'time': TokenType.TIME,
-      'timestamp': TokenType.TIMESTAMP,
-      'ind': TokenType.IND,
-      'pointer': TokenType.POINTER,
-      'setll': TokenType.SETLL,
-      'read': TokenType.READ,
-      'reade': TokenType.READE,
-      'readp': TokenType.READP,
-      'readpe': TokenType.READPE,
-      'setgt': TokenType.SETGT,
-      'open': TokenType.OPEN,
-      'close': TokenType.CLOSE,
-      'chain': TokenType.CHAIN,
-      'update': TokenType.UPDATE,
-      'delete': TokenType.DELETE,
-      'write': TokenType.WRITE,
-      'exfmt': TokenType.EXFMT,
-      'readc': TokenType.READC,
-      'exec': TokenType.EXEC_SQL,
-      'dsply': TokenType.DSPLY,
-    };
-
-    return keywords[keyword] || null;
+    return KEYWORDS[keyword] || null;
   }
 
   // Le caractère courant est le premier non blanc de sa ligne

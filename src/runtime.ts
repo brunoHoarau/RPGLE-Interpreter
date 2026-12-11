@@ -158,7 +158,7 @@ export class Runtime {
     const scope = resolved?.scope ?? this.currentScope;
     if (scope.arrays.has(key)) throw this.wholeArray(name);
     const view = scope.based.get(key);
-    if (view) return writeBased(view, name, String(coerce(value, scope.types.get(key), name)));
+    if (view) return writeBased(view, name, coerce(value, scope.types.get(key), name));
     scope.variables.set(key, coerce(value, scope.types.get(key), name));
   }
 

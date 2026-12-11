@@ -20,6 +20,9 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
         p.advance();
         initialValue = parseDateTimeSpecial(p, inzSpecials(p, dataType), TokenType.RPAREN) ?? parseExpression(p);
         p.expect(TokenType.RPAREN);
+        if (initialValue?.hex && ['packed', 'zoned', 'int', 'uns', 'float'].includes(dataType.typeName)) {
+          throw unsupported(`INZ(X'..') sur une zone ${dataType.typeName.toUpperCase()} (littéral hexadécimal traité comme un nombre non signé)`, token);
+        }
       }
     } else if (dimOut && token.type === TokenType.IDENTIFIER && token.value.toLowerCase() === 'dim' && p.peekNext()?.type === TokenType.LPAREN) {
       p.advance();

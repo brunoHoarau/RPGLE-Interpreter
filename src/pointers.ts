@@ -3,7 +3,7 @@
 //
 // À vérifier IBM i : %ALLOC ne garantit pas le contenu (ici octets x'00') ; DEALLOC sans (N) laisse le pointeur sur
 // la zone libérée (tout accès est alors refusé) ; %REALLOC d'un pointeur non situé en début de bloc (426).
-// NON IMPLÉMENTÉ : POINTER(*PROC) et %PADDR, %ADDR d'un champ non CHAR, d'un élément de tableau.
+// NON IMPLÉMENTÉ : POINTER(*PROC) et %PADDR ; dans le tas : tableaux numériques et de DS, DS à sous-zones numériques, VARCHAR (*DATA), float, dates, DIM(*AUTO) (num-codec.ts : packed, zoned, int, uns)
 import { RpgError } from './errors';
 
 export const STATUS_ALLOC_RANGE = 425;     // RNX0425 : longueur demandée hors limites

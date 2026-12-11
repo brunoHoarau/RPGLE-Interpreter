@@ -39,7 +39,7 @@ export function executeVariableDeclaration(s: InterpreterState, node: any): void
   }
   if (!node.based) rememberInitial(s, [node.name]);   // variable basée : pas de valeur de RESET (octets dans le tas)
   if (node.dtaara) declareDataArea(s, node.name, node.dtaara, node.dataType);
-  if (node.based) declareBased(s, node.name, node.based, node.dataType.length ?? 1);
+  if (node.based) declareBased(s, node.name, node.based, node.dataType.length ?? 1, node.dim !== undefined, node.dataType);
 }
 
 // Valeur de INZ ; INZ(*SYS) et INZ(*JOB) lisent l'horloge (*JOB : date du jour, faute de travail IBM i)

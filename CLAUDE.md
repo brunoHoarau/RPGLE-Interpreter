@@ -16,7 +16,7 @@ source → src/lexer.ts → src/parser/ (AST, types dans src/types.ts) → src/i
 
 | Dossier / fichier | Rôle |
 |---|---|
-| `src/lexer.ts` | Tokens ; mots-clés dans la table vers la ligne 290 (`'dsply': TokenType.DSPLY`) |
+| `src/lexer.ts`, `src/lexer-keywords.ts` | Tokens, littéraux (dont X'..') ; table des mots-clés dans `lexer-keywords.ts` (`'dsply': TokenType.DSPLY`) |
 | `src/types.ts` | Types de tokens et nœuds de l'AST (`XxxNode`) |
 | `src/parser/index.ts` | `Parser.parse()` : aiguillage des déclarations de premier niveau |
 | `src/parser/state.ts` | `ParserState` : curseur (check/peek/advance/expect) et noms connus |
