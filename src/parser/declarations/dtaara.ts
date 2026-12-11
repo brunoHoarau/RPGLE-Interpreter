@@ -33,10 +33,15 @@ export function parseDtaara(p: ParserState, varName: string, dataType: DataTypeN
     else if (arg.type === TokenType.IDENTIFIER && p.constants.get(word)?.valueType === 'string') {
       info.name = externalName(String(p.constants.get(word)!.value));
       named = true;
-    } else throw unsupported(`DTAARA(${arg.value.toUpperCase()}) : le nom doit être un littéral ou une constante nommée`, arg);
+    } else if (arg.type === TokenType.IDENTIFIER) {
+      info.nameVar = word;   // free form : nom non quoté = variable (ou constante) qui contient le nom de la data area
+      info.name = '';
+      named = true;
+    } else throw unsupported(`DTAARA(${arg.value.toUpperCase()}) : le nom doit être un littéral, une constante nommée ou une variable`, arg);
     if (p.check(TokenType.COLON)) p.advance();
   }
   p.expect(TokenType.RPAREN);
+  if (info.nameVar && info.auto) throw unsupported(`DTAARA(variable) avec *AUTO sur ${varName.toUpperCase()} (la data area est lue à l'initialisation)`, token as any);
   if (isDs && !info.auto) info.usrctl = true;   // sans *AUTO, *USRCTL par défaut
   if (!isDs) info.usrctl = true;
   return info;

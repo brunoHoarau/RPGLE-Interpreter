@@ -32,6 +32,7 @@ export interface DataAreaInfo {
   name: string;
   auto: boolean;     // DS DTAARA(*AUTO) : lue à l'initialisation, écrite en fin de programme avec LR
   usrctl: boolean;   // utilisable avec IN, OUT et UNLOCK
+  nameVar?: string;  // DTAARA(variable) : variable (minuscules) qui contient le nom, lue à chaque IN non verrouillé ; name est alors le dernier nom résolu
 }
 
 // IN / OUT / UNLOCK sur une data area ; area : variable en minuscules, ou '*dtaara' (toutes celles du programme)
