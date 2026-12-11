@@ -3,6 +3,9 @@
 // (INZ) sont écrites à la position de chaque sous-zone, dans l'ordre de déclaration ; les octets hors sous-zone restent
 // des blancs. Des sous-zones peuvent se recouvrir (POS, OVERLAY) : elles partagent alors les mêmes octets.
 import { DsShape } from './ds-shape';
+import { DataTypeNode } from './types';
+import { byteLength, coerce } from './datatypes';
+import { decodeNumber, encodeNumber, isCodableNumeric } from './num-codec';
 
 export interface TextDs {
   length: number;
@@ -53,4 +56,47 @@ export function createTextDs(shape: DsShape, initial: { [key: string]: any }, de
     attach: next => { storage = next; },
   });
   return object;
+}
+
+// Sous-zones CHAR ou numériques codées (packed, zoned, int, uns) : la DS peut vivre dans des octets (tas)
+export const isByteBackable = (shape: DsShape): boolean =>
+  shape.fields.length > 0 && shape.fields.every(f => (f.type.typeName === 'char' && f.type.length !== undefined) || isCodableNumeric(f.type));
+
+// Première sous-zone qui empêche de poser la DS sur des octets (undefined si aucune)
+export const firstUnbackable = (shape: DsShape): { name: string; type: DataTypeNode } | undefined =>
+  shape.fields.find(f => !((f.type.typeName === 'char' && f.type.length !== undefined) || isCodableNumeric(f.type)));
+
+// DS ordinaire (objet de valeurs) dont l'adresse est prise : ses sous-zones deviennent des vues codées sur un tampon d'octets, initialisé
+// avec les valeurs courantes. Les octets hors sous-zone sont des blancs. Même registre que les DS texte (attach, text).
+export function byteBackDs(object: any, shape: DsShape): TextDs {
+  const known = registry.get(object);
+  if (known) return known;
+  const length = Math.max(shape.length ?? 0, ...shape.fields.map(f => f.start - 1 + byteLength(f.type)));
+  const current = shape.fields.map(f => object[f.name.toLowerCase()]);
+  let own = ' '.repeat(length);
+  let storage: Storage = { get: () => own, set: value => { own = value; } };
+  const write = (at: number, text: string) => storage.set(storage.get().slice(0, at) + text + storage.get().slice(at + text.length));
+  shape.fields.forEach((field, index) => {
+    const at = field.start - 1;
+    const size = byteLength(field.type);
+    const label = field.name.toUpperCase();
+    const encode = (value: any): string => field.type.typeName === 'char'
+      ? String(value ?? '').slice(0, size).padEnd(size, ' ')
+      : encodeNumber(coerce(value ?? 0, field.type, label), field.type);
+    Object.defineProperty(object, field.name.toLowerCase(), {
+      enumerable: true,
+      configurable: true,
+      get: () => { const bytes = storage.get().slice(at, at + size); return field.type.typeName === 'char' ? bytes : decodeNumber(bytes, field.type); },
+      set: (value: any) => write(at, encode(value)),
+    });
+    write(at, encode(current[index]));
+  });
+  const ds: TextDs = {
+    length,
+    text: () => storage.get(),
+    setText: value => storage.set(value.slice(0, length).padEnd(length, ' ')),
+    attach: next => { storage = next; },
+  };
+  registry.set(object, ds);
+  return ds;
 }

@@ -5,7 +5,7 @@ import { encodeNumber, isCodableNumeric } from '../num-codec';
 import { elementPointer, materialize, outOfRange } from '../arrays';
 import { elementIndex } from './evaluate/element';
 import { NotSupportedError, RpgError } from '../errors';
-import { textDsOf, TextDs } from '../ds-text';
+import { textDsOf, TextDs, byteBackDs, firstUnbackable } from '../ds-text';
 import { Block, NULL_POINTER, Pointer, free, isPointer, readBytes, writeBytes } from '../pointers';
 import { InterpreterState } from './state';
 
@@ -36,7 +36,7 @@ export function declareBased(s: InterpreterState, name: string, pointerName: str
     s.runtime.setBased(name, { pointer, length: charLength });
     return;
   }
-  const ds = textDsOf(s.runtime.getVariable(name))!;
+  const ds = dsOf(s, name)!;
   attachDs(ds, name, pointer);
 }
 
@@ -55,6 +55,18 @@ function dsAddress(ds: TextDs, name: string): Pointer {
   return home;
 }
 
+// DS dont les octets sont adressables : DS texte, ou DS ordinaire à sous-zones CHAR / numériques codées (posée alors sur des octets) ; undefined si ce n'est pas une DS
+function dsOf(s: InterpreterState, name: string): TextDs | undefined {
+  const value = s.runtime.getVariable(name);
+  const known = textDsOf(value);
+  if (known) return known;
+  const shape = s.runtime.getShape(name);
+  if (!shape || typeof value !== 'object' || value === null) return undefined;
+  const bad = firstUnbackable(shape);
+  if (bad) throw new NotSupportedError(`%ADDR ou BASED de la DS ${name.toUpperCase()} : sous-zone ${bad.name.toUpperCase()} de type ${bad.type.typeName.toUpperCase()} (seuls CHAR, PACKED, ZONED, INT, UNS sont supportés)`);
+  return byteBackDs(value, shape);
+}
+
 // %ADDR(variable) : variable CHAR, DS de zones CHAR, ou sous-zone d'une telle DS
 export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointer {
   const arg = args[0];
@@ -66,11 +78,11 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
   if (field !== undefined) return fieldAddress(s, name, owner, field);
   if (s.runtime.isArray(owner)) return arrayAddress(s, owner, 1);
   if (!s.runtime.hasVariable(owner)) throw new Error(`Variable non déclarée: ${name}`);
-  const value = s.runtime.getVariable(owner);
-  const ds = textDsOf(value);
-  if (ds) return dsAddress(ds, owner);
   const based = s.runtime.basedView(owner);
   if (based) return based.pointer();
+  const value = s.runtime.getVariable(owner);
+  const ds = dsOf(s, owner);
+  if (ds) return dsAddress(ds, owner);
   const type = s.runtime.getType(owner);
   if (isCodableNumeric(type)) {
     const home = new Pointer(new Block(encodeNumber(value, type!)));
@@ -104,7 +116,7 @@ function elementAddress(s: InterpreterState, ref: { name: string; index: Express
 }
 
 function fieldAddress(s: InterpreterState, name: string, owner: string, field: string): Pointer {
-  const ds = s.runtime.hasVariable(owner) ? textDsOf(s.runtime.getVariable(owner)) : undefined;
+  const ds = s.runtime.hasVariable(owner) ? dsOf(s, owner) : undefined;
   const start = ds ? s.runtime.getShape(owner)?.fields.find(f => f.name.toLowerCase() === field.toLowerCase())?.start : undefined;
   if (!ds || start === undefined) throw new NotSupportedError(`%ADDR(${name.toUpperCase()}) : seule une sous-zone d'une DS de zones CHAR est supportée`);
   const base = dsAddress(ds, owner);
