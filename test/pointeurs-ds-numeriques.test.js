@@ -109,7 +109,7 @@ dsply %char(qty);
 });
 
 test('refus explicites : DS BASED ou %ADDR(ds) avec une sous-zone date, time ou DS imbriquée', () => {
-  assert.throws(() => parse(`dcl-s p pointer;\ndcl-ds d based(p);\n  f date;\nend-ds;`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-ds d;\n  v date;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-ds d;\n  dt date;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer;\ndcl-ds d based(p);\n  f ind;\nend-ds;`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-ds d;\n  v ind;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-ds d;\n  dt ind;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
 });

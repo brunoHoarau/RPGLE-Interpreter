@@ -188,8 +188,9 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
   if (!isInfds(p, name) && !psdsToken) checkFieldLayout(p, layout, layout.every(f => f.type.typeName === 'char' && f.type.length !== undefined));
 
   const numeric = (t: string) => ['packed', 'zoned', 'int', 'uns', 'float', 'varchar'].includes(t);
-  if ((dtaara || based) && !fields.every(f => (f.dataType.typeName === 'char' && f.dataType.length !== undefined) || numeric(f.dataType.typeName))) {
-    throw unsupported(`${dtaara ? 'DTAARA' : 'BASED'} sur la DS ${name.toUpperCase()} : sous-zones autres que CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT (non supportées)`, nameToken);
+  const dateLike = (t: string) => !dtaara && ['date', 'time', 'timestamp'].includes(t);   // octets *ISO dans le tas ; une data area n'en contient pas
+  if ((dtaara || based) && !fields.every(f => (f.dataType.typeName === 'char' && f.dataType.length !== undefined) || numeric(f.dataType.typeName) || dateLike(f.dataType.typeName))) {
+    throw unsupported(`${dtaara ? 'DTAARA' : 'BASED'} sur la DS ${name.toUpperCase()} : sous-zones autres que CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT${dtaara ? '' : ', DATE, TIME, TIMESTAMP'} (non supportées)`, nameToken);
   }
   p.dsInfo.set(name.toLowerCase(), { fields: fields.map(field => ({ name: field.name, dataType: field.dataType, start: field.start })) });
   if (length !== undefined) checkDsLength(name, length, fields, lenToken!);

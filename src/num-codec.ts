@@ -4,9 +4,10 @@
 // volontairement un zoned en texte lisible : voir l'en-tête de ce fichier avant d'unifier.
 //
 // À vérifier IBM i : l'octet de signe lu est toléré pour A/C/E/F (positif) et B/D (négatif) ; la zone des chiffres non terminaux d'un
-// zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés ; dates, VARCHAR non codés.
+// zoned et le quartet de tête d'un packed de chiffres pair ne sont pas contrôlés.
 import { DataTypeNode } from './types';
-import { RpgError, STATUS_VARYING_LENGTH } from './errors';
+import { NotSupportedError, RpgError, STATUS_INVALID_DATE, STATUS_VARYING_LENGTH } from './errors';
+import { DateTimeKind, isDateTime, parseIso } from './datetime';
 import { byteLength } from './datatypes';
 
 export const STATUS_DECIMAL_DATA = 907;   // RNQ0907 : données décimales invalides
@@ -92,8 +93,22 @@ export function decodeNumber(bytes: string, type: DataTypeNode): number {
 }
 
 // VARCHAR(n) ou VARCHAR(n : 4) : préfixe UNS gros-boutiste de 2 ou 4 octets (longueur courante), puis n octets de données
+// DATE, TIME, TIMESTAMP (*ISO) : le texte de la valeur, 10, 8 et 26 octets (réf. ILE RPG : Date, Time, Timestamp Data Type)
+const isDateTimeCodec = (type: DataTypeNode): boolean => type.typeName === 'date' || type.typeName === 'time' || type.typeName === 'timestamp';
+
 export const isCodable = (type: DataTypeNode | undefined): boolean =>
-  isCodableNumeric(type) || (type?.typeName === 'varchar' && type.length !== undefined);
+  isCodableNumeric(type) || (type?.typeName === 'varchar' && type.length !== undefined) || (type !== undefined && isDateTimeCodec(type));
+
+function encodeDateTime(value: any, type: DataTypeNode): string {
+  if (!isDateTime(value) || value.kind !== type.typeName) throw new NotSupportedError(`Valeur ${String(value)} : ${type.typeName} invalide (*ISO attendu)`);
+  return String(value);
+}
+
+function decodeDateTime(bytes: string, type: DataTypeNode): any {
+  const value = parseIso(type.typeName as DateTimeKind, bytes);
+  if (!value) throw new RpgError(STATUS_INVALID_DATE, `Octets ${type.typeName} invalide : '${bytes.replace(/[^\x20-\x7E]/g, '?')}' (format *ISO attendu) (RNX0112)`);
+  return value;
+}
 
 export const varyingPrefix = (type: DataTypeNode): number => (type.decimals === 4 || (type.length ?? 0) > 65535 ? 4 : 2);
 
@@ -115,6 +130,6 @@ function decodeVarying(bytes: string, type: DataTypeNode): string {
 
 // Octets d'une valeur de zone numérique ou VARCHAR, et réciproquement
 export const encodeValue = (value: any, type: DataTypeNode): string =>
-  type.typeName === 'varchar' ? encodeVarying(value, type) : encodeNumber(Number(value), type);
-export const decodeValue = (bytes: string, type: DataTypeNode): number | string =>
-  type.typeName === 'varchar' ? decodeVarying(bytes, type) : decodeNumber(bytes, type);
+  type.typeName === 'varchar' ? encodeVarying(value, type) : isDateTimeCodec(type) ? encodeDateTime(value, type) : encodeNumber(Number(value), type);
+export const decodeValue = (bytes: string, type: DataTypeNode): any =>
+  type.typeName === 'varchar' ? decodeVarying(bytes, type) : isDateTimeCodec(type) ? decodeDateTime(bytes, type) : decodeNumber(bytes, type);
