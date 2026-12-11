@@ -50,8 +50,7 @@ test('%SIZE(x : *ALL) d\'une zone qui n\'est pas un tableau est refusé', () => 
   assert.throws(() => run(`dcl-s c char(3);\ndsply %char(%size(c : *all));`), /SIZE/);
 });
 
-test('%SIZE encore refusé : dates, littéraux numériques, constantes', () => {
-  assert.throws(() => run(`dcl-s d date;\ndsply %char(%size(d));`), /pas encore supporté/);
+test('%SIZE encore refusé : littéraux numériques, constantes', () => {
   assert.throws(() => run(`dsply %char(%size(12.5));`), /pas encore supporté/);
   assert.throws(() => run(`dcl-c k 'abc';\ndsply %char(%size(k));`), /pas encore supporté/);
 });

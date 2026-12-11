@@ -85,7 +85,7 @@ test('élément d\'un tableau numérique : index hors limites (121), octets inva
 });
 
 test('refus explicites : tableau BASED date ou DIM(*AUTO), %ADDR de tableau date', () => {
-  assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b date based(p) dim(2);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b ind based(p) dim(2);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b int(10) based(p) dim(*auto : 5);`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-s a date dim(2);\ndcl-s p pointer;\np = %addr(a(1));`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s a ind dim(2);\ndcl-s p pointer;\np = %addr(a(1));`), NOT_SUPPORTED);
 });

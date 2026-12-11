@@ -117,7 +117,7 @@ test('valeur hors limites du type basé : erreur de dépassement comme pour une 
 });
 
 test('refus explicites : date, time basés ; %ADDR d\'une date', () => {
-  assert.throws(() => parse(`dcl-s p pointer; dcl-s v time based(p);`), NOT_SUPPORTED);
-  assert.throws(() => parse(`dcl-s p pointer; dcl-s d date based(p);`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-s f date; dcl-s p pointer; p = %addr(f);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer; dcl-s v ind based(p);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer; dcl-s d ind based(p);`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s f ind; dcl-s p pointer; p = %addr(f);`), NOT_SUPPORTED);
 });

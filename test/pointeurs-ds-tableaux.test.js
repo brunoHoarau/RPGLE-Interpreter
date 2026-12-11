@@ -124,6 +124,6 @@ dsply %char(recs(2).qty);
 });
 
 test('refus explicites : tableau de DS dans le tas avec date ou DIM(*AUTO)', () => {
-  assert.throws(() => run(`dcl-ds r qualified dim(2);\n  v date;\nend-ds;\ndcl-s p pointer;\np = %addr(r(1));`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-ds r qualified dim(2);\n  v ind;\nend-ds;\ndcl-s p pointer;\np = %addr(r(1));`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer;\ndcl-ds t qualified based(p) dim(*auto : 5);\n  c char(2);\nend-ds;`), NOT_SUPPORTED);
 });
