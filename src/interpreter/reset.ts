@@ -90,7 +90,7 @@ export function executeReset(s: InterpreterState, node: any): void {
     return;
   }
   if (name.includes('.')) return assignTo(s, name, copy(saved[name.split('.')[1].toLowerCase()]));
-  if (isDataStructure(runtime.lookup(name))) {
+  if (runtime.isStructure(name)) {
     return shapeOf(s, name).fields.forEach(f => runtime.setField(name, f.name, saved[f.name.toLowerCase()]));
   }
   assignTo(s, name, copy(saved));

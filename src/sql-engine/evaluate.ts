@@ -1,6 +1,7 @@
 // Évaluateur d'expressions SQL (AST de expression.ts) : logique ternaire, fonctions scalaires Db2 for i.
 // Une valeur est une chaîne, un nombre, un booléen (prédicat) ou null (NULL / inconnu).
 import { NotSupportedError } from '../errors';
+import { encodeNumber } from '../num-codec';
 import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
 import { SqlError } from './types';
@@ -189,6 +190,11 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
       return text(args[0], name)?.length ?? null;
     case 'SUBSTR': return substr(call, args);
+    case 'HEX':
+      // Octets de la représentation RPG de la variable hôte (num-codec.ts) ; un texte n'est pas en EBCDIC ici : CHAR, VARCHAR, littéral, colonne refusés
+      arity(call, 1, 1);
+      if (!call.hexType) throw new NotSupportedError('Fonction SQL HEX d\'autre chose qu\'une variable hôte packed, zoned, int ou uns (le texte n\'est pas en EBCDIC dans l\'interpréteur : octets différents d\'IBM i)');
+      return args[0] === null ? null : [...encodeNumber(Number(args[0]), call.hexType)].map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join('').toUpperCase();
     default: throw new NotSupportedError(`Fonction SQL ${name}`);
   }
 }

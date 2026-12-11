@@ -5,8 +5,14 @@ import { parseFieldType } from '../files';
 import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import type { HostVariables } from './types';
+import { isCodableNumeric } from '../num-codec';
 
 export function annotateLengths(expr: SqlExpr, table: TableDefinition | undefined, hostVars: HostVariables): void {
+  // HEX(:variable) : type RPG de la variable hôte, dont dépendent les octets (seuls les types numériques codés sont supportés)
+  if (expr.kind === 'call' && expr.name === 'HEX' && expr.args.length === 1 && expr.args[0].kind === 'host') {
+    const type = hostVars.type?.(expr.args[0].name);
+    if (isCodableNumeric(type)) expr.hexType = type;
+  }
   if (expr.kind === 'call' && expr.name === 'LENGTH' && expr.args.length === 1) {
     const arg = expr.args[0];
     const type = arg.kind === 'column'

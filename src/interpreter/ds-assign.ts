@@ -16,7 +16,7 @@ interface DsSource {
 function dsSource(s: InterpreterState, expr: ExpressionNode): DsSource | undefined {
   if (expr.valueType === 'identifier') {
     const name = String(expr.value);
-    if (name.includes('.') || !isDataStructure(s.runtime.lookup(name))) return undefined;
+    if (name.includes('.') || !s.runtime.isStructure(name)) return undefined;
     return { name, read: field => s.runtime.getField(name, field) };
   }
   if (expr.valueType === 'element' && !expr.value.field && s.runtime.isDsArray(expr.value.name)) {
@@ -30,7 +30,7 @@ function dsSource(s: InterpreterState, expr: ExpressionNode): DsSource | undefin
 // Texte à copier dans une DS texte : celui d'une autre DS texte, ou une valeur caractère ; undefined si la source est
 // une autre DS (chemin champ par champ, ou refus) ; une valeur non caractère est refusée
 function textSource(s: InterpreterState, expr: ExpressionNode, target: string): string | undefined {
-  if (expr.valueType === 'identifier' && !String(expr.value).includes('.') && isDataStructure(s.runtime.lookup(String(expr.value)))) {
+  if (expr.valueType === 'identifier' && !String(expr.value).includes('.') && s.runtime.isStructure(String(expr.value))) {
     return textDsOf(s.runtime.getVariable(String(expr.value)))?.text();
   }
   if (expr.valueType === 'element' && !expr.value.field && s.runtime.isDsArray(expr.value.name)) return undefined;

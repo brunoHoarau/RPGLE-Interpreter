@@ -3,7 +3,7 @@ import { SQLEngine, SQLResult } from './sql-engine';
 import { hostVariables } from './host-variables';
 import { BasedView, readBased, writeBased } from './based';
 import { DataTypeNode, ExpressionNode } from './types';
-import { coerce, byteLength } from './datatypes';
+import { coerce, byteLength, isDataStructure } from './datatypes';
 import { BUILTINS } from './builtins';
 import { DsShape, DsOrigin } from './ds-shape';
 import { createTextDs, isTextShape } from './ds-text';
@@ -164,6 +164,8 @@ export class Runtime {
 
   // Variable CHAR de la portée courante dont la valeur vit dans le tas (BASED, %ADDR)
   setBased(name: string, view: BasedView): void { (this.resolve(name)?.scope ?? this.currentScope).based.set(name.toLowerCase(), view); }
+  // Le nom désigne une structure de données (sans décoder une zone numérique basée, dont les octets peuvent être invalides)
+  isStructure(name: string): boolean { return !this.basedView(name)?.type && isDataStructure(this.lookup(name)); }
   basedView(name: string): BasedView | undefined { return this.resolve(name)?.scope.based.get(name.toLowerCase()); }
 
   // Tableau DIM : max éléments, ou *AUTO jusqu'à max ; fresh() donne la valeur initiale d'un élément
