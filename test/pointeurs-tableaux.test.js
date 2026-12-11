@@ -53,5 +53,5 @@ test('refus explicites : %ADDR(arr(*)), BASED avec DIM(*AUTO), tableau entier d\
   assert.throws(() => run(HEAD + `p = %addr(a(*));`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer;\ndcl-s b char(3) based(p) dim(*auto : 5);`), NOT_SUPPORTED);
   assert.throws(() => run(HEAD + `p = %addr(a);\nsorta a;`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-s n packed(5:0) dim(2);\ndcl-s p pointer;\np = %addr(n(1));`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s n varchar(5) dim(2);\ndcl-s p pointer;\np = %addr(n(1));`), NOT_SUPPORTED);
 });
