@@ -1,4 +1,5 @@
 import { editfltBuiltin, floatToNumber } from './float-builtins';
+import { splitQualified } from '../../qualified';
 import { floatLength } from '../float';
 import { formatFloat } from '../../float';
 import { editwBuiltin, limitBuiltin, sizeBuiltin } from './type-builtins';
@@ -53,11 +54,11 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
   if (expr.valueType === 'identifier') {
     // Gestion des structures de données qualifiées
     if (expr.value.includes('.')) {
-        const [dsName, fieldName] = expr.value.split('.');
+        const [dsName, fieldName] = splitQualified(expr.value);
         if (!s.runtime.hasVariable(dsName)) {
             throw new Error(`Structure de données '${dsName}' non déclarée`);
         }
-        return s.runtime.getField(dsName, fieldName);
+        return s.runtime.getField(dsName, fieldName!);
     }
 
     if (s.runtime.isArray(expr.value)) throw s.runtime.wholeArray(expr.value);

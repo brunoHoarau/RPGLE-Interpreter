@@ -1,4 +1,5 @@
 // DATA-INTO : analyseur JSON intégré. Les analyseurs YAJLINTO et *JSON (bibliothèque ignorée) lisent un document JSON complet ;
+import { splitQualified } from '../qualified';
 // tout autre analyseur est refusé (statut 355). La racine du document est anonyme : sans path elle correspond à la variable,
 // avec path=a/b ses clés a, puis b désignent l'élément cherché.
 //
@@ -89,7 +90,7 @@ function transfer(s: InterpreterState, node: DataIntoNode): void {
   const found = locate(document, path, options);
   const name = node.target;
   if (!name.includes('.') && s.runtime.isArray(name)) return assignArray(s, name, found, options);
-  const [owner, field] = name.split('.');
+  const [owner, field] = splitQualified(name);
   if (field === undefined && s.runtime.getShape(owner)) {
     const entries = dsEntries(s, owner, found, options);
     entries.forEach(([fieldName, value]) => s.runtime.setField(owner, fieldName, value));

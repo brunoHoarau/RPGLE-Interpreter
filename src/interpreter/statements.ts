@@ -1,4 +1,5 @@
 import { isPointer } from '../pointers';
+import { splitQualified } from '../qualified';
 import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
@@ -54,11 +55,11 @@ export function assignTo(s: InterpreterState, variable: string, value: any): voi
   if (!variable.includes('.') && s.runtime.isStructure(variable)) throw dataStructureAsValue(s, variable);
   // Gestion des structures de données qualifiées
   if (variable.includes('.')) {
-      const [dsName, fieldName] = variable.split('.');
+      const [dsName, fieldName] = splitQualified(variable);
       if (!s.runtime.hasVariable(dsName)) {
           throw new Error(`Structure de données '${dsName}' non déclarée`);
       }
-      s.runtime.setField(dsName, fieldName, value);
+      s.runtime.setField(dsName, fieldName!, value);
   } else {
       s.runtime.setVariable(variable, value);
   }

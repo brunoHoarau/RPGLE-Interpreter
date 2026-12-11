@@ -1,3 +1,4 @@
+import { refuseGroup } from '../declarations/ds-nested';
 import { TokenType, ExpressionNode, Token } from '../../types';
 import { isSupportedBuiltin } from '../../builtins';
 import { parseIso, unitFromName } from '../../datetime';
@@ -195,6 +196,7 @@ export function parsePrimary(p: ParserState): ExpressionNode {
           name += '.' + nextPart;
       }
 
+      refuseGroup(p, name, nameToken);
       if (p.check(TokenType.LPAREN)) {
           const args = parseCallArguments(p);
           return { type: 'Expression', value: { name, args }, valueType: 'call' };
