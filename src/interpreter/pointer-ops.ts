@@ -2,10 +2,10 @@
 import { DataTypeNode, DeallocNode, ElementRef, ExpressionNode } from '../types';
 import { byteLength } from '../datatypes';
 import { encodeNumber, isCodableNumeric } from '../num-codec';
-import { elementPointer, materialize, outOfRange } from '../arrays';
+import { ArrayStore, elementPointer, materialize, outOfRange } from '../arrays';
 import { elementIndex } from './evaluate/element';
 import { NotSupportedError, RpgError } from '../errors';
-import { textDsOf, TextDs, byteBackDs, firstUnbackable } from '../ds-text';
+import { textDsOf, TextDs, byteBackDs, dsBytes, dsByteLength, firstUnbackable } from '../ds-text';
 import { Block, NULL_POINTER, Pointer, free, isPointer, readBytes, writeBytes } from '../pointers';
 import { InterpreterState } from './state';
 
@@ -24,6 +24,13 @@ function basingPointer(s: InterpreterState, variable: string, pointerName: strin
 // Variable CHAR ou DS texte déjà déclarée : ses octets sont désormais ceux du tas, à l'adresse du pointeur
 export function declareBased(s: InterpreterState, name: string, pointerName: string, charLength?: number, isArray = false, type?: DataTypeNode): void {
   const pointer = basingPointer(s, name, pointerName);
+  if (isArray && type === undefined) {   // tableau de DS : éléments contigus de la taille de la DS
+    const shape = s.runtime.getShape(name);
+    const bad = shape && firstUnbackable(shape);
+    if (!shape || bad) throw new NotSupportedError(`BASED de la DS ${name.toUpperCase()} : sous-zone ${bad ? bad.name.toUpperCase() + ' de type ' + bad.type.typeName.toUpperCase() : 'inconnue'} (seuls CHAR, PACKED, ZONED, INT, UNS, FLOAT sont supportés)`);
+    s.runtime.array(name).heap = { pointer, length: dsByteLength(shape), shape };
+    return;
+  }
   if (isArray) {
     const numeric = type && isCodableNumeric(type);
     s.runtime.array(name).heap = { pointer, length: numeric ? byteLength(type!) : charLength!, ...(numeric ? { type } : {}) };   // éléments contigus à partir du pointeur
@@ -100,6 +107,7 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
 function arrayAddress(s: InterpreterState, name: string, index: number): Pointer {
   const store = s.runtime.array(name);
   const type = store.type;
+  if (s.runtime.isDsArray(name)) return dsArrayAddress(s, name, store, index);
   const numeric = isCodableNumeric(type);
   if ((type.typeName !== 'char' || type.length === undefined) && !numeric || s.runtime.isDsArray(name) || store.auto) {
     throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR, PACKED, ZONED, INT, UNS et FLOAT de taille fixe sont supportés)`);
@@ -113,9 +121,28 @@ function arrayAddress(s: InterpreterState, name: string, index: number): Pointer
   return elementPointer(store.heap, index);
 }
 
+// %ADDR(ds(i)) : tableau de DS de taille fixe ; à la première prise d'adresse ses éléments passent, contigus, dans un bloc du tas
+function dsArrayAddress(s: InterpreterState, name: string, store: ArrayStore, index: number): Pointer {
+  const shape = s.runtime.getShape(name);
+  const bad = shape && firstUnbackable(shape);
+  if (!shape || bad || store.auto) {
+    throw new NotSupportedError(`%ADDR de la DS ${name.toUpperCase()} (${store.auto ? 'DIM(*AUTO) non supporté' : bad ? 'sous-zone ' + bad.name.toUpperCase() + ' de type ' + bad.type.typeName.toUpperCase() : 'disposition inconnue'} ; seuls CHAR, PACKED, ZONED, INT, UNS, FLOAT sont supportés)`);
+  }
+  if (index < 1 || index > store.max) throw outOfRange(name, index);
+  if (!store.heap) {
+    const home = new Pointer(new Block(materialize(store, name).map(item => dsBytes(shape, item)).join('')));
+    store.heap = { pointer: () => home, length: dsByteLength(shape), shape };
+  }
+  return elementPointer(store.heap, index);
+}
+
 function elementAddress(s: InterpreterState, ref: { name: string; index: ExpressionNode | '*' | '*next'; field?: string }): Pointer {
-  if (ref.field || ref.index === '*' || ref.index === '*next') throw new NotSupportedError(`%ADDR(${ref.name.toUpperCase()}(${ref.index === '*' || ref.index === '*next' ? ref.index : '…'})${ref.field ? '.' + ref.field.toUpperCase() : ''})`);
-  return arrayAddress(s, ref.name, elementIndex(s, ref as ElementRef));
+  if (ref.index === '*' || ref.index === '*next') throw new NotSupportedError(`%ADDR(${ref.name.toUpperCase()}(${ref.index})${ref.field ? '.' + ref.field.toUpperCase() : ''})`);
+  const base = arrayAddress(s, ref.name, elementIndex(s, ref as ElementRef));
+  if (!ref.field) return base;
+  const start = s.runtime.getShape(ref.name)?.fields.find(f => f.name.toLowerCase() === ref.field!.toLowerCase())?.start;
+  if (start === undefined) throw new NotSupportedError(`%ADDR(${ref.name.toUpperCase()}(…).${ref.field.toUpperCase()}) : sous-zone d'un tableau de DS inconnue`);
+  return new Pointer(base.block, base.offset + start - 1);
 }
 
 function fieldAddress(s: InterpreterState, name: string, owner: string, field: string): Pointer {

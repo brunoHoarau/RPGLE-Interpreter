@@ -93,7 +93,8 @@ function parseDsBody(p: ParserState, nameToken: Token, name: string, dimOut: { d
     checkPsdsDeclaration(p, psdsToken);
   }
   if (dtaara) checkDtaaraDs(p, name, dtaara, { like, dim: dimOut.dim, psds: psdsToken, token: nameToken });
-  if (based && (like || dimOut.dim || psdsToken || dtaara || inzLike)) throw unsupported(`BASED combiné à LIKEDS, LIKEREC, EXTNAME, DIM, PSDS, DTAARA ou INZ(*LIKEDS) sur la DS ${name.toUpperCase()}`, nameToken);
+  if (based && (like || psdsToken || dtaara || inzLike)) throw unsupported(`BASED combiné à LIKEDS, LIKEREC, EXTNAME, PSDS, DTAARA ou INZ(*LIKEDS) sur la DS ${name.toUpperCase()}`, nameToken);
+  if (based && dimOut.dim?.auto) throw unsupported(`BASED avec DIM(*AUTO) sur la DS ${name.toUpperCase()} (les éléments d'un tableau dans le tas sont en nombre fixe)`, nameToken);
   if (length !== undefined && like) throw unsupported(`LEN(${length}) avec ${like.kind.toUpperCase()} sur la DS ${name.toUpperCase()} (la longueur vient du modèle)`, lenToken!);
   if (inzLike && like?.kind !== 'likeds') {
     throw new Error(`INZ(*LIKEDS) sans le mot-clé LIKEDS sur la DS ${name.toUpperCase()} (ligne ${inzLike.line})`);
