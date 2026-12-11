@@ -116,8 +116,8 @@ test('valeur hors limites du type basé : erreur de dépassement comme pour une 
   assert.throws(() => run(`dcl-s p pointer;\ndcl-s w int(5) based(p);\np = %alloc(2);\nw = 70000;`), /70000|dépass|overflow|limite/i);
 });
 
-test('refus explicites : varchar, date basés ; %ADDR d\'un varchar', () => {
-  assert.throws(() => parse(`dcl-s p pointer; dcl-s v varchar(5) based(p);`), NOT_SUPPORTED);
+test('refus explicites : date, time basés ; %ADDR d\'une date', () => {
+  assert.throws(() => parse(`dcl-s p pointer; dcl-s v time based(p);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer; dcl-s d date based(p);`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-s f varchar(8); dcl-s p pointer; p = %addr(f);`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s f date; dcl-s p pointer; p = %addr(f);`), NOT_SUPPORTED);
 });

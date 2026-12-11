@@ -108,8 +108,8 @@ dsply %char(qty);
 `), ['5']);
 });
 
-test('refus explicites : DS BASED ou %ADDR(ds) avec une sous-zone varchar, date ou DS imbriquée', () => {
-  assert.throws(() => parse(`dcl-s p pointer;\ndcl-ds d based(p);\n  f varchar(8);\nend-ds;`), NOT_SUPPORTED);
-  assert.throws(() => run(`dcl-ds d;\n  v varchar(5);\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
+test('refus explicites : DS BASED ou %ADDR(ds) avec une sous-zone date, time ou DS imbriquée', () => {
+  assert.throws(() => parse(`dcl-s p pointer;\ndcl-ds d based(p);\n  f date;\nend-ds;`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-ds d;\n  v date;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
   assert.throws(() => run(`dcl-ds d;\n  dt date;\nend-ds;\ndcl-s p pointer;\np = %addr(d);`), NOT_SUPPORTED);
 });

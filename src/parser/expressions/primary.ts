@@ -100,6 +100,21 @@ export function parsePrimary(p: ParserState): ExpressionNode {
     }
     if (name.toLowerCase() === '%lookup') return parseLookup(p, name, token.line);
     if (name.toLowerCase() === '%size') return parseSize(p, name, token.line);
+    // %ADDR(v : *DATA) : adresse des données d'un VARCHAR (après le préfixe de longueur)
+    if (name.toLowerCase() === '%addr' && p.check(TokenType.LPAREN)) {
+      const save = p.pos;
+      p.advance();
+      let first: ExpressionNode | undefined;
+      try { first = parseExpression(p); } catch { /* nom de tableau seul, etc. : traité plus bas */ }
+      const dataToken = p.peekNext();
+      if (first && p.check(TokenType.COLON) && dataToken?.type === TokenType.SPECIAL_VALUE && dataToken.value.toLowerCase() === '*data') {
+        p.advance();
+        p.advance();
+        p.expect(TokenType.RPAREN);
+        return { type: 'Expression', value: { name, args: [first, { type: 'Expression', value: '*data', valueType: 'special' }] }, valueType: 'builtin' };
+      }
+      p.pos = save;
+    }
     // %ADDR(tableau) : adresse du premier élément (le nom seul, sans index)
     if (name.toLowerCase() === '%addr' && p.check(TokenType.LPAREN) && p.peekNext() && p.arrayNames.has(String(p.peekNext()!.value).toLowerCase()) && p.tokens[p.pos + 2]?.type === TokenType.RPAREN) {
       p.advance();

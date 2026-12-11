@@ -1,7 +1,7 @@
 // Pointeurs côté exécution : variables BASED, %ADDR, DEALLOC. Le tas et les valeurs POINTER sont dans src/pointers.ts.
 import { DataTypeNode, DeallocNode, ElementRef, ExpressionNode } from '../types';
 import { byteLength } from '../datatypes';
-import { encodeNumber, isCodableNumeric } from '../num-codec';
+import { encodeValue, isCodable, varyingPrefix } from '../num-codec';
 import { ArrayStore, elementPointer, materialize, outOfRange } from '../arrays';
 import { elementIndex } from './evaluate/element';
 import { NotSupportedError, RpgError } from '../errors';
@@ -32,11 +32,11 @@ export function declareBased(s: InterpreterState, name: string, pointerName: str
     return;
   }
   if (isArray) {
-    const numeric = type && isCodableNumeric(type);
+    const numeric = type && isCodable(type);
     s.runtime.array(name).heap = { pointer, length: numeric ? byteLength(type!) : charLength!, ...(numeric ? { type } : {}) };   // éléments contigus à partir du pointeur
     return;
   }
-  if (type && isCodableNumeric(type)) {
+  if (type && isCodable(type)) {
     s.runtime.setBased(name, { pointer, length: byteLength(type), type });
     return;
   }
@@ -63,6 +63,17 @@ function dsAddress(ds: TextDs, name: string): Pointer {
   return home;
 }
 
+// %ADDR(v : *DATA) : adresse des données d'un VARCHAR = adresse du préfixe + sa taille
+function dataAddress(s: InterpreterState, args: ExpressionNode[]): Pointer {
+  const [arg] = args;
+  const ref = arg.valueType === 'element' ? arg.value : undefined;
+  const label = String(ref ? ref.name : arg.value);
+  const type = s.runtime.getType(ref ? (ref.field ? `${ref.name}.${ref.field}` : ref.name) : label);
+  if (type?.typeName !== 'varchar') throw new Error(`%ADDR(${label.toUpperCase()} : *DATA) : ${label.toUpperCase()} n'est pas une variable VARCHAR`);
+  const base = addrBuiltin(s, [arg]);
+  return new Pointer(base.block, base.offset + varyingPrefix(type));
+}
+
 // DS dont les octets sont adressables : DS texte, ou DS ordinaire à sous-zones CHAR / numériques codées (posée alors sur des octets) ; undefined si ce n'est pas une DS
 function dsOf(s: InterpreterState, name: string): TextDs | undefined {
   const value = s.runtime.getVariable(name);
@@ -77,6 +88,7 @@ function dsOf(s: InterpreterState, name: string): TextDs | undefined {
 
 // %ADDR(variable) : variable CHAR, DS de zones CHAR, ou sous-zone d'une telle DS
 export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointer {
+  if (args.length === 2) return dataAddress(s, args);
   const arg = args[0];
   if (args.length === 1 && arg?.valueType === 'array') return arrayAddress(s, String(arg.value), 1);
   if (args.length === 1 && arg?.valueType === 'element') return elementAddress(s, arg.value);
@@ -92,12 +104,12 @@ export function addrBuiltin(s: InterpreterState, args: ExpressionNode[]): Pointe
   const ds = dsOf(s, owner);
   if (ds) return dsAddress(ds, owner);
   const type = s.runtime.getType(owner);
-  if (isCodableNumeric(type)) {
-    const home = new Pointer(new Block(encodeNumber(value, type!)));
+  if (isCodable(type)) {
+    const home = new Pointer(new Block(encodeValue(value, type!)));
     s.runtime.setBased(owner, { pointer: () => home, length: byteLength(type!), type });
     return home;
   }
-  if (type?.typeName !== 'char' || type.length === undefined) throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls CHAR, PACKED, ZONED, INT, UNS et les DS de zones CHAR sont supportés)`);
+  if (type?.typeName !== 'char' || type.length === undefined) throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls CHAR, VARCHAR, PACKED, ZONED, INT, UNS, FLOAT et les DS sont supportés)`);
   const home = new Pointer(new Block(String(value)));
   s.runtime.setBased(owner, { pointer: () => home, length: type.length });
   return home;
@@ -108,14 +120,14 @@ function arrayAddress(s: InterpreterState, name: string, index: number): Pointer
   const store = s.runtime.array(name);
   const type = store.type;
   if (s.runtime.isDsArray(name)) return dsArrayAddress(s, name, store, index);
-  const numeric = isCodableNumeric(type);
+  const numeric = isCodable(type);
   if ((type.typeName !== 'char' || type.length === undefined) && !numeric || s.runtime.isDsArray(name) || store.auto) {
-    throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR, PACKED, ZONED, INT, UNS et FLOAT de taille fixe sont supportés)`);
+    throw new NotSupportedError(`%ADDR de ${name.toUpperCase()} (seuls les tableaux CHAR, VARCHAR, PACKED, ZONED, INT, UNS et FLOAT de taille fixe sont supportés)`);
   }
   if (index < 1 || index > store.max) throw outOfRange(name, index);
   if (!store.heap) {
     const size = byteLength(type);
-    const home = new Pointer(new Block(materialize(store).map(v => numeric ? encodeNumber(Number(v), type) : String(v).padEnd(size)).join('')));
+    const home = new Pointer(new Block(materialize(store).map(v => numeric ? encodeValue(v, type) : String(v).padEnd(size)).join('')));
     store.heap = { pointer: () => home, length: size, ...(numeric ? { type } : {}) };
   }
   return elementPointer(store.heap, index);

@@ -195,13 +195,13 @@ test('refus explicites', () => {
   assert.throws(() => run(`dcl-s p pointer; dcl-s q pointer; p = p * q;`), NOT_SUPPORTED);
   assert.throws(() => run(`dcl-s p pointer; dsply p;`), /pointeur|incompatible/i);
   assert.throws(() => parse(`dcl-s p pointer(*proc);`), NOT_SUPPORTED);
-  assert.throws(() => parse(`dcl-s p pointer; dcl-s n varchar(5) based(p);`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-s p pointer; dcl-s n date based(p);`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s p pointer; dcl-s v char(3) based(p) inz('a');`), /INZ/);
-  assert.throws(() => run(`dcl-s n varchar(5); dcl-s p pointer; p = %addr(n);`), NOT_SUPPORTED);
+  assert.throws(() => run(`dcl-s n date; dcl-s p pointer; p = %addr(n);`), NOT_SUPPORTED);
   assert.throws(() => run(`dcl-s p pointer; p = 'abc';`), /incompatible|Affectation/i);
   assert.throws(() => run(`dcl-s v char(3) based(zz);`), /ZZ/);
   assert.throws(() => run(`dcl-s n char(3); dcl-s v char(3) based(n);`), /pointeur/i);
-  assert.throws(() => parse(`dcl-ds d based(p); f varchar(5); end-ds;`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-ds d based(p); f date; end-ds;`), NOT_SUPPORTED);
 });
 
 test('arithmétique : p + n, p - n, p += n, p -= n', () => {
