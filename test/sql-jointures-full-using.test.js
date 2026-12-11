@@ -64,3 +64,16 @@ test('USING : colonne absente d\'une des tables (-206) ou ambiguë à gauche (-2
   assert.equal(sqlcod(`select count(*) into :k from ta join tb using (v)`), '-206');
   assert.equal(sqlcod(`select count(*) into :k from ta a join ta b on a.k = b.k join tb using (k)`), '-203');
 });
+
+const STAR = (using, join = 'join') => run(HEAD + `dcl-s ja packed(5:0);\ndcl-s jb packed(5:0);\ndcl-s i1 int(5);\ndcl-s i2 int(5);\ndcl-s i3 int(5);\ndcl-s i4 int(5);\n` +
+  `exec sql declare c1 cursor for select * from ta ${join} tb using (${using}) order by 1, 2;\nexec sql open c1;\n` +
+  LOOP(':k, :ja :i1, :v :i2, :jb :i3, :w :i4', `%char(k) + ' ' + %char(ja) + ' ' + %trim(v) + ' ' + %char(jb) + ' ' + %trim(w)`), ctx());
+
+test('USING : SELECT * donne la colonne commune une fois, en premier, puis les autres colonnes de gauche, puis de droite', () => {
+  assert.deepEqual(STAR('k'), ['2 1 a2 1 b2', '3 2 a3 9 b3']);
+});
+
+test('USING : SELECT * avec FULL JOIN, la colonne commune vient de la table qui a la ligne', () => {
+  assert.deepEqual(STAR('k', 'full join').map(l => l.split(' ')[0]), ['1', '2', '3', '4']);
+  assert.equal(STAR('k', 'full join').length, 4);
+});
