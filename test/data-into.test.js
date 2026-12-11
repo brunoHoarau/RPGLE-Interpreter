@@ -139,3 +139,15 @@ test('refus explicites', () => {
   assert.throws(() => parse(`dcl-s n int(10); data-into n ${P};`), /%DATA/);
   assert.throws(() => parse(`dcl-s n int(10); data-into n %data('1');`), /%PARSER/);
 });
+
+test('path : sensible à la casse sans option case (doc IBM), normalisé avec case', () => {
+  const src = (opts) => `
+dcl-s t char(10);
+data-into(e) t %data('{"Info":{"t":"ok"}}' : '${opts}') ${P};
+dsply %status;
+dsply t;
+`;
+  assert.deepEqual(run(src('path=Info/t')), ['0', 'ok']);
+  assert.deepEqual(run(src('path=info/t')), ['356', '']);
+  assert.deepEqual(run(src('case=any path=info/t')), ['0', 'ok']);
+});

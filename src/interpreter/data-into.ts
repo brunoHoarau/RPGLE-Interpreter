@@ -2,10 +2,10 @@
 // tout autre analyseur est refusé (statut 355). La racine du document est anonyme : sans path elle correspond à la variable,
 // avec path=a/b ses clés a, puis b désignent l'élément cherché.
 //
-// À vérifier IBM i : racine anonyme (YAJLINTO), correspondance de casse du path, texte plus long que la variable (ici 356),
+// À vérifier IBM i : racine anonyme (YAJLINTO), texte plus long que la variable (ici 356),
 // booléen JSON vers un caractère (refusé), null (texte vide, refusé pour un numérique).
 // NON IMPLÉMENTÉ : %HANDLER, doc=file, ccsid, countprefix, datasubf, case=convert, extenseur H, options de l'analyseur,
-// sous-zones DS ou tableaux imbriqués, élément de tableau comme cible, PSDS « nombre d'éléments » (positions 372-379).
+// sous-zones DS ou tableaux imbriqués, élément de tableau comme cible, PSDS « code retour externe » (368-371) et « nombre d'éléments » (372-379).
 import { DataIntoNode } from '../types';
 import { NotSupportedError, RpgError } from '../errors';
 import { evaluate } from './evaluate/evaluate';
@@ -26,7 +26,7 @@ const text = (s: InterpreterState, expr: DataIntoNode['document'], what: string)
 
 // 'opt=valeur opt=valeur' ; la dernière occurrence gagne ; option ou valeur invalide : 352
 function parseOptions(raw: string): { options: IntoOptions; path: string[] } {
-  const options: IntoOptions = { case: 'lower', trim: true, allowMissing: false, allowExtra: false };
+  const options: IntoOptions = { case: 'lower', caseGiven: false, trim: true, allowMissing: false, allowExtra: false };
   let path: string[] = [];
   for (const item of raw.split(/\s+/).filter(Boolean)) {
     const eq = item.indexOf('=');
@@ -45,6 +45,7 @@ function parseOptions(raw: string): { options: IntoOptions; path: string[] } {
         if (lower === 'convert') throw new NotSupportedError('DATA-INTO avec case=convert');
         if (lower !== 'lower' && lower !== 'upper' && lower !== 'any') throw bad();
         options.case = lower;
+        options.caseGiven = true;
         break;
       case 'trim':
         if (lower !== 'all' && lower !== 'none') throw bad();
@@ -66,7 +67,7 @@ function locate(root: any, path: string[], options: IntoOptions): any {
   let node = root;
   for (const segment of path) {
     const key = typeof node === 'object' && node !== null && !Array.isArray(node)
-      ? Object.keys(node).find(k => sameName(k, segment, options.case)) : undefined;
+      ? Object.keys(node).find(k => options.caseGiven ? sameName(k, segment, options.case) : k === segment) : undefined;
     if (key === undefined) throw mismatch(`le document n'a pas d'élément « ${path.join('/')} » (path)`);
     node = node[key];
   }
