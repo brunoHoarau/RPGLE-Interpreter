@@ -204,8 +204,7 @@ test('IN *LOCK sur *LDA refusé', () => {
   assert.throws(() => parse(`dcl-s v char(3) dtaara(*lda); in *lock v;`), /LDA/);
 });
 
-test('DTAARA : nom variable, type non supporté, sous-zone : refusés', () => {
-  assert.throws(() => parse(`dcl-s n char(10); dcl-s v char(3) dtaara(n);`), NOT_SUPPORTED);
+test('DTAARA : type non supporté, sous-zone, *PDA : refusés', () => {
   assert.throws(() => parse(`dcl-s v date dtaara;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s v int(10) dtaara;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-ds d; a char(2) dtaara; end-ds;`), NOT_SUPPORTED);
@@ -231,4 +230,52 @@ test('dataareas.json : chargé depuis le dossier de contexte', () => {
   assert.deepEqual(context.dataAreas, { CPT: '0042', TOTAL: 12.5 });
   fs.writeFileSync(path.join(dir, 'dataareas.json'), JSON.stringify({ a: [1] }));
   assert.throws(() => loadContextFromFolder(dir), /texte ou un nombre/);
+});
+
+// DTAARA(variable) (free form) : le nom est lu dans la variable au IN ; un verrou fige la data area (doc IBM, DTAARA(*VAR), opération IN)
+test('DTAARA(variable) : le nom est lu au moment du IN, bibliothèque ignorée, blancs de fin ignorés', () => {
+  assert.deepEqual(run(`
+dcl-s nm char(20);
+dcl-s v char(3) dtaara(nm);
+nm = 'MYLIB/DTA1';
+in v;
+dsply v;
+nm = 'DTA2';
+in v;
+dsply v;
+`, ctx({ DTA1: 'one', DTA2: 'two' })), ['one', 'two']);
+});
+
+test('DTAARA(variable) : data area verrouillée, le nom de la variable n\'est plus consulté jusqu\'à OUT ou UNLOCK', () => {
+  const dataAreas = { DTA5: 'old', DTA5B: 'bbb' };
+  assert.deepEqual(run(`
+dcl-s nm varchar(21);
+dcl-s v char(3) dtaara(nm);
+nm = 'MYLIB/DTA5';
+in *lock v;
+nm = 'MYLIB/DTA5B';
+v = 'new';
+out v;
+in *lock v;
+dsply v;
+`, ctx(dataAreas)), ['bbb']);
+  assert.equal(dataAreas.DTA5, 'new');
+});
+
+test('DTAARA(variable) : la casse du nom compte (nom en minuscules introuvable, 401)', () => {
+  assert.deepEqual(run(`
+dcl-s nm char(10);
+dcl-s v char(3) dtaara(nm);
+nm = 'qtemp/dta1';
+in(e) v;
+dsply %char(%status());
+`, ctx({ DTA1: 'one' })), ['401']);
+});
+
+test('DTAARA(variable) : variable non alphanumérique refusée à l\'exécution', () => {
+  assert.throws(() => run(`
+dcl-s nm int(10);
+dcl-s v char(3) dtaara(nm);
+in v;
+`, ctx({ DTA1: 'one' })), /DTAARA.*NM/i);
 });

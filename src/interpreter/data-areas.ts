@@ -1,7 +1,7 @@
 // Data areas : DTAARA, IN, OUT, UNLOCK. Les data areas vivent dans context.dataAreas (nom externe en majuscules, bibliothèque ignorée).
 //
 // À vérifier IBM i : la valeur de statut 00413 n'est pas utilisée (IN/OUT en erreur d'accès non simulable).
-// NON IMPLÉMENTÉ : verrou pris par un autre programme (statuts 431/432) ; DTAARA(*VAR) et nom en variable ;
+// NON IMPLÉMENTÉ : verrou pris par un autre programme (statuts 431/432) ; DTAARA(*VAR : nom) en format fixe ; *CURLIB refusé par IBM mais non contrôlé ;
 // *PDA ; DS DTAARA avec sous-zones non CHAR ; *DTAARA DEFINE (format fixe) ; création de la data area par OUT (elle doit exister dans le contexte, sauf DS *AUTO créée à blanc).
 import { DataAreaInfo, DataAreaOperationNode, DataTypeNode } from '../types';
 import { RpgError } from '../errors';
@@ -72,9 +72,18 @@ export function executeDataAreaOperation(s: InterpreterState, node: DataAreaOper
   }
 }
 
+// DTAARA(variable) : le nom est lu à chaque IN non verrouillé (casse conservée : « the name must be in the correct case ») ; verrouillée, la data area précédente reste utilisée
+function resolveName(s: InterpreterState, area: DataAreaState): void {
+  if (!area.nameVar || area.locked) return;
+  const value = s.runtime.getVariable(area.nameVar);
+  if (typeof value !== 'string') throw new Error(`DTAARA(${area.nameVar.toUpperCase()}) de ${area.variable.toUpperCase()} : la variable du nom doit être alphanumérique`);
+  area.name = value.trim().slice(value.trim().lastIndexOf('/') + 1);
+}
+
 function apply(s: InterpreterState, node: DataAreaOperationNode, area: DataAreaState): void {
   const local = area.name === '*LDA';   // *LDA : ni verrou ni 412
   if (node.operation === 'in') {
+    resolveName(s, area);
     retrieve(s, area);
     if (node.lock) area.locked = true;
   } else if (node.operation === 'out') {
