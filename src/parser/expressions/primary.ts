@@ -100,6 +100,14 @@ export function parsePrimary(p: ParserState): ExpressionNode {
     }
     if (name.toLowerCase() === '%lookup') return parseLookup(p, name, token.line);
     if (name.toLowerCase() === '%size') return parseSize(p, name, token.line);
+    // %PADDR('NOM') ou %PADDR(prototype) : le nom n'est pas évalué comme une variable
+    if (name.toLowerCase() === '%paddr') {
+      p.expect(TokenType.LPAREN);
+      const target = p.advance();
+      if (target.type !== TokenType.STRING && target.type !== TokenType.IDENTIFIER) throw unsupported('%PADDR avec autre chose qu\'un littéral ou un nom de prototype', target);
+      p.expect(TokenType.RPAREN);
+      return { type: 'Expression', value: { name, args: [{ type: 'Expression', value: target.value, valueType: target.type === TokenType.STRING ? 'string' : 'identifier' }] }, valueType: 'builtin' };
+    }
     // %ADDR(v : *DATA) : adresse des données d'un VARCHAR (après le préfixe de longueur)
     if (name.toLowerCase() === '%addr' && p.check(TokenType.LPAREN)) {
       const save = p.pos;

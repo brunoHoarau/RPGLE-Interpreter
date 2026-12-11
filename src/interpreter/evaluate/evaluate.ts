@@ -18,6 +18,7 @@ import { lookup } from '../array-ops';
 import { editc } from '../../editc';
 import { InterpreterState } from '../state';
 import { addrBuiltin } from '../pointer-ops';
+import { paddrBuiltin } from '../proc-pointers';
 import { NULL_POINTER } from '../../pointers';
 
 export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
@@ -106,6 +107,7 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (builtin === '%decpos') return decposBuiltin(s, expr.value.args);
     if (builtin === '%parms') return s.parmCounts[s.parmCounts.length - 1] ?? 0;
     if (builtin === '%addr') return addrBuiltin(s, expr.value.args);
+    if (builtin === '%paddr') return paddrBuiltin(s, expr.value.args);
     if (builtin === '%size') return sizeBuiltin(s, expr.value.args);
     if (builtin === '%editflt') return editfltBuiltin(s, expr.value.args);
     if (builtin === '%editw') return editwBuiltin(s, expr.value.args, e => evaluate(s, e));

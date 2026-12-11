@@ -2,7 +2,14 @@
 import { DataTypeNode } from './types';
 import { DateTimeKind, FigurativeValue, isDateTime, isDateTimeType, isDuration, kindOf, lowValue, resolveFigurative } from './datetime';
 import { checkFloat } from './float';
-import { NULL_POINTER, isPointer } from './pointers';
+import { NULL_POINTER, ProcPointer, isPointer } from './pointers';
+
+// POINTER(*PROC) n'accepte que des pointeurs de procédure (ou *NULL), POINTER que des pointeurs de données ; aucun autre type n'accepte de pointeur
+const pointerRefused = (value: any, type: DataTypeNode): boolean => {
+  if (type.typeName !== 'pointer') return isPointer(value);
+  if (!isPointer(value)) return true;
+  return type.format === '*proc' ? !(value instanceof ProcPointer) && value.block !== null : value instanceof ProcPointer;
+};
 import { NotSupportedError, RpgError, STATUS_INVALID_NUMERIC, STATUS_OVERFLOW, incompatibleTypes } from './errors';
 
 const INT_BITS: { [digits: number]: number } = { 3: 8, 5: 16, 10: 32, 20: 64 };
@@ -28,7 +35,7 @@ export function coerce(value: any, type: DataTypeNode | undefined, target: strin
     throw new Error(`${value.name.toUpperCase()} affecté à ${target} ${describeType(type)} : pas encore supporté par l'interpréteur`);
   }
   if (isDateTime(value) || isDuration(value)) throw incompatibleAssignment(value, type, target);
-  if (type.typeName === 'pointer' ? !isPointer(value) : isPointer(value)) throw incompatibleAssignment(value, type, target);
+  if (pointerRefused(value, type)) throw incompatibleAssignment(value, type, target);
 
   switch (type.typeName) {
     case 'char': {
@@ -81,7 +88,7 @@ export function checkAssignable(value: any, type: DataTypeNode | undefined, targ
   if (!type || value === undefined || value === null) return;
   if (isDateTimeType(type.typeName) || value instanceof FigurativeValue || isDateTime(value) || isDuration(value)) return;
   const refuse = () => { throw incompatibleAssignment(value, type, target); };
-  if (type.typeName === 'pointer' ? !isPointer(value) : isPointer(value)) refuse();
+  if (pointerRefused(value, type)) refuse();
   switch (type.typeName) {
     case 'char': case 'varchar':
       if (typeof value === 'number') refuse();

@@ -181,6 +181,8 @@ export function parsePrototype(p: ParserState): ASTNode {
 
   let kind: 'program' | 'procedure' = 'procedure';
   let externalName = name;
+  let explicitName = false;
+  let externalPointer: string | undefined;
   while (!p.check(TokenType.SEMICOLON) && !p.check(TokenType.END_PR) && !p.isAtEnd()) {
     const token = p.advance();
     const keyword = token.value.toLowerCase();
@@ -189,10 +191,14 @@ export function parsePrototype(p: ParserState): ASTNode {
       if (p.check(TokenType.LPAREN)) {
         p.advance();
         const target = p.advance();
-        if (target.type !== TokenType.STRING) {
-          throw unsupported(`${keyword.toUpperCase()} avec un nom non littéral`, target);
+        if (target.type === TokenType.STRING) {
+          externalName = target.value;
+          explicitName = true;
+        } else if (keyword === 'extproc' && target.type === TokenType.IDENTIFIER && !p.check(TokenType.COLON)) {
+          externalPointer = target.value;
+        } else {
+          throw unsupported(`${keyword.toUpperCase()} avec un nom non littéral ou un pointeur de procédure`, target);
         }
-        externalName = target.value;
         p.expect(TokenType.RPAREN);
       }
     } else if (p.check(TokenType.LPAREN)) {
@@ -214,5 +220,5 @@ export function parsePrototype(p: ParserState): ASTNode {
     p.skipToSemicolon();
   }
 
-  return { type: 'Prototype', name, kind, externalName, returnType, parameters };
+  return { type: 'Prototype', name, kind, externalName, ...(explicitName ? { explicitName } : {}), ...(externalPointer ? { externalPointer } : {}), returnType, parameters };
 }
