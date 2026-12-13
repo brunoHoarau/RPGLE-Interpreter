@@ -84,6 +84,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
   for (const node of ast.body) {
     if (node.type === 'ControlOptions') {
       s.debug = (node as any).debug === true;
+      s.defaultFormats = { date: (node as any).datfmt ?? '*iso', time: (node as any).timfmt ?? '*iso' };
     } else if (node.type === 'VariableDeclaration') {
       executeVariableDeclaration(s, node as any);
     } else if (node.type === 'ConstantDeclaration') {

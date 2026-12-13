@@ -1,6 +1,7 @@
 // Sémantique des types RPG : valeurs par défaut, conversion à l'affectation, %CHAR
 import { DataTypeNode } from './types';
-import { DateTimeKind, FigurativeValue, isDateTime, isDateTimeType, isDuration, kindOf, lowValue, resolveFigurative } from './datetime';
+import { dateTimeBytes, limitValue } from './datefmt';
+import { DateTimeKind, FigurativeValue, isDateTime, isDateTimeType, isDuration, kindOf } from './datetime';
 import { checkFloat } from './float';
 import { NULL_POINTER, ProcPointer, isPointer } from './pointers';
 
@@ -21,7 +22,7 @@ export function defaultValue(type: DataTypeNode): any {
     case 'packed': case 'zoned': case 'int': case 'uns': case 'float': return 0;
     case 'ind': return false;
     case 'pointer': return NULL_POINTER;
-    case 'date': case 'time': case 'timestamp': return lowValue(type.typeName as DateTimeKind);
+    case 'date': case 'time': case 'timestamp': return limitValue(type.typeName as DateTimeKind, type.format, false);
     default: return null;
   }
 }
@@ -149,9 +150,7 @@ export function byteLength(type: DataTypeNode): number {
     }
     case 'packed': return Math.floor(n / 2) + 1;
     case 'zoned': case 'float': return n;
-    case 'date': return 10;
-    case 'time': return 8;
-    case 'timestamp': return 26;
+    case 'date': case 'time': case 'timestamp': return dateTimeBytes(type.typeName, type.format);
     default: return n;
   }
 }
@@ -190,7 +189,7 @@ function overflow(value: any, type: DataTypeNode, target: string): Error {
 
 // Une date, une heure ou un timestamp ne reçoit qu'une valeur du même type
 function coerceDateTime(value: any, type: DataTypeNode, target: string): any {
-  if (value instanceof FigurativeValue) return resolveFigurative(value, type.typeName as DateTimeKind);
+  if (value instanceof FigurativeValue) return limitValue(type.typeName as DateTimeKind, type.format, value.name !== '*loval');
   if (kindOf(value) === type.typeName) return value;
   throw incompatibleAssignment(value, type, target);
 }

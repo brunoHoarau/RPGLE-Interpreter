@@ -6,7 +6,7 @@ import { editwBuiltin, limitBuiltin, sizeBuiltin } from './type-builtins';
 import { ExpressionNode } from '../../types';
 import { describeValue, formatChar, isDataStructure } from '../../datatypes';
 import { FORMAT_BUILTINS } from '../../parser/constants';
-import { formatDateTimeText } from '../../datefmt';
+import { displayText, formatDateTimeText } from '../../datefmt';
 import { FigurativeValue, isDateTime, isDuration } from '../../datetime';
 import { NotSupportedError, incompatibleTypes } from '../../errors';
 import { DURATION_BUILTINS, WHOLE_NUMBER_BUILTINS, DATE_AWARE_BUILTINS, NOT_YET_DATE_BUILTINS } from './builtins';
@@ -137,7 +137,9 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
       // Le format dépend du type déclaré : variable, ou valeur de retour d'une procédure
       const floating = typeof args[0] === 'number' ? floatLength(s, expr.value.args[0]) : undefined;
       if (floating) return formatFloat(args[0], floating);
-      return formatChar(args[0], declaredType(s, expr.value.args[0]));
+      const declared = declaredType(s, expr.value.args[0]);
+      if (isDateTime(args[0])) return displayText(args[0], declared?.format, s.defaultFormats);
+      return formatChar(args[0], declared);
     }
     return s.runtime.executeBuiltin(expr.value.name, format ? [...args, format] : args);
   }

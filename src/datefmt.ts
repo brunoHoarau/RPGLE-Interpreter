@@ -1,6 +1,6 @@
 // Formats externes de date et d'heure (%CHAR, %DATE, %TIME) avec leur séparateur par défaut.
 // Réf. ILE RPG : tables des formats de date (RPG et externes) et de temps.
-import { DateTimeKind, DateTimeValue, RpgDate, RpgTime, RpgTimestamp, makeDate, makeTime, parseIso } from './datetime';
+import { DateTimeKind, DateTimeValue, highValue, lowValue, RpgDate, RpgTime, RpgTimestamp, makeDate, makeTime, parseIso } from './datetime';
 import { RpgError, STATUS_DATE_OVERFLOW, incompatibleTypes } from './errors';
 
 const pad = (n: number, width: number) => String(n).padStart(width, '0');
@@ -128,4 +128,32 @@ export function formatDateTimeText(value: DateTimeValue, format: string): string
   }
   if (!formatKinds(format).includes(value.kind)) throw incompatibleTypes(name);
   return value instanceof RpgDate ? formatDateValue(value, format) : formatTimeValue(value, format);
+}
+
+// Format effectif d'une valeur : celui de la déclaration, sinon le format par défaut (CTL-OPT) ; *ISO si rien n'est précisé
+export interface DefaultFormats { date: string; time: string }
+export const ISO_FORMATS: DefaultFormats = { date: '*iso', time: '*iso' };
+
+export function formatOfType(kind: DateTimeKind, declared: string | undefined, defaults: DefaultFormats): string {
+  return kind === 'timestamp' ? '*iso' : declared ?? defaults[kind];
+}
+
+// Octets d'une date ou d'une heure dans son format : 10 en *ISO, 6 en *JUL, 9 en *CYMD...
+export function dateTimeBytes(kind: DateTimeKind, format: string | undefined): number {
+  if (kind === 'timestamp') return 26;
+  const f = format ?? '*iso';
+  return kind === 'date' ? formatDateValue(new RpgDate(2000, 1, 1), f).length : formatTimeValue(new RpgTime(0, 0, 0), f).length;
+}
+
+// Texte d'une date ou d'une heure pour DSPLY et %CHAR sans format
+export function displayText(value: DateTimeValue, declared: string | undefined, defaults: DefaultFormats): string {
+  return formatDateTimeText(value, formatOfType(value.kind, declared, defaults));
+}
+
+// *LOVAL, *HIVAL et valeur par défaut : les formats à 2 chiffres d'année vont de 1940 à 2039, ceux à 3 chiffres de 1900 à 2899
+export function limitValue(kind: DateTimeKind, format: string | undefined, high: boolean): DateTimeValue {
+  const f = (format ?? '*iso').toLowerCase();
+  if (kind === 'date' && /^\*(mdy|dmy|ymd|jul)$/.test(f)) return high ? new RpgDate(2039, 12, 31) : new RpgDate(1940, 1, 1);
+  if (kind === 'date' && /^\*c(ymd|mdy|dmy)$/.test(f)) return high ? new RpgDate(2899, 12, 31) : new RpgDate(1900, 1, 1);
+  return high ? highValue(kind) : lowValue(kind);
 }

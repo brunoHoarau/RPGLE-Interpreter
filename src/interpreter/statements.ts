@@ -3,7 +3,9 @@ import { splitQualified } from '../qualified';
 import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
-import { isDateTimeType, isDuration } from '../datetime';
+import { isDateTime, isDateTimeType, isDuration } from '../datetime';
+import { displayText } from '../datefmt';
+import { declaredType } from './calls';
 import { NotSupportedError, incompatibleTypes } from '../errors';
 import { valueFor } from './declarations';
 import { evaluate } from './evaluate/evaluate';
@@ -82,7 +84,7 @@ export function executeDsply(s: InterpreterState, node: any): void {
     if (isDuration(value) || isPointer(value)) throw incompatibleTypes(`DSPLY ${describeValue(value)}`);
     const numeric = (typeof value === 'number' || typeof value === 'bigint') && !s.options.readableDsply;
     const floating = typeof value === 'number' ? floatLength(s, node.message) : undefined;
-    msg = (floating ? formatFloat(value, floating) : numeric ? formatNumericDsply(s, node.message, value) : String(value)).trimEnd();
+    msg = (isDateTime(value) ? displayText(value, declaredType(s, node.message)?.format, s.defaultFormats) : floating ? formatFloat(value, floating) : numeric ? formatNumericDsply(s, node.message, value) : String(value)).trimEnd();
   }
 
   let queueInfo = '';

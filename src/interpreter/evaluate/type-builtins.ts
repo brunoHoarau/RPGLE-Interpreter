@@ -2,7 +2,7 @@ import { ExpressionNode, DataTypeNode } from '../../types';
 import { byteLength } from '../../datatypes';
 import { DsShape } from '../../ds-shape';
 import { NotSupportedError } from '../../errors';
-import { highValue, lowValue } from '../../datetime';
+import { limitValue } from '../../datefmt';
 import { editw } from '../../editw';
 import { declaredType } from '../calls';
 import { InterpreterState } from '../state';
@@ -55,7 +55,7 @@ export function limitBuiltin(s: InterpreterState, name: '%hival' | '%loval', arg
   const what = `${name.toUpperCase()} de ${type ? type.typeName.toUpperCase() : 'une expression'}`;
   if (!type) throw new NotSupportedError(what);
   if (type.typeName === 'date' || type.typeName === 'time' || type.typeName === 'timestamp') {
-    return high ? highValue(type.typeName) : lowValue(type.typeName);
+    return limitValue(type.typeName, type.format, high);
   }
   if (type.typeName === 'packed' || type.typeName === 'zoned') {
     const digits = type.length ?? 0, decimals = type.decimals ?? 0;
