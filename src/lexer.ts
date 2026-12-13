@@ -4,6 +4,8 @@ import { splitCtdata, CtdataSections } from './ctdata';
 import { KEYWORDS } from './lexer-keywords';
 export type LexerOptions = CopyOptions;
 
+const DATE_FORMAT_NAMES = /^\*(iso|usa|eur|jis|hms|mdy|dmy|ymd|jul|dmyy|mdyy|yymd|longjul|cymd|cmdy|cdmy)$/i;
+
 export class Lexer {
   private code: string;
   private pos: number = 0;
@@ -247,6 +249,13 @@ export class Lexer {
 
     while (this.pos < this.code.length && this.isAlphaNumeric(this.code[this.pos])) {
       value += this.code[this.pos];
+      this.advance();
+    }
+
+    // Format de date ou d'heure suivi de son séparateur, juste avant la parenthèse : *DMY- , *HMS& , *YMD,
+    const separator = this.code[this.pos];
+    if (DATE_FORMAT_NAMES.test(value) && separator !== undefined && '/-.,&:'.includes(separator) && this.code[this.pos + 1] === ')') {
+      value += separator;
       this.advance();
     }
 
