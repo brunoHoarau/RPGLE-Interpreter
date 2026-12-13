@@ -85,46 +85,128 @@ const TIME_FORMATS: { [name: string]: TimeFormat } = {
 
 export type FormatKind = 'date' | 'time';
 
-// Un format accepté pour une date, une heure, ou les deux (*ISO, *USA, *EUR, *JIS)
-export function formatKinds(name: string): FormatKind[] {
-  const key = name.toLowerCase();
-  return [...(DATE_FORMATS[key] ? ['date' as const] : []), ...(TIME_FORMATS[key] ? ['time' as const] : [])];
+// --- Séparateurs : *DMY- , *HMS& , *ISO0 (sans séparateur) ---
+// Les tables ci-dessus décrivent le séparateur par défaut ; le séparateur choisi le remplace dans le texte.
+
+interface SplitFormat { base: string; sep?: string }   // sep : le caractère choisi, '0' pour « sans séparateur »
+
+const SEPARATED = /^(\*[a-z]+)(0|[\/\-.,&:])?$/;
+
+function splitFormat(format: string): SplitFormat | undefined {
+  const m = SEPARATED.exec(format.toLowerCase());
+  return m ? { base: m[1], sep: m[2] } : undefined;
 }
 
+const DATE_DEFAULT_SEP = (base: string) => (base === '*iso' || base === '*jis' ? '-' : base === '*eur' ? '.' : '/');
+const TIME_DEFAULT_SEP = (base: string) => (base === '*iso' || base === '*eur' ? '.' : ':');
+
+function validSeparators(kind: FormatKind, base: string): string {
+  if (kind === 'date') return ['*iso', '*jis', '*usa', '*eur'].includes(base) ? DATE_DEFAULT_SEP(base) : '/-.,&';
+  return base === '*hms' ? ':.,&' : TIME_DEFAULT_SEP(base);
+}
+
+// Un format accepté pour une date, une heure, ou les deux (*ISO, *USA, *EUR, *JIS), avec son séparateur.
+// allowZero : suffixe 0 (sans séparateur), réservé aux fonctions intégrées
+export function formatKinds(name: string, allowZero = true): FormatKind[] {
+  const split = splitFormat(name);
+  if (!split) return [];
+  const kinds: FormatKind[] = [];
+  const check = (kind: FormatKind, known: boolean) => {
+    if (!known) return;
+    if (split.sep === undefined || (split.sep === '0' ? allowZero : validSeparators(kind, split.base).includes(split.sep))) kinds.push(kind);
+  };
+  check('date', split.base in DATE_FORMATS);
+  check('time', split.base in TIME_FORMATS);
+  return kinds;
+}
+
+// Format sans séparateur superflu : *DMY/ s'écrit *DMY
+export function normalizeFormat(kind: FormatKind, format: string): string {
+  const split = splitFormat(format)!;
+  const fallback = kind === 'date' ? DATE_DEFAULT_SEP(split.base) : TIME_DEFAULT_SEP(split.base);
+  return split.sep === undefined || split.sep === fallback ? split.base : `${split.base}${split.sep}`;
+}
+
+function defaultSeparator(kind: FormatKind, base: string): string {
+  return kind === 'date' ? DATE_DEFAULT_SEP(base) : TIME_DEFAULT_SEP(base);
+}
+
+// Texte en séparateur par défaut -> texte du format
+function withSeparator(text: string, kind: FormatKind, split: SplitFormat): string {
+  const fallback = defaultSeparator(kind, split.base);
+  if (split.sep === undefined || split.sep === fallback) return text;
+  return text.split(fallback).join(split.sep === '0' ? '' : split.sep === '&' ? ' ' : split.sep);
+}
+
+// Texte du format -> texte en séparateur par défaut ; undefined s'il ne respecte pas le séparateur
+function withDefaultSeparator(text: string, kind: FormatKind, split: SplitFormat, sample: string): string | undefined {
+  const fallback = defaultSeparator(kind, split.base);
+  if (split.sep === undefined || split.sep === fallback) return text;
+  if (split.sep === '0') return insertSeparators(text, sample, fallback);
+  const chosen = split.sep === '&' ? ' ' : split.sep;
+  return text.includes(fallback) ? undefined : text.split(chosen).join(fallback);
+}
+
+// Remet les séparateurs (leurs positions viennent d'un exemple du format) dans un texte qui n'en a pas
+function insertSeparators(text: string, sample: string, separators: string): string | undefined {
+  const bare = sample.split('').filter(c => !separators.includes(c)).length;
+  if (text.length !== bare || separators.includes(text)) return undefined;
+  let out = '';
+  let i = 0;
+  for (const c of sample) out += separators.includes(c) ? c : text[i++];
+  return out;
+}
+
+const SAMPLE_DATE = new RpgDate(2000, 1, 1);
+const SAMPLE_TIME = new RpgTime(1, 1, 1);
+const SAMPLE_TIMESTAMP = '2000-01-01-01.01.01.000000';
+
 export function formatDateValue(value: RpgDate, format: string): string {
-  return DATE_FORMATS[format.toLowerCase()].write(value, format);
+  const split = splitFormat(format)!;
+  return withSeparator(DATE_FORMATS[split.base].write(value, split.base), 'date', split);
 }
 
 export function formatTimeValue(value: RpgTime, format: string): string {
-  return TIME_FORMATS[format.toLowerCase()].write(value);
+  const split = splitFormat(format)!;
+  return withSeparator(TIME_FORMATS[split.base].write(value), 'time', split);
 }
 
 // undefined si le texte ne respecte pas le format ou n'est pas une valeur valide
 export function parseDateValue(text: string, format: string): RpgDate | undefined {
-  const spec = DATE_FORMATS[format.toLowerCase()];
-  const match = spec.pattern.exec(text);
+  const split = splitFormat(format)!;
+  const spec = DATE_FORMATS[split.base];
+  const plain = withDefaultSeparator(text, 'date', split, spec.write(SAMPLE_DATE, split.base));
+  const match = plain === undefined ? null : spec.pattern.exec(plain);
   return match ? spec.read(match.slice(1).map(Number)) : undefined;
 }
 
 export function parseTimeValue(text: string, format: string): RpgTime | undefined {
-  const spec = TIME_FORMATS[format.toLowerCase()];
-  const match = spec.pattern.exec(text);
+  const split = splitFormat(format)!;
+  const spec = TIME_FORMATS[split.base];
+  const plain = withDefaultSeparator(text, 'time', split, spec.write(SAMPLE_TIME));
+  const match = plain === undefined ? null : spec.pattern.exec(plain);
   return match ? spec.read(match.slice(1)) : undefined;
 }
 
 // Lecture d'un texte pour %DATE, %TIME ou %TIMESTAMP ; sans format : *ISO
 export function parseFormatted(kind: DateTimeKind, text: string, format?: string): DateTimeValue | undefined {
-  if (!format || kind === 'timestamp') return parseIso(kind, text);
+  if (kind === 'timestamp') {
+    if (format?.toLowerCase() !== '*iso0') return parseIso(kind, text);
+    const plain = insertSeparators(text, SAMPLE_TIMESTAMP, '-.');
+    return plain === undefined ? undefined : parseIso(kind, plain);
+  }
+  if (!format) return parseIso(kind, text);
   if (!formatKinds(format).includes(kind)) throw incompatibleTypes(`%${kind.toUpperCase()}(texte : ${format.toUpperCase()})`);
   return kind === 'date' ? parseDateValue(text, format) : parseTimeValue(text, format);
 }
 
-// %CHAR(valeur : format) ; un timestamp n'a que le format *ISO
+// %CHAR(valeur : format) ; un timestamp n'a que les formats *ISO et *ISO0
 export function formatDateTimeText(value: DateTimeValue, format: string): string {
   const name = `%CHAR(${value.kind} : ${format.toUpperCase()})`;
   if (value instanceof RpgTimestamp) {
-    if (format.toLowerCase() !== '*iso') throw incompatibleTypes(name);
-    return value.toString();
+    const f = format.toLowerCase();
+    if (f !== '*iso' && f !== '*iso0') throw incompatibleTypes(name);
+    return f === '*iso0' ? value.toString().replace(/[-.]/g, '') : value.toString();
   }
   if (!formatKinds(format).includes(value.kind)) throw incompatibleTypes(name);
   return value instanceof RpgDate ? formatDateValue(value, format) : formatTimeValue(value, format);
@@ -152,7 +234,7 @@ export function displayText(value: DateTimeValue, declared: string | undefined, 
 
 // *LOVAL, *HIVAL et valeur par défaut : les formats à 2 chiffres d'année vont de 1940 à 2039, ceux à 3 chiffres de 1900 à 2899
 export function limitValue(kind: DateTimeKind, format: string | undefined, high: boolean): DateTimeValue {
-  const f = (format ?? '*iso').toLowerCase();
+  const f = splitFormat(format ?? '*iso')!.base;
   if (kind === 'date' && /^\*(mdy|dmy|ymd|jul)$/.test(f)) return high ? new RpgDate(2039, 12, 31) : new RpgDate(1940, 1, 1);
   if (kind === 'date' && /^\*c(ymd|mdy|dmy)$/.test(f)) return high ? new RpgDate(2899, 12, 31) : new RpgDate(1900, 1, 1);
   return high ? highValue(kind) : lowValue(kind);

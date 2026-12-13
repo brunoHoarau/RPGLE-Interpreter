@@ -32,8 +32,9 @@ export function parseFormatArgument(p: ParserState, builtin: string): Expression
   const token = p.peek();
   if (token.type === TokenType.SPECIAL_VALUE) {
     const name = token.value.toLowerCase();
-    const known = formatKinds(name).length > 0 || name === '*iso';
-    if (known && (builtin.toLowerCase() !== '%timestamp' || name === '*iso')) {
+    const isoTimestamp = name === '*iso' || name === '*iso0';
+    const known = formatKinds(name).length > 0 || isoTimestamp;
+    if (known && (builtin.toLowerCase() !== '%timestamp' || isoTimestamp)) {
       p.advance();
       return { type: 'Expression', value: name, valueType: 'special' };
     }

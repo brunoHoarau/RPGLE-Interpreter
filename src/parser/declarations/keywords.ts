@@ -1,6 +1,6 @@
 import { Token, TokenType, ExpressionNode, DataTypeNode, DimNode, DataAreaInfo } from '../../types';
 import { parseDtaara } from './dtaara';
-import { formatKinds } from '../../datefmt';
+import { formatKinds, normalizeFormat } from '../../datefmt';
 import { DateTimeKind, isDateTimeType } from '../../datetime';
 import { ParserState } from '../state';
 import { TYPE_TOKENS, UNSUPPORTED_TYPE_TOKENS, unsupported } from '../constants';
@@ -175,9 +175,9 @@ export function parseDateTimeType(p: ParserState, typeName: DateTimeKind): DataT
 // Format de date ou d'heure à la position courante (déjà lu : arg) ; le séparateur par défaut seul est supporté
 export function checkDateTimeFormat(p: ParserState, kind: 'date' | 'time', arg: Token): string {
   const name = arg.value.toLowerCase();
-  if (!formatKinds(name).includes(kind) || !p.check(TokenType.RPAREN)) {
+  if (!formatKinds(name, false).includes(kind) || !p.check(TokenType.RPAREN)) {
     const text = `${arg.value}${p.check(TokenType.RPAREN) ? '' : p.peek().value}`.toUpperCase();
     throw unsupported(`Le format ${text} de ${kind.toUpperCase()}`, arg);
   }
-  return name;
+  return normalizeFormat(kind, name);
 }
