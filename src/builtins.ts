@@ -5,6 +5,7 @@ import { DateTimeKind, DurationUnit, RpgDate, RpgDuration, RpgTime, RpgTimestamp
 import { checkFloat, floatFromText } from './float';
 import { describeValue } from './datatypes';
 import { allocate, reallocate } from './pointers';
+import { parseFormatted } from './datefmt';
 import { NotSupportedError, RpgError, STATUS_INVALID_DATE, STATUS_INVALID_NUMERIC, STATUS_SQRT_NEGATIVE, STATUS_STRING_RANGE, incompatibleTypes } from './errors';
 
 // %INT et %DEC sur un texte : il doit être numérique, sinon RNX0105
@@ -70,11 +71,11 @@ type Builtin = (ctx: BuiltinContext, ...args: any[]) => any;
 
 // %DATE / %TIME / %TIMESTAMP : instant présent, conversion entre types, ou lecture d'un texte *ISO
 // (les blancs de fin d'un char sont ignorés ; texte invalide : statut 00112)
-function toDateTime(kind: DateTimeKind, ctx: BuiltinContext, value: any): any {
+function toDateTime(kind: DateTimeKind, ctx: BuiltinContext, value: any, format?: string): any {
   const name = `%${kind.toUpperCase()}`;
   if (value === undefined) return fromClock(kind, ctx.now());
   if (typeof value === 'string') {
-    const parsed = parseIso(kind, value.trimEnd());
+    const parsed = parseFormatted(kind, value.trimEnd(), format);
     if (!parsed) throw new RpgError(STATUS_INVALID_DATE, `Valeur '${value.trimEnd()}' invalide pour ${name} (RNX0112)`);
     return parsed;
   }
@@ -191,9 +192,9 @@ export const BUILTINS: { [name: string]: Builtin } = {
   '%found': fileBuiltin('%FOUND'),
   '%equal': fileBuiltin('%EQUAL'),
   '%open': fileBuiltin('%OPEN'),
-  '%date': (ctx, value?: any) => toDateTime('date', ctx, value),
-  '%time': (ctx, value?: any) => toDateTime('time', ctx, value),
-  '%timestamp': (ctx, value?: any) => toDateTime('timestamp', ctx, value),
+  '%date': (ctx, value?: any, format?: string) => toDateTime('date', ctx, value, format),
+  '%time': (ctx, value?: any, format?: string) => toDateTime('time', ctx, value, format),
+  '%timestamp': (ctx, value?: any, format?: string) => toDateTime('timestamp', ctx, value, format),
   '%years': (_, n: any) => duration('years', n),
   '%months': (_, n: any) => duration('months', n),
   '%days': (_, n: any) => duration('days', n),

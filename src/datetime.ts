@@ -43,14 +43,14 @@ export class FigurativeValue {
   constructor(readonly name: '*loval' | '*hival') {}
 }
 
-function makeDate(year: number, month: number, day: number): RpgDate | undefined {
+export function makeDate(year: number, month: number, day: number): RpgDate | undefined {
   const valid = year >= 1 && year <= 9999 && month >= 1 && month <= 12
     && day >= 1 && day <= daysInMonth(year, month);
   return valid ? new RpgDate(year, month, day) : undefined;
 }
 
 // 24.00.00 n'est admis que tel quel (minuit en fin de journée), comme sur IBM i
-function makeTime(hour: number, minute: number, second: number): RpgTime | undefined {
+export function makeTime(hour: number, minute: number, second: number): RpgTime | undefined {
   const valid = hour === 24
     ? minute === 0 && second === 0
     : hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59 && second >= 0 && second <= 59;

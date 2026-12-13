@@ -5,6 +5,8 @@ import { formatFloat } from '../../float';
 import { editwBuiltin, limitBuiltin, sizeBuiltin } from './type-builtins';
 import { ExpressionNode } from '../../types';
 import { describeValue, formatChar, isDataStructure } from '../../datatypes';
+import { FORMAT_BUILTINS } from '../../parser/constants';
+import { formatDateTimeText } from '../../datefmt';
 import { FigurativeValue, isDateTime, isDuration } from '../../datetime';
 import { NotSupportedError, incompatibleTypes } from '../../errors';
 import { DURATION_BUILTINS, WHOLE_NUMBER_BUILTINS, DATE_AWARE_BUILTINS, NOT_YET_DATE_BUILTINS } from './builtins';
@@ -115,8 +117,9 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (builtin === '%hival' || builtin === '%loval') return limitBuiltin(s, builtin, expr.value.args);
     const isChar = builtin === '%char';
     if ((builtin === '%int' || builtin === '%dec') && floatLength(s, expr.value.args[0])) return floatToNumber(s, builtin, expr.value.args);
-    // Le 2e argument (*ISO) est un format, inutile à évaluer
-    const args = (isChar ? expr.value.args.slice(0, 1) : expr.value.args).map((arg: ExpressionNode) => evaluate(s, arg));
+    // Le 2e argument d'un %CHAR, %DATE, %TIME ou %TIMESTAMP est un format, inutile à évaluer
+    const format: string | undefined = FORMAT_BUILTINS.has(builtin) && expr.value.args.length > 1 ? expr.value.args[1].value : undefined;
+    const args = (format ? expr.value.args.slice(0, 1) : expr.value.args).map((arg: ExpressionNode) => evaluate(s, arg));
     // L'argument d'une durée doit être un entier garanti, quelle que soit sa valeur
     if (DURATION_BUILTINS.has(builtin) && typeof args[0] === 'number' && !isWholeNumberExpression(s, expr.value.args[0])) {
       throw new Error(`${expr.value.name.toUpperCase()} d'une valeur qui peut avoir des décimales : pas encore supporté par l'interpréteur`);
@@ -127,15 +130,16 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (!isChar && !DATE_AWARE_BUILTINS.has(builtin)) refuseDateArguments(s, expr.value.name, args);
     if (isChar) {
       // %CHAR(x : *ISO) n'existe que pour une date, une heure ou un timestamp
-      if (expr.value.args.length > 1 && !isDateTime(args[0])) {
-        throw incompatibleTypes(`%CHAR(${describeValue(args[0])} : *ISO)`);
+      if (format && !isDateTime(args[0])) {
+        throw incompatibleTypes(`%CHAR(${describeValue(args[0])} : ${format.toUpperCase()})`);
       }
+      if (format) return formatDateTimeText(args[0], format);
       // Le format dépend du type déclaré : variable, ou valeur de retour d'une procédure
       const floating = typeof args[0] === 'number' ? floatLength(s, expr.value.args[0]) : undefined;
       if (floating) return formatFloat(args[0], floating);
       return formatChar(args[0], declaredType(s, expr.value.args[0]));
     }
-    return s.runtime.executeBuiltin(expr.value.name, args);
+    return s.runtime.executeBuiltin(expr.value.name, format ? [...args, format] : args);
   }
 
   if (expr.operator) {
