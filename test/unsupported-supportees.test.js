@@ -35,8 +35,7 @@ test('DSPLY accepte une file de messages en 2e opérande', () => {
 
 test('les fonctions et formats de dates des incréments suivants sont refusés', () => {
   for (const src of [
-    `dcl-s d date; d = %date('04/10/2026' : *eur);`,
-    `dcl-s c char(10); c = %char(D'2026-10-04' : *eur);`,
+    `dcl-s d date; d = %date('04/10/26' : *jobrun);`,
     `dcl-s z timestamp; z = %timestamp('x' : 3);`,
   ]) {
     assert.throws(() => parse(src), NOT_SUPPORTED, src);

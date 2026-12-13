@@ -1,6 +1,7 @@
 import { refuseGroup, refuseTemplate } from '../declarations/ds-nested';
 import { TokenType, ExpressionNode, Token } from '../../types';
 import { isSupportedBuiltin } from '../../builtins';
+import { formatKinds } from '../../datefmt';
 import { parseIso, unitFromName } from '../../datetime';
 import { EDIT_CODE } from '../../editc';
 import { ParserState } from '../state';
@@ -26,12 +27,16 @@ export function parseUnitArgument(p: ParserState, builtin: string): ExpressionNo
   return { type: 'Expression', value: token.value.toLowerCase(), valueType: 'special' };
 }
 
-// 2e argument de %CHAR / %DATE / %TIME / %TIMESTAMP : seul %CHAR(x : *ISO) est supporté
+// 2e argument de %CHAR / %DATE / %TIME / %TIMESTAMP : un format de date ou d'heure (séparateur par défaut)
 export function parseFormatArgument(p: ParserState, builtin: string): ExpressionNode {
   const token = p.peek();
-  if (builtin.toLowerCase() === '%char' && token.type === TokenType.SPECIAL_VALUE && token.value.toLowerCase() === '*iso') {
-    p.advance();
-    return { type: 'Expression', value: '*iso', valueType: 'special' };
+  if (token.type === TokenType.SPECIAL_VALUE) {
+    const name = token.value.toLowerCase();
+    const known = formatKinds(name).length > 0 || name === '*iso';
+    if (known && (builtin.toLowerCase() !== '%timestamp' || name === '*iso')) {
+      p.advance();
+      return { type: 'Expression', value: name, valueType: 'special' };
+    }
   }
   throw unsupported(`${builtin.toUpperCase()} avec le 2e argument ${token.value.toUpperCase()}`, token);
 }

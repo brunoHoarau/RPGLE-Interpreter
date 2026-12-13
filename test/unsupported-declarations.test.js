@@ -64,16 +64,15 @@ test('les types sans sémantique sont refusés', () => {
   }
 });
 
-test('les formats de date et d\'heure autres que *ISO sont refusés', () => {
-  for (const decl of ['dcl-s d date(*eur);', 'dcl-s d date(*dmy);', 'dcl-s t time(*hms);',
-                      'dcl-s d date(*iso0);', 'dcl-s d date(*iso-);']) {
+test('les formats de date et d\'heure sans séparateur par défaut ou propres au job sont refusés', () => {
+  for (const decl of ['dcl-s d date(*jobrun);', 'dcl-s d date(*iso0);', 'dcl-s d date(*iso-);', 'dcl-s d date(*dmy-);']) {
     assert.throws(() => parse(decl), NOT_SUPPORTED, decl);
   }
 });
 
-test('CTL-OPT DATFMT ou TIMFMT autre que *ISO est refusé', () => {
-  assert.throws(() => parse(`ctl-opt datfmt(*eur);`), err => NOT_SUPPORTED.test(err.message) && /DATFMT/.test(err.message));
-  assert.throws(() => parse(`ctl-opt timfmt(*hms);`), err => NOT_SUPPORTED.test(err.message) && /TIMFMT/.test(err.message));
+test('CTL-OPT DATFMT ou TIMFMT *JOBRUN ou avec séparateur est refusé', () => {
+  assert.throws(() => parse(`ctl-opt datfmt(*jobrun);`), err => NOT_SUPPORTED.test(err.message) && /DATE/.test(err.message));
+  assert.throws(() => parse(`ctl-opt timfmt(*iso-);`), err => NOT_SUPPORTED.test(err.message) && /TIME/.test(err.message));
 });
 
 test('TIMESTAMP(n) autre que 6 est refusé', () => {

@@ -1,11 +1,20 @@
-import { TokenType, ExpressionNode, DataTypeNode, DimNode, DataAreaInfo } from '../../types';
+import { Token, TokenType, ExpressionNode, DataTypeNode, DimNode, DataAreaInfo } from '../../types';
 import { parseDtaara } from './dtaara';
+import { formatKinds } from '../../datefmt';
 import { DateTimeKind, isDateTimeType } from '../../datetime';
 import { ParserState } from '../state';
 import { TYPE_TOKENS, UNSUPPORTED_TYPE_TOKENS, unsupported } from '../constants';
 import { inzSpecials, parseDateTimeSpecial } from './variables';
 import { parseExpression } from '../expressions/operators';
 import { parseDim } from './dim';
+
+const defaultFormat = (p: ParserState, kind: string) => (kind === 'date' ? p.datfmt : kind === 'time' ? p.timfmt : '*iso');
+
+// DATFMT(fmt) d'une date, TIMFMT(fmt) d'une heure
+function isFormatKeyword(token: Token, dataType: DataTypeNode): boolean {
+  const word = token.value.toLowerCase();
+  return token.type === TokenType.IDENTIFIER && ((word === 'datfmt' && dataType.typeName === 'date') || (word === 'timfmt' && dataType.typeName === 'time'));
+}
 
 // Mots-clés d'une déclaration jusqu'au ';' : INZ, et POS pour un champ de DS (rangé dans fieldPos).
 // DIM(...) n'est reçu que si dimOut est fourni (DCL-S) ; ailleurs, DIM est refusé.
@@ -64,6 +73,13 @@ export function parseDeclarationKeywords(p: ParserState, context: string, dataTy
       }
       p.advance();
       fieldPos.pos = parseInt(arg.value);
+    } else if (isFormatKeyword(token, dataType) && p.peekNext()?.type === TokenType.LPAREN) {
+      p.advance();
+      p.advance();
+      const format = checkDateTimeFormat(p, dataType.typeName as 'date' | 'time', p.advance());
+      p.expect(TokenType.RPAREN);
+      if (format === '*iso' && defaultFormat(p, dataType.typeName) === '*iso') delete dataType.format;
+      else dataType.format = format;
     } else {
       throw unsupported(`Le mot-clé ${token.value.toUpperCase()} de ${context}`, token);
     }
@@ -138,8 +154,9 @@ export function parseDataType(p: ParserState): any {
   return { type: 'DataType', typeName, length, decimals, format };
 }
 
-// date | date(*ISO) | time | time(*ISO) | timestamp | timestamp(6) : seul le format *ISO est supporté
+// date | date(fmt) | time | time(fmt) | timestamp | timestamp(6) ; sans format : celui de CTL-OPT DATFMT / TIMFMT
 export function parseDateTimeType(p: ParserState, typeName: DateTimeKind): DataTypeNode {
+  let format = typeName === 'date' ? p.datfmt : typeName === 'time' ? p.timfmt : '*iso';
   if (p.check(TokenType.LPAREN)) {
     p.advance();
     const arg = p.advance();
@@ -147,11 +164,20 @@ export function parseDateTimeType(p: ParserState, typeName: DateTimeKind): DataT
       if (arg.type !== TokenType.NUMBER || parseInt(arg.value) !== 6 || !p.check(TokenType.RPAREN)) {
         throw unsupported(`TIMESTAMP(${arg.value})`, arg);
       }
-    } else if (arg.value.toLowerCase() !== '*iso' || !p.check(TokenType.RPAREN)) {
-      const text = `${arg.value}${p.check(TokenType.RPAREN) ? '' : p.peek().value}`.toUpperCase();
-      throw unsupported(`Le format ${text} de ${typeName.toUpperCase()}`, arg);
+    } else {
+      format = checkDateTimeFormat(p, typeName, arg);
     }
     p.expect(TokenType.RPAREN);
   }
-  return { type: 'DataType', typeName };
+  return { type: 'DataType', typeName, ...(format !== defaultFormat(p, typeName) || format !== '*iso' ? { format } : {}) };
+}
+
+// Format de date ou d'heure à la position courante (déjà lu : arg) ; le séparateur par défaut seul est supporté
+export function checkDateTimeFormat(p: ParserState, kind: 'date' | 'time', arg: Token): string {
+  const name = arg.value.toLowerCase();
+  if (!formatKinds(name).includes(kind) || !p.check(TokenType.RPAREN)) {
+    const text = `${arg.value}${p.check(TokenType.RPAREN) ? '' : p.peek().value}`.toUpperCase();
+    throw unsupported(`Le format ${text} de ${kind.toUpperCase()}`, arg);
+  }
+  return name;
 }

@@ -2,6 +2,7 @@ import { setCommitmentEnabled } from './commitment';
 import { SubroutineNode, ProcedureNode, PrototypeNode, DataTypeNode, FileDeclarationNode } from '../types';
 import { NativeFile } from '../files';
 import { Runtime } from '../runtime';
+import { DefaultFormats, ISO_FORMATS } from '../datefmt';
 import type { DataAreaState } from './data-areas';
 import { ExecutionContext, TableDefinition, emptyContext } from '../context';
 import { ProgramResolver } from '../sources';
@@ -121,6 +122,7 @@ export class InterpreterState {
   fileFields = new Map<string, { type: DataTypeNode; file: string }>(); // Zones des fichiers, en minuscules
   lastIndicators = { eof: false, found: false, equal: false }; // %EOF, %FOUND, %EQUAL sans argument
   lastError = false;
+  defaultFormats: DefaultFormats = { ...ISO_FORMATS };   // ctl-opt DATFMT et TIMFMT
   debug = false;   // ctl-opt DEBUG : les DUMP s'exécutent
   dataAreas = new Map<string, DataAreaState>();   // Data areas du programme (DTAARA), par nom de variable en minuscules
   procedureCalls: { procedure: string; args: { name: string; value: any }[] }[] = []; // Journal des appels de procédures bouchonnées

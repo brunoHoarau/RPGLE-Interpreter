@@ -3,10 +3,10 @@ import { isDateTimeType } from '../../datetime';
 import { ParserState } from '../state';
 import { ctdataRecords } from './ctdata';
 import { unsupported } from '../constants';
-import { parseDeclarationKeywords, parseDataType } from './keywords';
+import { checkDateTimeFormat, parseDeclarationKeywords, parseDataType } from './keywords';
 import { parseExpression } from '../expressions/operators';
 
-// Options sans effet ici, sauf DATFMT et TIMFMT : un autre format que *ISO changerait les dates
+// Options sans effet ici, sauf DATFMT et TIMFMT : formats par défaut des dates et des heures
 export function parseControlOptions(p: ParserState): ASTNode {
   p.expect(TokenType.CTL_OPT);
   let debug = false;
@@ -17,15 +17,14 @@ export function parseControlOptions(p: ParserState): ASTNode {
     }
     if ((keyword === 'datfmt' || keyword === 'timfmt') && p.check(TokenType.LPAREN)) {
       p.advance();
-      const format = p.advance();
-      if (format.value.toLowerCase() !== '*iso' || !p.check(TokenType.RPAREN)) {
-        const text = `${format.value}${p.check(TokenType.RPAREN) ? '' : p.peek().value}`.toUpperCase();
-        throw unsupported(`CTL-OPT ${keyword.toUpperCase()}(${text})`, format);
-      }
+      const format = checkDateTimeFormat(p, keyword === 'datfmt' ? 'date' : 'time', p.advance());
+      p.expect(TokenType.RPAREN);
+      if (keyword === 'datfmt') p.datfmt = format;
+      else p.timfmt = format;
     }
   }
   p.expect(TokenType.SEMICOLON);
-  return { type: 'ControlOptions', ...(debug ? { debug } : {}) } as any;
+  return { type: 'ControlOptions', datfmt: p.datfmt, timfmt: p.timfmt, ...(debug ? { debug } : {}) } as any;
 }
 
 export function parseVariableDeclaration(p: ParserState): ASTNode {

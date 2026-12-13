@@ -56,6 +56,8 @@ import type { DataAreaInfo, DataAreaOperationNode, DeallocNode, TestNode, DumpNo
 export interface ControlOptionsNode {
   type: 'ControlOptions';
   options: string; // Chaîne brute des options pour l'instant
+  datfmt?: string; // CTL-OPT DATFMT, TIMFMT : formats par défaut (*iso sans précision)
+  timfmt?: string;
   debug?: boolean; // DEBUG, DEBUG(*YES|*INPUT|*DUMP) : les DUMP s'exécutent
 }
 
