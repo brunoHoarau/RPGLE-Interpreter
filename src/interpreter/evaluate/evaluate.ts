@@ -2,6 +2,7 @@ import { editfltBuiltin, floatToNumber } from './float-builtins';
 import { splitQualified } from '../../qualified';
 import { floatLength } from '../float';
 import { formatFloat } from '../../float';
+import { bitBuiltin } from './bit-builtins';
 import { editwBuiltin, limitBuiltin, sizeBuiltin } from './type-builtins';
 import { ExpressionNode } from '../../types';
 import { describeValue, formatChar, isDataStructure } from '../../datatypes';
@@ -111,6 +112,9 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
     if (builtin === '%parms') return s.parmCounts[s.parmCounts.length - 1] ?? 0;
     if (builtin === '%addr') return addrBuiltin(s, expr.value.args);
     if (builtin === '%paddr') return paddrBuiltin(s, expr.value.args);
+    if (builtin === '%bitand' || builtin === '%bitor' || builtin === '%bitxor' || builtin === '%bitnot') {
+      return bitBuiltin(s, builtin, expr.value.args, e => evaluate(s, e));
+    }
     if (builtin === '%size') return sizeBuiltin(s, expr.value.args);
     if (builtin === '%editflt') return editfltBuiltin(s, expr.value.args);
     if (builtin === '%editw') return editwBuiltin(s, expr.value.args, e => evaluate(s, e));
