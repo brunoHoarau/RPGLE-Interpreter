@@ -179,6 +179,9 @@ export function parsePrimary(p: ParserState): ExpressionNode {
 
     p.expect(TokenType.RPAREN);
     if (lower === '%editc' && args.length === 2) checkEditCode(args[1], token);
+    if ((lower === '%bitand' || lower === '%bitor') && args.length < 2) {
+      throw new Error(`${name.toUpperCase()} attend au moins 2 arguments (ligne ${token.line})`);
+    }
     const arity = BUILTIN_ARITY[lower];
     if (arity !== undefined && args.length !== arity) {
       throw new Error(`${name.toUpperCase()} attend ${arity} argument${arity > 1 ? 's' : ''} (ligne ${token.line})`);

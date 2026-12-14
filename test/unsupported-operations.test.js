@@ -138,8 +138,8 @@ test('un indice de tableau est refusé', () => {
 
 
 test('une fonction intégrée inconnue est refusée à l\'analyse', () => {
-  assert.throws(() => parse(`dcl-s x char(10); if 1 = 2; x = %char(%bitand(1:2)); endif;`),
-    err => NOT_SUPPORTED.test(err.message) && /%BITAND/i.test(err.message));
+  assert.throws(() => parse(`dcl-s x char(10); if 1 = 2; x = %char(%xfoot(1:2)); endif;`),
+    err => NOT_SUPPORTED.test(err.message) && /%XFOOT/i.test(err.message));
 });
 
 test('DCL-F BLOCK(*YES) et BLOCK(*NO) : acceptés, sans effet sur l exécution', () => {
