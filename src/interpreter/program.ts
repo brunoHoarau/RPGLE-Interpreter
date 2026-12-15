@@ -11,7 +11,7 @@ import { executeVariableDeclaration, executeConstantDeclaration, executeDataStru
 import { declareFile, checkRenamedFormats } from './files/declare';
 import { checkDisplayIndds, closeDisplayFiles, declareSubfileVariables, openDisplayFiles } from './screens/declare';
 import { executeFileOperation } from './files/operations';
-import { executeDataAreaOperation, writeAutoAreas } from './data-areas';
+import { executeDataAreaOperation, releaseAreaLocks, writeAutoAreas } from './data-areas';
 import { executeDealloc } from './pointer-ops';
 import { executeDump, executeTest } from './test-opcode';
 import { executeSndMsg } from './snd-msg';
@@ -137,6 +137,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
 // Fin d'un programme : sous-routines, verrous, fichiers écran ouverts (failing : fin sur erreur)
 export function finishProgram(s: InterpreterState, failing: boolean): void {
   if (!failing) writeAutoAreas(s);
+  releaseAreaLocks(s);
   s.subroutines.pop();
   for (const state of s.files.values()) state.file.release();
   closeDisplayFiles(s, failing);

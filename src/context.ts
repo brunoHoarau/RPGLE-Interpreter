@@ -45,6 +45,7 @@ export interface ExecutionContext {
   displays: { [fileName: string]: DisplayFileDefinition };   // Fichiers écran (displays.json et *.dspf)
   messageFiles?: { [file: string]: { [messageId: string]: string } };   // Fichiers de messages (messages.json) pour %MSG : texte de chaque message (&1 = texte de remplacement)
   dataAreas?: { [name: string]: string | number };   // Data areas (dataareas.json), nom en majuscules sans bibliothèque ; modifiées en place par OUT
+  dataAreaLocks?: { [name: string]: string };   // Data areas déjà verrouillées par un autre job (nom -> job) : IN *LOCK en erreur 431 (tests)
   procedureStubs?: { [procedureName: string]: ProcedureStub };   // Bouchons de procédures du programme (tests)
   warnings?: string[];   // Avertissements du chargement (présent seulement s'il y en a)
 }
