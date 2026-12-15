@@ -13,6 +13,7 @@ export type SqlExpr =
   | { kind: 'not'; operand: SqlExpr }
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
+  | { kind: 'distinct'; left: SqlExpr; right: SqlExpr; negated: boolean }   // IS [NOT] DISTINCT FROM : jamais inconnu, deux nuls sont égaux
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
   | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
   | { kind: 'subquery'; sub: Subquery }                                                      // sous-requête scalaire
@@ -170,6 +171,12 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       pos++;
       const negated = isWord('NOT');
       if (negated) pos++;
+      if (isWord('DISTINCT')) {
+        pos++;
+        if (!isWord('FROM')) unsupported();
+        pos++;
+        return { kind: 'distinct', left, right: parseAdditive(), negated };
+      }
       if (!isWord('NULL')) unsupported();
       pos++;
       return { kind: 'isNull', operand: left, negated };
@@ -359,7 +366,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
 export function childrenOf(e: SqlExpr): SqlExpr[] {
   switch (e.kind) {
     case 'unary': case 'not': case 'isNull': return [e.operand];
-    case 'binary': return [e.left, e.right];
+    case 'binary': case 'distinct': return [e.left, e.right];
     case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
     case 'in': return [e.operand, ...e.list];

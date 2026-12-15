@@ -67,6 +67,12 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'binary': return binary(expr.op, expr.left, expr.right, ev);
     case 'isNull': return isNull(ev(expr.operand)) !== expr.negated;
+    case 'distinct': {
+      const a = ev(expr.left);
+      const b = ev(expr.right);
+      const same = isNull(a) || isNull(b) ? isNull(a) && isNull(b) : compare(a, '=', b);
+      return same === expr.negated;
+    }
     case 'like': {
       const value = ev(expr.operand);
       const pattern = ev(expr.pattern);
@@ -162,8 +168,8 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
 
 function callFunction(call: CallExpr, ev: Ev): SqlValue {
   const name = call.name;
-  if (name === 'COALESCE') {
-    arity(call, 2, Infinity);
+  if (name === 'COALESCE' || name === 'VALUE' || name === 'IFNULL' || name === 'NVL') {
+    arity(call, 2, name === 'IFNULL' || name === 'NVL' ? 2 : Infinity);
     for (const arg of call.args) {
       const v = ev(arg);
       if (v !== null) return v;
@@ -190,6 +196,16 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
       return text(args[0], name)?.length ?? null;
     case 'SUBSTR': return substr(call, args);
+    case 'NULLIF':
+      // Si e1 = e2 est inconnu (un argument nul), CASE le tient pour faux : e1 est renvoyé
+      arity(call, 2, 2);
+      return !isNull(args[0]) && !isNull(args[1]) && compare(args[0], '=', args[1]) ? null : args[0];
+    case 'ABS': case 'ABSVAL': {
+      arity(call, 1, 1);
+      if (typeof args[0] === 'string') throw new NotSupportedError('Fonction SQL ' + name + ' d\'une chaîne (conversion en flottant double précision non simulée)');
+      const n = numeric(args[0]);
+      return n === null ? null : Math.abs(n);
+    }
     case 'HEX':
       // Octets de la représentation RPG de la variable hôte (num-codec.ts) ; un texte n'est pas en EBCDIC ici : CHAR, VARCHAR, littéral, colonne refusés
       arity(call, 1, 1);
