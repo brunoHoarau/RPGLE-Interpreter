@@ -1,7 +1,8 @@
 // Data areas : DTAARA, IN, OUT, UNLOCK. Les data areas vivent dans context.dataAreas (nom externe en majuscules, bibliothèque ignorée).
 //
 // À vérifier IBM i : la valeur de statut 00413 n'est pas utilisée (IN/OUT en erreur d'accès non simulable).
-// NON IMPLÉMENTÉ : verrou pris par un autre programme (statuts 431/432) ; DTAARA(*VAR : nom) en format fixe ; *CURLIB refusé par IBM mais non contrôlé ;
+// Verrous : table partagée par le job (432) ; 431 par context.dataAreaLocks (autre job) ; IN sans *LOCK sur une data area verrouillée ailleurs refusé (non documenté).
+// NON IMPLÉMENTÉ : DTAARA(*VAR : nom) en format fixe ; *CURLIB refusé par IBM mais non contrôlé ;
 // *PDA utilisable (job prestart non simulé : toujours 402) ; DS DTAARA avec sous-zones date ou DS imbriquée ; *DTAARA DEFINE (format fixe) ; création de la data area par OUT (elle doit exister dans le contexte, sauf DS *AUTO créée à blanc).
 import { DataAreaInfo, DataAreaOperationNode, DataTypeNode } from '../types';
 import { RpgError } from '../errors';
@@ -18,6 +19,35 @@ export const STATUS_AREA_NOT_FOUND = 401;
 export const STATUS_PDA_NOT_PRESTART = 402;
 export const STATUS_AREA_MISMATCH = 411;
 export const STATUS_AREA_NOT_LOCKED = 412;
+export const STATUS_LOCKED_OTHER_JOB = 431;
+export const STATUS_LOCKED_SAME_JOB = 432;
+
+// Verrous tenus par les programmes du job (appelant et programmes appelés partagent le contexte) : nom de data area -> détenteur
+const holders = new WeakMap<object, Map<string, DataAreaState>>();
+const holdersOf = (s: InterpreterState) => holders.get(s.context) ?? holders.set(s.context, new Map()).get(s.context)!;
+
+function setLocked(s: InterpreterState, area: DataAreaState, locked: boolean): void {
+  area.locked = locked;
+  const held = holdersOf(s);
+  if (locked) held.set(area.name, area);
+  else if (held.get(area.name) === area) held.delete(area.name);
+}
+
+// Fin de programme : verrous implicitement libérés
+export function releaseAreaLocks(s: InterpreterState): void {
+  for (const area of s.dataAreas.values()) if (area.locked) setLocked(s, area, false);
+}
+
+// Verrou d'un autre job (431) ou d'un autre programme du même job (432) ; IN sans *LOCK : comportement que la référence ne décrit pas
+function checkLockAvailable(s: InterpreterState, area: DataAreaState, lock: boolean): void {
+  const job = s.context.dataAreaLocks?.[area.name];
+  const holder = holdersOf(s).get(area.name);
+  const other = job !== undefined ? `un autre job (${job})` : holder && holder !== area ? 'un autre programme du job' : undefined;
+  if (other === undefined) return;
+  if (!lock) throw new Error(`IN sans *LOCK sur la data area ${area.name} verrouillée par ${other} : comportement non documenté, non supporté`);
+  if (job !== undefined) throw new RpgError(STATUS_LOCKED_OTHER_JOB, `Data area ${area.name} déjà verrouillée par ${other} (statut 00431)`);
+  throw new RpgError(STATUS_LOCKED_SAME_JOB, `Data area ${area.name} verrouillée par ${other} (statut 00432)`);
+}
 
 const areasOf = (s: InterpreterState) => (s.context.dataAreas ??= {});
 
@@ -27,8 +57,9 @@ export function declareDataArea(s: InterpreterState, variable: string, info: Dat
   if (!info.auto) return;
   // DS *AUTO : lue et verrouillée à l'initialisation ; absente, elle est créée à blanc
   if (!(info.name in areasOf(s))) areasOf(s)[info.name] = ' '.repeat(dsOf(s, variable)!.length);
+  if (info.name !== '*LDA') checkLockAvailable(s, area, true);
   retrieve(s, area);
-  area.locked = true;
+  setLocked(s, area, true);
 }
 
 // Valeur de la data area dans la variable ; 401 si absente, 411 si le type ou la longueur ne correspond pas
@@ -92,15 +123,16 @@ function apply(s: InterpreterState, node: DataAreaOperationNode, area: DataAreaS
   const local = area.name === '*LDA' || area.name === '*PDA';   // *LDA et *PDA : ni verrou ni 412
   if (node.operation === 'in') {
     resolveName(s, area);
+    if (!local) checkLockAvailable(s, area, node.lock);
     retrieve(s, area);
-    if (node.lock) area.locked = true;
+    if (node.lock) setLocked(s, area, true);
   } else if (node.operation === 'out') {
     if (!area.locked && !local) {
       throw new RpgError(STATUS_AREA_NOT_LOCKED, `Data area ${area.name} : OUT sans IN *LOCK préalable (statut 00412)`);
     }
     store(s, area);
-    area.locked = node.lock;
+    setLocked(s, area, node.lock);
   } else {
-    area.locked = false;
+    setLocked(s, area, false);
   }
 }
