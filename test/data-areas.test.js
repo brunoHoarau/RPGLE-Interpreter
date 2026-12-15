@@ -204,11 +204,10 @@ test('IN *LOCK sur *LDA refusé', () => {
   assert.throws(() => parse(`dcl-s v char(3) dtaara(*lda); in *lock v;`), /LDA/);
 });
 
-test('DTAARA : type non supporté, sous-zone, *PDA : refusés', () => {
+test('DTAARA : type non supporté, sous-zone : refusés', () => {
   assert.throws(() => parse(`dcl-s v date dtaara;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-s v int(10) dtaara;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-ds d; a char(2) dtaara; end-ds;`), NOT_SUPPORTED);
-  assert.throws(() => parse(`dcl-s v char(3) dtaara(*pda);`), NOT_SUPPORTED);
 });
 
 test('DS DTAARA à sous-zones packed, zoned, int, varchar : lecture par IN, octets IBM i', () => {
@@ -321,4 +320,20 @@ dcl-s nm int(10);
 dcl-s v char(3) dtaara(nm);
 in v;
 `, ctx({ DTA1: 'one' })), /DTAARA.*NM/i);
+});
+
+test('DTAARA(*PDA) : déclaration acceptée, IN / OUT en erreur 402 (job non prestart), interceptée par (E)', () => {
+  assert.throws(() => run(`dcl-s v char(3) dtaara(*pda); in v;`, ctx({})), /402/);
+  assert.throws(() => run(`dcl-s v char(3) dtaara(*pda); v = 'ABC'; out v;`, ctx({})), /402/);
+  assert.deepEqual(run(`
+dcl-s v char(3) dtaara(*pda);
+in(e) v;
+dsply %error;
+dsply %status;
+`, ctx({})), ['true', '402']);
+});
+
+test('DTAARA(*PDA) : *LOCK refusé, DS *AUTO en 402 au démarrage', () => {
+  assert.throws(() => parse(`dcl-s v char(3) dtaara(*pda); in *lock v;`), /PDA/);
+  assert.throws(() => run(`dcl-ds d dtaara(*auto : *pda); a char(3); end-ds;`, ctx({})), /402/);
 });
