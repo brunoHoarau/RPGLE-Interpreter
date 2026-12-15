@@ -7,6 +7,7 @@ import { getHostVariable } from './support';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
+import { stringFunction } from './string-functions';
 
 export type SqlValue = string | number | boolean | null;
 type Ev = (e: SqlExpr) => SqlValue;
@@ -196,6 +197,8 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
       return text(args[0], name)?.length ?? null;
     case 'SUBSTR': return substr(call, args);
+    case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING':
+      return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max) });
     case 'NULLIF':
       // Si e1 = e2 est inconnu (un argument nul), CASE le tient pour faux : e1 est renvoyé
       arity(call, 2, 2);

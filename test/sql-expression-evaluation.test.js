@@ -97,7 +97,7 @@ test('COALESCE : premier non NULL, évaluation court-circuitée', () => {
 });
 
 test('fonction inconnue refusée', () => {
-  assert.throws(() => ev("REPLACE('a', 'b', 'c')"), /REPLACE/);
+  assert.throws(() => ev("SOUNDEX('a')"), /SOUNDEX/);
 });
 
 test('CASE recherché : première condition vraie, NULL sans ELSE, branche non retenue non évaluée', () => {
