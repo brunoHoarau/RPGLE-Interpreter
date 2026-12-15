@@ -28,7 +28,7 @@ export function parseDtaara(p: ParserState, varName: string, dataType: DataTypeN
     if (isDs && word === '*auto') info.auto = true;
     else if (isDs && word === '*usrctl') info.usrctl = true;
     else if (word === '*lda') { info.name = '*LDA'; named = true; }
-    else if (word === '*pda') throw unsupported('DTAARA(*PDA)', arg);
+    else if (word === '*pda') { info.name = '*PDA'; named = true; }
     else if (arg.type === TokenType.STRING) { info.name = externalName(arg.value); named = true; }
     else if (arg.type === TokenType.IDENTIFIER && p.constants.get(word)?.valueType === 'string') {
       info.name = externalName(String(p.constants.get(word)!.value));

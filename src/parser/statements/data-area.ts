@@ -40,7 +40,7 @@ export function parseDataAreaOperation(p: ParserState, opToken: Token, operation
     const info = p.dataAreas.get(word);
     if (!info) throw new Error(`${verb} ${target.value.toUpperCase()} : ${target.value.toUpperCase()} n'est pas une data area, déclarez-la avec le mot-clé DTAARA (ligne ${target.line})`);
     if (!info.usrctl) throw new Error(`${verb} ${target.value.toUpperCase()} : DS DTAARA(*AUTO) sans *USRCTL, IN, OUT et UNLOCK sont impossibles (ligne ${target.line})`);
-    if (lock && info.name === '*LDA') throw new Error(`${verb} *LOCK ${target.value.toUpperCase()} : *LOCK est impossible sur la data area locale *LDA (ligne ${target.line})`);
+    if (lock && (info.name === '*LDA' || info.name === '*PDA')) throw new Error(`${verb} *LOCK ${target.value.toUpperCase()} : *LOCK est impossible sur la data area *LDA ou *PDA (ligne ${target.line})`);
   }
   p.expect(TokenType.SEMICOLON);
   return { type: 'DataAreaOperation', operation, area, lock, extender, line: opToken.line };
