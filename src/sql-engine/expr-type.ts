@@ -8,7 +8,8 @@ import type { SqlExpr, CallExpr } from './expression';
 export type SqlType =
   | { kind: 'int'; bits: 16 | 32 | 64; digits?: number }
   | { kind: 'dec'; p: number; s: number }
-  | { kind: 'double' };
+  | { kind: 'double' }
+  | { kind: 'char'; n: number; varying: boolean };   // CHAR(n) / VARCHAR(n) : seulement issu d'un CAST ou de CHAR/DIGITS
 
 export const INT32_MIN = -2147483648;
 export const INT32_MAX = 2147483647;
@@ -51,7 +52,7 @@ export function integerResult(a: { bits: number }, b: { bits: number }): SqlType
 }
 
 // Un entier converti en décimal : précision 5 / 11 / 19 (colonne, variable) ou nombre de chiffres (constante)
-function asDecimal(t: Exclude<SqlType, { kind: 'double' }>): { p: number; s: number } {
+function asDecimal(t: Extract<SqlType, { kind: 'int' | 'dec' }>): { p: number; s: number } {
   return t.kind === 'dec' ? t : { p: t.digits ?? (t.bits === 16 ? 5 : t.bits === 32 ? 11 : 19), s: 0 };
 }
 
@@ -59,7 +60,7 @@ const maxPrecision = (a: { p: number }, b: { p: number }) => (a.p > 31 || b.p > 
 
 // Formules du décimal (mp = 31 ou 63, ms = 31, mds = 0) ; un opérande flottant : double ; un type inconnu : inconnu
 function arithmeticType(op: string, a: SqlType | undefined, b: SqlType | undefined): SqlType | undefined {
-  if (!a || !b) return undefined;
+  if (!a || !b || a.kind === 'char' || b.kind === 'char') return undefined;
   if (a.kind === 'double' || b.kind === 'double') return { kind: 'double' };
   if (a.kind === 'int' && b.kind === 'int') return integerResult(a, b);
   const x = asDecimal(a);
@@ -80,6 +81,8 @@ function callType(call: CallExpr): SqlType | undefined {
   const [a, b] = call.args.map(typeOf);
   switch (call.name) {
     case 'POWER': case 'POW': case 'SQRT': return { kind: 'double' };
+    case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DOUBLE': case 'FLOAT': case 'DEC': case 'DECIMAL': return conversionType(call, a);
+    case 'CHAR': case 'DIGITS': return a ? { kind: 'char', n: numberCharLength(call.name, a) ?? 0, varying: false } : undefined;
     case 'ABS': case 'ABSVAL': return a?.kind === 'int' && a.bits === 16 ? { kind: 'int', bits: 32 } : a;
     case 'CEIL': case 'CEILING': case 'FLOOR': return a?.kind === 'dec' ? { kind: 'dec', p: a.p, s: 0 } : a;
     case 'TRUNCATE': case 'TRUNC': return a;
@@ -88,6 +91,7 @@ function callType(call: CallExpr): SqlType | undefined {
     case 'SIGN': return a?.kind === 'dec' && a.s === a.p ? (a.p < (a.p > 31 ? 63 : 31) ? { kind: 'dec', p: a.p + 1, s: a.s } : { kind: 'dec', p: a.p, s: a.s - 1 }) : a;
     case 'MOD': {
       if (!a || !b) return undefined;
+      if (a.kind === 'char' || b.kind === 'char') return undefined;
       if (a.kind === 'double' || b.kind === 'double') return { kind: 'double' };
       if (a.kind === 'int' && b.kind === 'int') return integerResult(a, b);
       if (a.kind === 'int') return b;
@@ -97,4 +101,33 @@ function callType(call: CallExpr): SqlType | undefined {
     }
     default: return undefined;
   }
+}
+
+// Type visé par CAST et par les fonctions de conversion ; DEC(x[, p[, s]]) exige des constantes entières, précision par défaut selon la source
+// (5/11/19 pour un entier, 15 sinon, réf. DECIMAL) ; undefined : type indéterminable
+export function conversionType(call: CallExpr, source: SqlType | undefined): SqlType | undefined {
+  switch (call.name) {
+    case 'CAST': return call.castType;
+    case 'SMALLINT': return { kind: 'int', bits: 16 };
+    case 'INTEGER': case 'INT': return { kind: 'int', bits: 32 };
+    case 'BIGINT': return { kind: 'int', bits: 64 };
+    case 'DOUBLE': case 'FLOAT': return { kind: 'double' };
+    default: {
+      const [, pArg, sArg] = call.args;
+      const constant = (e: SqlExpr | undefined) => (e?.kind === 'literal' && typeof e.value === 'number' && Number.isInteger(e.value) ? e.value : undefined);
+      const first = call.args[0];
+      const isString = source?.kind === 'char' || (first?.kind === 'literal' && typeof first.value === 'string');
+      const fallback = source?.kind === 'int' ? (source.bits === 16 ? 5 : source.bits === 32 ? 11 : 19) : source || isString ? 15 : undefined;
+      const p = pArg ? constant(pArg) : fallback;
+      const s = sArg ? constant(sArg) : 0;
+      return p === undefined || s === undefined || p < 1 || p > 63 || s > p ? undefined : { kind: 'dec', p, s };
+    }
+  }
+}
+
+// Longueur du résultat de CHAR (entier : 6/11/20, décimal : 2+p) ou de DIGITS (entier : 5/10/19, décimal : p) ; undefined : argument non numérique exact
+export function numberCharLength(name: string, t: SqlType): number | undefined {
+  const digits = name === 'DIGITS';
+  if (t.kind === 'int') return t.bits === 16 ? (digits ? 5 : 6) : t.bits === 32 ? (digits ? 10 : 11) : digits ? 19 : 20;
+  return t.kind === 'dec' ? t.p + (digits ? 0 : 2) : undefined;
 }

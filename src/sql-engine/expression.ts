@@ -4,6 +4,7 @@ import { NotSupportedError } from '../errors';
 import type { DataTypeNode } from '../types';
 import { isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
+import { parseTargetType } from './cast-type';
 
 export type SqlExpr =
   | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
@@ -26,7 +27,7 @@ export type SqlExpr =
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
 export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
-export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; fixedLength?: number; hexType?: DataTypeNode };
+export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; fixedLength?: number; hexType?: DataTypeNode; castType?: SqlType };
 
 type Token = { start?: number } & (
   | { kind: 'string'; value: string }
@@ -304,6 +305,11 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     let call: CallExpr;
     if (name === 'TRIM') {
       call = parseTrim();
+    } else if (name === 'CAST') {
+      const arg = parseOr();
+      if (!isWord('AS')) unsupported();
+      pos++;
+      call = { kind: 'call', name, args: [arg], castType: parseTargetType(peek, () => { pos++; }, unsupported) };
     } else {
       const args: SqlExpr[] = [];
       if (peek()?.kind !== 'rparen') {

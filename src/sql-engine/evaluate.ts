@@ -9,6 +9,7 @@ import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
 import { stringFunction } from './string-functions';
 import { typeOf, INT32_MIN, INT32_MAX } from './expr-type';
+import { conversionFunction } from './conversion';
 import { numericFunction } from './numeric-functions';
 import { decimalDivide } from './decimal';
 
@@ -172,7 +173,7 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
     if (!type) throw new NotSupportedError('Division dans une expression SQL dont un opérande est de type inconnu');
     if (b === 0) throw new SqlError('Division par zéro', -801, '22012');
     if (type.kind === 'int') return Math.trunc(a / b);
-    if (type.kind === 'double') return a / b;
+    if (type.kind !== 'dec') return a / b;
     const quotient = decimalDivide(a, b, type.s);
     if (quotient === undefined) throw new NotSupportedError('Division décimale dont le quotient dépasse 15 chiffres significatifs');
     return quotient;
@@ -216,6 +217,8 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max) });
     case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
       return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
+    case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DEC': case 'DECIMAL': case 'DOUBLE': case 'FLOAT': case 'DIGITS': case 'CHAR': case 'VARCHAR':
+      return conversionFunction(call, args, (min, max) => arity(call, min, max));
     case 'NULLIF':
       // Si e1 = e2 est inconnu (un argument nul), CASE le tient pour faux : e1 est renvoyé
       arity(call, 2, 2);
