@@ -3,16 +3,19 @@
 import { NotSupportedError } from '../errors';
 import type { DataTypeNode } from '../types';
 import { isReservedSqlWord } from './reserved';
+import type { SqlType } from './expr-type';
+import { parseTargetType } from './cast-type';
 
 export type SqlExpr =
-  | { kind: 'literal'; value: string | number | null }
-  | { kind: 'column'; name: string }
-  | { kind: 'host'; name: string }
+  | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
+  | { kind: 'column'; name: string; sqlType?: SqlType }
+  | { kind: 'host'; name: string; sqlType?: SqlType }   // sqlType : type posé avant l'évaluation (length.ts)
   | { kind: 'unary'; op: '+' | '-'; operand: SqlExpr }
   | { kind: 'binary'; op: string; left: SqlExpr; right: SqlExpr }   // + - * / || = <> != < > <= >= and or
   | { kind: 'not'; operand: SqlExpr }
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
+  | { kind: 'distinct'; left: SqlExpr; right: SqlExpr; negated: boolean }   // IS [NOT] DISTINCT FROM : jamais inconnu, deux nuls sont égaux
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
   | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
   | { kind: 'subquery'; sub: Subquery }                                                      // sous-requête scalaire
@@ -24,11 +27,11 @@ export type SqlExpr =
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
 export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
-export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; fixedLength?: number; hexType?: DataTypeNode };
+export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; hexType?: DataTypeNode; castType?: SqlType };
 
 type Token = { start?: number } & (
   | { kind: 'string'; value: string }
-  | { kind: 'number'; value: number }
+  | { kind: 'number'; value: number; text: string }
   | { kind: 'host'; name: string }
   | { kind: 'word'; value: string }
   | { kind: 'op'; value: string }
@@ -61,7 +64,7 @@ function tokenize(text: string): Token[] {
       }
       tokens.push({ kind: 'string', value });
     } else if ((m = rest.match(/^\d+(?:\.\d*)?|^\.\d+/))) {
-      tokens.push({ kind: 'number', value: Number(m[0]) });
+      tokens.push({ kind: 'number', value: Number(m[0]), text: m[0] });
       i += m[0].length;
     } else if ((m = rest.match(/^:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/))) {
       tokens.push({ kind: 'host', name: m[1] });
@@ -170,6 +173,12 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       pos++;
       const negated = isWord('NOT');
       if (negated) pos++;
+      if (isWord('DISTINCT')) {
+        pos++;
+        if (!isWord('FROM')) unsupported();
+        pos++;
+        return { kind: 'distinct', left, right: parseAdditive(), negated };
+      }
       if (!isWord('NULL')) unsupported();
       pos++;
       return { kind: 'isNull', operand: left, negated };
@@ -296,6 +305,22 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     let call: CallExpr;
     if (name === 'TRIM') {
       call = parseTrim();
+    } else if (name === 'STRIP') {
+      // STRIP(x[, B|BOTH|L|LEADING|T|TRAILING[, caractère]]) = TRIM
+      call = { kind: 'call', name: 'TRIM', args: [parseOr()] };
+      if (peek()?.kind === 'comma') {
+        pos++;
+        const mode = TRIM_MODES.find(m => isWord(m) || isWord(m[0]));
+        if (!mode) unsupported();
+        call.trimMode = mode;
+        pos++;
+        if (peek()?.kind === 'comma') { pos++; call.trimChar = parseOr(); }
+      }
+    } else if (name === 'CAST') {
+      const arg = parseOr();
+      if (!isWord('AS')) unsupported();
+      pos++;
+      call = { kind: 'call', name, args: [arg], castType: parseTargetType(peek, () => { pos++; }, unsupported) };
     } else {
       const args: SqlExpr[] = [];
       if (peek()?.kind !== 'rparen') {
@@ -316,7 +341,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     if (!t) return unsupported();
     if (t.kind === 'string' || t.kind === 'number') {
       pos++;
-      return { kind: 'literal', value: t.value };
+      return t.kind === 'number' ? { kind: 'literal', value: t.value, numText: t.text } : { kind: 'literal', value: t.value };
     }
     if (t.kind === 'host') {
       pos++;
@@ -359,7 +384,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
 export function childrenOf(e: SqlExpr): SqlExpr[] {
   switch (e.kind) {
     case 'unary': case 'not': case 'isNull': return [e.operand];
-    case 'binary': return [e.left, e.right];
+    case 'binary': case 'distinct': return [e.left, e.right];
     case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
     case 'in': return [e.operand, ...e.list];

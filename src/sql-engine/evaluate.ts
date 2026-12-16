@@ -7,6 +7,11 @@ import { getHostVariable } from './support';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
+import { stringFunction, padFixed } from './string-functions';
+import { typeOf, lengthOf, INT32_MIN, INT32_MAX } from './expr-type';
+import { conversionFunction } from './conversion';
+import { numericFunction } from './numeric-functions';
+import { decimalDivide } from './decimal';
 
 export type SqlValue = string | number | boolean | null;
 type Ev = (e: SqlExpr) => SqlValue;
@@ -67,6 +72,12 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'binary': return binary(expr.op, expr.left, expr.right, ev);
     case 'isNull': return isNull(ev(expr.operand)) !== expr.negated;
+    case 'distinct': {
+      const a = ev(expr.left);
+      const b = ev(expr.right);
+      const same = isNull(a) || isNull(b) ? isNull(a) && isNull(b) : compare(a, '=', b);
+      return same === expr.negated;
+    }
     case 'like': {
       const value = ev(expr.operand);
       const pattern = ev(expr.pattern);
@@ -134,6 +145,7 @@ function quantified(op: string, quant: 'ANY' | 'ALL', left: SqlValue, values: Sq
 }
 
 function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlValue {
+  const expr: SqlExpr = { kind: 'binary', op, left: leftExpr, right: rightExpr };
   if (op === 'and' || op === 'or') {
     const left = truth(ev(leftExpr));
     // Court-circuit : false AND x vaut false, true OR x vaut true, sans évaluer x
@@ -147,23 +159,34 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (op === '||') {
     const a = text(left, 'Concaténation');
     const b = text(right, 'Concaténation');
-    return a === null || b === null ? null : a + b;
+    return a === null || b === null ? null : padFixed(a, typeOf(leftExpr)) + padFixed(b, typeOf(rightExpr));
   }
   if (['=', '<>', '!=', '<', '>', '<=', '>='].includes(op)) {
     return isNull(left) || isNull(right) ? null : compare(left, op, right);
   }
-  // Précision et échelle du quotient Db2 non simulées
-  if (op === '/') throw new NotSupportedError('Division dans une expression SQL');
   const a = numeric(left);
   const b = numeric(right);
   if (a === null || b === null) return null;
-  return exact(op === '+' ? a + b : op === '-' ? a - b : a * b);
+  const type = typeOf(expr);
+  if (op === '/') {
+    // Précision et échelle du quotient selon les types des opérandes (expr-type.ts) ; type inconnu : refusé
+    if (!type) throw new NotSupportedError('Division dans une expression SQL dont un opérande est de type inconnu');
+    if (b === 0) throw new SqlError('Division par zéro', -801, '22012');
+    if (type.kind === 'int') return Math.trunc(a / b);
+    if (type.kind !== 'dec') return a / b;
+    const quotient = decimalDivide(a, b, type.s);
+    if (quotient === undefined) throw new NotSupportedError('Division décimale dont le quotient dépasse 15 chiffres significatifs');
+    return quotient;
+  }
+  const result = exact(op === '+' ? a + b : op === '-' ? a - b : a * b);
+  if (type?.kind === 'int' && type.bits === 32 && (result < INT32_MIN || result > INT32_MAX)) throw new SqlError('Dépassement de capacité d\'un calcul entier', -802, '22003');
+  return result;
 }
 
 function callFunction(call: CallExpr, ev: Ev): SqlValue {
   const name = call.name;
-  if (name === 'COALESCE') {
-    arity(call, 2, Infinity);
+  if (name === 'COALESCE' || name === 'VALUE' || name === 'IFNULL' || name === 'NVL') {
+    arity(call, 2, name === 'IFNULL' || name === 'NVL' ? 2 : Infinity);
     for (const arg of call.args) {
       const v = ev(arg);
       if (v !== null) return v;
@@ -184,12 +207,31 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       const s = text(args[0], name);
       return s === null ? null : name === 'LTRIM' ? s.replace(/^ +/, '') : s.replace(/ +$/, '');
     }
-    case 'LENGTH':
-      // fixedLength : longueur déclarée d'une colonne ou variable hôte CHAR(n) (length.ts), blancs de bourrage compris
+    case 'LENGTH': {
+      // CHAR(n) fixe : n, blancs de bourrage compris (type posé par length.ts ou déduit de l'expression) ; nombre typé : octets
       arity(call, 1, 1);
-      if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
-      return text(args[0], name)?.length ?? null;
+      if (args[0] === null) return null;
+      const length = typeof args[0] === 'boolean' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
+      if (length === undefined) throw new NotSupportedError('LENGTH sur une valeur de type inconnu');
+      return length;
+    }
     case 'SUBSTR': return substr(call, args);
+    case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING': case 'REPEAT': case 'SPACE':
+      return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max), types: call.args.map(typeOf), isLiteral: i => call.args[i]?.kind === 'literal' });
+    case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
+      return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
+    case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DEC': case 'DECIMAL': case 'DOUBLE': case 'FLOAT': case 'DIGITS': case 'CHAR': case 'VARCHAR':
+      return conversionFunction(call, args, (min, max) => arity(call, min, max));
+    case 'NULLIF':
+      // Si e1 = e2 est inconnu (un argument nul), CASE le tient pour faux : e1 est renvoyé
+      arity(call, 2, 2);
+      return !isNull(args[0]) && !isNull(args[1]) && compare(args[0], '=', args[1]) ? null : args[0];
+    case 'ABS': case 'ABSVAL': {
+      arity(call, 1, 1);
+      if (typeof args[0] === 'string') throw new NotSupportedError('Fonction SQL ' + name + ' d\'une chaîne (conversion en flottant double précision non simulée)');
+      const n = numeric(args[0]);
+      return n === null ? null : Math.abs(n);
+    }
     case 'HEX':
       // Octets de la représentation RPG de la variable hôte (num-codec.ts) ; un texte n'est pas en EBCDIC ici : CHAR, VARCHAR, littéral, colonne refusés
       arity(call, 1, 1);
