@@ -20,6 +20,7 @@ export function declaredType(type: DataTypeNode | undefined): SqlType | undefine
     return type.length === 5 ? { kind: 'int', bits: 16 } : type.length === 10 ? { kind: 'int', bits: 32 } : type.length === 20 ? { kind: 'int', bits: 64 } : undefined;
   }
   if ((type?.typeName === 'packed' || type?.typeName === 'zoned') && type.length !== undefined) return { kind: 'dec', p: type.length, s: type.decimals ?? 0 };
+  if ((type?.typeName === 'char' || type?.typeName === 'varchar') && type.length !== undefined) return { kind: 'char', n: type.length, varying: type.typeName === 'varchar' };
   return type?.typeName === 'float' ? { kind: 'double' } : undefined;
 }
 
@@ -27,6 +28,7 @@ export function declaredType(type: DataTypeNode | undefined): SqlType | undefine
 // Au-delà de 15 chiffres, la valeur JS n'est plus exacte : type inconnu
 export function literalType(expr: Extract<SqlExpr, { kind: 'literal' }>): SqlType | undefined {
   const text = expr.numText;
+  if (typeof expr.value === 'string') return expr.value === '' ? undefined : { kind: 'char', n: expr.value.length, varying: false };
   if (typeof expr.value !== 'number' || text === undefined) return undefined;
   const digits = text.replace('.', '').length;
   if (digits > 15) return undefined;
@@ -40,7 +42,7 @@ export function typeOf(expr: SqlExpr): SqlType | undefined {
     case 'column': case 'host': return expr.sqlType;
     // SMALLINT devient INTEGER sous un signe moins
     case 'unary': { const t = typeOf(expr.operand); return t?.kind === 'int' && expr.op === '-' && t.bits === 16 ? { kind: 'int', bits: 32 } : t; }
-    case 'binary': return expr.op === '+' || expr.op === '-' || expr.op === '*' || expr.op === '/' ? arithmeticType(expr.op, typeOf(expr.left), typeOf(expr.right)) : undefined;
+    case 'binary': return expr.op === '||' ? concatType(typeOf(expr.left), typeOf(expr.right)) : expr.op === '+' || expr.op === '-' || expr.op === '*' || expr.op === '/' ? arithmeticType(expr.op, typeOf(expr.left), typeOf(expr.right)) : undefined;
     case 'call': return callType(expr);
     default: return undefined;
   }
@@ -81,6 +83,13 @@ function callType(call: CallExpr): SqlType | undefined {
   const [a, b] = call.args.map(typeOf);
   switch (call.name) {
     case 'POWER': case 'POW': case 'SQRT': return { kind: 'double' };
+    case 'LEFT': case 'RIGHT': return a?.kind === 'char' ? { kind: 'char', n: a.n, varying: true } : undefined;
+    case 'CONCAT': return concatType(a, b);
+    case 'REPEAT': {
+      const times = call.args[1];
+      return { kind: 'char', n: a?.kind === 'char' && times?.kind === 'literal' && typeof times.value === 'number' ? Math.min(a.n * times.value, 32740) : 4000, varying: true };
+    }
+    case 'SPACE': return { kind: 'char', n: call.args[0]?.kind === 'literal' && typeof call.args[0].value === 'number' ? call.args[0].value : 4000, varying: true };
     case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DOUBLE': case 'FLOAT': case 'DEC': case 'DECIMAL': return conversionType(call, a);
     case 'CHAR': case 'DIGITS': return a ? { kind: 'char', n: numberCharLength(call.name, a) ?? 0, varying: false } : undefined;
     case 'ABS': case 'ABSVAL': return a?.kind === 'int' && a.bits === 16 ? { kind: 'int', bits: 32 } : a;
@@ -130,4 +139,20 @@ export function numberCharLength(name: string, t: SqlType): number | undefined {
   const digits = name === 'DIGITS';
   if (t.kind === 'int') return t.bits === 16 ? (digits ? 5 : 6) : t.bits === 32 ? (digits ? 10 : 11) : digits ? 19 : 20;
   return t.kind === 'dec' ? t.p + (digits ? 0 : 2) : undefined;
+}
+
+// Concaténation de deux chaînes typées : CHAR(x) || CHAR(y) = CHAR(min(x+y, 32765)), VARCHAR dès qu'un opérande est variable (min(x+y, 32740))
+export function concatType(a: SqlType | undefined, b: SqlType | undefined): SqlType | undefined {
+  if (a?.kind !== 'char' || b?.kind !== 'char') return undefined;
+  const varying = a.varying || b.varying;
+  return { kind: 'char', n: Math.min(a.n + b.n, varying ? 32740 : 32765), varying };
+}
+
+// Longueur d'une valeur (LENGTH) : CHAR(n) fixe vaut n, blancs de bourrage compris ; chaîne variable ou de type inconnu : longueur réelle ;
+// nombre typé : octets de stockage (2/4/8 pour un entier, p/2 + 1 pour un décimal, 8 pour un flottant)
+export function lengthOf(value: string | number, type: SqlType | undefined): number | undefined {
+  if (typeof value === 'string') return type?.kind === 'char' && !type.varying ? type.n : value.length;
+  if (type?.kind === 'int') return type.bits / 8;
+  if (type?.kind === 'dec') return Math.floor(type.p / 2) + 1;
+  return type?.kind === 'double' ? 8 : undefined;
 }

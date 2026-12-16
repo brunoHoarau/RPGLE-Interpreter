@@ -2,12 +2,20 @@
 // Seuls les cas dont le résultat ne dépend pas de l'attribut de longueur de l'opérande sont exécutés : les autres sont refusés.
 import { NotSupportedError } from '../errors';
 import type { SqlValue } from './evaluate';
+import type { SqlType } from './expr-type';
 
 type Helpers = {
   text: (v: SqlValue, what: string) => string | null;
   numeric: (v: SqlValue) => number | null;
   arity: (min: number, max: number) => void;
+  types: (SqlType | undefined)[];                 // types statiques des arguments (expr-type.ts)
+  isLiteral: (index: number) => boolean;
 };
+
+// Un CHAR(n) fixe garde ses blancs de bourrage même si la valeur stockée n'en porte pas
+export const padFixed = (s: string, t: SqlType | undefined): string => (t?.kind === 'char' && !t.varying ? s.padEnd(t.n) : s);
+
+const refuse = (what: string): never => { throw new NotSupportedError(what); };
 
 export function stringFunction(name: string, args: SqlValue[], h: Helpers): SqlValue {
   switch (name) {
@@ -16,17 +24,45 @@ export function stringFunction(name: string, args: SqlValue[], h: Helpers): SqlV
       const s = h.text(args[0], name);
       const n = h.numeric(args[1]);
       if (s === null || n === null) return null;
-      // Longueur du résultat = n : au-delà de la chaîne, blancs de bourrage ou erreur selon l'attribut de longueur, non connu ici
-      if (!Number.isInteger(n) || n < 0 || n > s.length) {
-        throw new NotSupportedError(`Fonction SQL ${name} avec une longueur négative ou supérieure à celle de la chaîne (remplissage ou erreur selon l'attribut de longueur)`);
+      // Longueur du résultat = n, entre 0 et l'attribut de longueur de l'argument (erreur Db2 au-delà, code non documenté : refusé).
+      // Attribut inconnu : seule une longueur dans la chaîne est exécutée
+      const t = h.types[0];
+      const attr = t?.kind === 'char' ? t.n : s.length;
+      if (!Number.isInteger(n) || n < 0 || n > attr) {
+        return refuse(`Fonction SQL ${name} avec une longueur négative ou supérieure à l'attribut de longueur de la chaîne (erreur Db2 non documentée dans la référence)`);
       }
-      return name === 'LEFT' ? s.slice(0, n) : s.slice(s.length - n);
+      const full = padFixed(s, t);
+      if (name === 'LEFT') return full.padEnd(n).slice(0, n);
+      // RIGHT : un VARCHAR plus court que n serait complété, côté non documenté
+      return n > full.length ? refuse('Fonction SQL RIGHT d\'un VARCHAR plus court que la longueur demandée (position du bourrage non documentée)') : full.slice(full.length - n);
     }
     case 'CONCAT': {
       h.arity(2, 2);
       const a = h.text(args[0], name);
       const b = h.text(args[1], name);
-      return a === null || b === null ? null : a + b;
+      return a === null || b === null ? null : padFixed(a, h.types[0]) + padFixed(b, h.types[1]);
+    }
+    case 'REPEAT': {
+      h.arity(2, 2);
+      if (typeof args[0] === 'number' || typeof args[0] === 'boolean') return refuse('Fonction SQL REPEAT d\'un nombre (conversion en chaîne non simulée)');
+      const s = h.text(args[0], name);
+      const n = h.numeric(args[1]);
+      if (s === null || n === null) return null;
+      if (!Number.isInteger(n) || n < 0) return refuse('Fonction SQL REPEAT avec une répétition négative ou non entière (erreur Db2 non documentée)');
+      const full = padFixed(s, h.types[0]);
+      // Attribut de longueur du résultat : 32740 au plus si le nombre est constant, 4000 sinon
+      if (full.length * n > (h.isLiteral(1) ? 32740 : 4000)) return refuse('Fonction SQL REPEAT dont le résultat dépasse l\'attribut de longueur (erreur Db2 non documentée)');
+      return full.repeat(n);
+    }
+    case 'SPACE': {
+      h.arity(1, 1);
+      if (typeof args[0] === 'string') return refuse('Fonction SQL SPACE d\'une chaîne (conversion en entier non simulée)');
+      const n = h.numeric(args[0]);
+      if (n === null) return null;
+      if (!Number.isInteger(n) || n < 0 || n > (h.isLiteral(0) ? 32740 : 4000) || (n === 0 && h.isLiteral(0))) {
+        return refuse('Fonction SQL SPACE avec un nombre de blancs hors de 1..32740 (constante) ou 0..4000 (erreur Db2 non documentée)');
+      }
+      return ' '.repeat(n);
     }
     case 'REPLACE': {
       h.arity(3, 3);

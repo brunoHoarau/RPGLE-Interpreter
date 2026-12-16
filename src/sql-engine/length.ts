@@ -1,5 +1,5 @@
-// LENGTH d'un CHAR(n) : n, blancs de bourrage compris. L'évaluateur ne voit que des valeurs ; la longueur déclarée
-// (colonne de la table, variable hôte) est donc posée sur l'appel avant l'évaluation (CallExpr.fixedLength).
+// L'évaluateur ne voit que des valeurs ; le type déclaré des colonnes et des variables hôtes (CHAR(n), INTEGER…) est posé sur
+// les feuilles avant l'évaluation (sqlType), d'où se déduit le type des expressions (expr-type.ts).
 import type { TableDefinition } from '../context';
 import { parseFieldType } from '../files';
 import { childrenOf } from './expression';
@@ -13,13 +13,6 @@ export function annotateLengths(expr: SqlExpr, table: TableDefinition | undefine
   if (expr.kind === 'call' && expr.name === 'HEX' && expr.args.length === 1 && expr.args[0].kind === 'host') {
     const type = hostVars.type?.(expr.args[0].name);
     if (isCodableNumeric(type)) expr.hexType = type;
-  }
-  if (expr.kind === 'call' && expr.name === 'LENGTH' && expr.args.length === 1) {
-    const arg = expr.args[0];
-    const type = arg.kind === 'column'
-      ? parseFieldType(table?.columns.find(c => c.name.toUpperCase() === arg.name)?.type ?? '')
-      : arg.kind === 'host' ? hostVars.type?.(arg.name) : undefined;
-    if (type?.typeName === 'char' && type.length !== undefined) expr.fixedLength = type.length;
   }
   // Type SQL des feuilles (colonne de la table, variable hôte) : règles de l'arithmétique entière (expr-type.ts)
   if (expr.kind === 'column') expr.sqlType = declaredType(parseFieldType(table?.columns.find(c => c.name.toUpperCase() === expr.name)?.type ?? ''));

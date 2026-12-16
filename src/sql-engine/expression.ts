@@ -27,7 +27,7 @@ export type SqlExpr =
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
 export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
-export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; fixedLength?: number; hexType?: DataTypeNode; castType?: SqlType };
+export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; hexType?: DataTypeNode; castType?: SqlType };
 
 type Token = { start?: number } & (
   | { kind: 'string'; value: string }
@@ -305,6 +305,17 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     let call: CallExpr;
     if (name === 'TRIM') {
       call = parseTrim();
+    } else if (name === 'STRIP') {
+      // STRIP(x[, B|BOTH|L|LEADING|T|TRAILING[, caractère]]) = TRIM
+      call = { kind: 'call', name: 'TRIM', args: [parseOr()] };
+      if (peek()?.kind === 'comma') {
+        pos++;
+        const mode = TRIM_MODES.find(m => isWord(m) || isWord(m[0]));
+        if (!mode) unsupported();
+        call.trimMode = mode;
+        pos++;
+        if (peek()?.kind === 'comma') { pos++; call.trimChar = parseOr(); }
+      }
     } else if (name === 'CAST') {
       const arg = parseOr();
       if (!isWord('AS')) unsupported();

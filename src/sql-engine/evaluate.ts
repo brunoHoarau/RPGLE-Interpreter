@@ -7,8 +7,8 @@ import { getHostVariable } from './support';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
-import { stringFunction } from './string-functions';
-import { typeOf, INT32_MIN, INT32_MAX } from './expr-type';
+import { stringFunction, padFixed } from './string-functions';
+import { typeOf, lengthOf, INT32_MIN, INT32_MAX } from './expr-type';
 import { conversionFunction } from './conversion';
 import { numericFunction } from './numeric-functions';
 import { decimalDivide } from './decimal';
@@ -159,7 +159,7 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (op === '||') {
     const a = text(left, 'Concaténation');
     const b = text(right, 'Concaténation');
-    return a === null || b === null ? null : a + b;
+    return a === null || b === null ? null : padFixed(a, typeOf(leftExpr)) + padFixed(b, typeOf(rightExpr));
   }
   if (['=', '<>', '!=', '<', '>', '<=', '>='].includes(op)) {
     return isNull(left) || isNull(right) ? null : compare(left, op, right);
@@ -207,14 +207,17 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       const s = text(args[0], name);
       return s === null ? null : name === 'LTRIM' ? s.replace(/^ +/, '') : s.replace(/ +$/, '');
     }
-    case 'LENGTH':
-      // fixedLength : longueur déclarée d'une colonne ou variable hôte CHAR(n) (length.ts), blancs de bourrage compris
+    case 'LENGTH': {
+      // CHAR(n) fixe : n, blancs de bourrage compris (type posé par length.ts ou déduit de l'expression) ; nombre typé : octets
       arity(call, 1, 1);
-      if (call.fixedLength !== undefined) return text(args[0], name) === null ? null : call.fixedLength;
-      return text(args[0], name)?.length ?? null;
+      if (args[0] === null) return null;
+      const length = typeof args[0] === 'boolean' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
+      if (length === undefined) throw new NotSupportedError('LENGTH sur une valeur de type inconnu');
+      return length;
+    }
     case 'SUBSTR': return substr(call, args);
-    case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING':
-      return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max) });
+    case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING': case 'REPEAT': case 'SPACE':
+      return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max), types: call.args.map(typeOf), isLiteral: i => call.args[i]?.kind === 'literal' });
     case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
       return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
     case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DEC': case 'DECIMAL': case 'DOUBLE': case 'FLOAT': case 'DIGITS': case 'CHAR': case 'VARCHAR':
