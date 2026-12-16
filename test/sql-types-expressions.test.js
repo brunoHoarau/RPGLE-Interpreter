@@ -20,11 +20,6 @@ test('division par zéro entière : SQLCOD -801', () => {
   assert.equal(sqlCode('1 / 0'), -801);
 });
 
-test('division dont un opérande est décimal : refusée (pas encore supportée)', () => {
-  assert.throws(() => ev('7.0 / 2'), /pas encore supporté/);
-  assert.throws(() => ev('7 / 2.0'), /pas encore supporté/);
-});
-
 test('une constante entière est INTEGER : dépassement -802, sinon BIGINT', () => {
   assert.equal(sqlCode('2147483647 + 1'), -802);
   assert.equal(sqlCode('2147483647 * 2'), -802);
@@ -68,8 +63,4 @@ test('variable hôte int(10) et int(20)', () => {
 
 test('type inconnu (colonne sans type) : la division reste refusée', () => {
   assert.throws(() => sel('x / 2'), /pas encore supporté/);
-});
-
-test('colonne décimale : la division reste refusée', () => {
-  assert.throws(() => sel('pu / 2'), /pas encore supporté/);
 });

@@ -1,26 +1,36 @@
-// Types SQL des expressions arithmétiques (réf. Db2 for i SQL : opérateurs arithmétiques, constantes entières).
+// Types SQL des expressions arithmétiques (réf. Db2 for i SQL : opérateurs arithmétiques, constantes, MOD, ROUND, SIGN, CEILING…).
 // L'évaluateur ne voit que des valeurs JS : le type d'un opérande est posé sur les feuilles (colonne, variable hôte) avant l'évaluation
 // (annotateLengths) ou déduit du texte du littéral. Un type absent est « inconnu » : aucune règle de type n'est alors appliquée.
 import type { DataTypeNode } from '../types';
-import type { SqlExpr } from './expression';
+import type { SqlExpr, CallExpr } from './expression';
 
-// Entier binaire : 16 bits (SMALLINT), 32 bits (INTEGER), 64 bits (BIGINT)
-export type SqlType = { kind: 'int'; bits: 16 | 32 | 64 };
+// Entier binaire (16 bits SMALLINT, 32 INTEGER, 64 BIGINT ; digits : nombre de chiffres d'une constante), décimal, flottant double précision
+export type SqlType =
+  | { kind: 'int'; bits: 16 | 32 | 64; digits?: number }
+  | { kind: 'dec'; p: number; s: number }
+  | { kind: 'double' };
 
 export const INT32_MIN = -2147483648;
 export const INT32_MAX = 2147483647;
 
-// Type SQL d'une colonne ou d'une variable hôte déclarée (SMALLINT = int(5), INTEGER = int(10), BIGINT = int(20))
+// Type SQL d'une colonne ou d'une variable hôte déclarée (SMALLINT = int(5), INTEGER = int(10), BIGINT = int(20), DECIMAL/NUMERIC = packed/zoned)
 export function declaredType(type: DataTypeNode | undefined): SqlType | undefined {
-  if (type?.typeName !== 'int') return undefined;
-  return type.length === 5 ? { kind: 'int', bits: 16 } : type.length === 10 ? { kind: 'int', bits: 32 } : type.length === 20 ? { kind: 'int', bits: 64 } : undefined;
+  if (type?.typeName === 'int') {
+    return type.length === 5 ? { kind: 'int', bits: 16 } : type.length === 10 ? { kind: 'int', bits: 32 } : type.length === 20 ? { kind: 'int', bits: 64 } : undefined;
+  }
+  if ((type?.typeName === 'packed' || type?.typeName === 'zoned') && type.length !== undefined) return { kind: 'dec', p: type.length, s: type.decimals ?? 0 };
+  return type?.typeName === 'float' ? { kind: 'double' } : undefined;
 }
 
-// Constante entière : INTEGER si elle tient dans un entier large, sinon BIGINT ; une constante décimale (avec point) reste de type inconnu
+// Constante entière : INTEGER si elle tient dans un entier large, sinon BIGINT ; constante décimale (avec point) : précision = tous ses chiffres.
+// Au-delà de 15 chiffres, la valeur JS n'est plus exacte : type inconnu
 export function literalType(expr: Extract<SqlExpr, { kind: 'literal' }>): SqlType | undefined {
-  if (typeof expr.value !== 'number' || expr.numText === undefined || !/^\d+$/.test(expr.numText)) return undefined;
-  if (expr.value <= INT32_MAX) return { kind: 'int', bits: 32 };
-  return expr.numText.length <= 15 ? { kind: 'int', bits: 64 } : undefined;
+  const text = expr.numText;
+  if (typeof expr.value !== 'number' || text === undefined) return undefined;
+  const digits = text.replace('.', '').length;
+  if (digits > 15) return undefined;
+  if (!text.includes('.')) return expr.value <= INT32_MAX ? { kind: 'int', bits: 32, digits } : { kind: 'int', bits: 64, digits };
+  return { kind: 'dec', p: digits, s: text.length - text.indexOf('.') - 1 };
 }
 
 export function typeOf(expr: SqlExpr): SqlType | undefined {
@@ -28,13 +38,63 @@ export function typeOf(expr: SqlExpr): SqlType | undefined {
     case 'literal': return literalType(expr);
     case 'column': case 'host': return expr.sqlType;
     // SMALLINT devient INTEGER sous un signe moins
-    case 'unary': { const t = typeOf(expr.operand); return t && expr.op === '-' && t.bits === 16 ? { kind: 'int', bits: 32 } : t; }
-    case 'binary': return expr.op === '+' || expr.op === '-' || expr.op === '*' || expr.op === '/' ? integerResult(typeOf(expr.left), typeOf(expr.right)) : undefined;
+    case 'unary': { const t = typeOf(expr.operand); return t?.kind === 'int' && expr.op === '-' && t.bits === 16 ? { kind: 'int', bits: 32 } : t; }
+    case 'binary': return expr.op === '+' || expr.op === '-' || expr.op === '*' || expr.op === '/' ? arithmeticType(expr.op, typeOf(expr.left), typeOf(expr.right)) : undefined;
+    case 'call': return callType(expr);
     default: return undefined;
   }
 }
 
-// Deux entiers : calcul binaire, résultat INTEGER (BIGINT si un opérande l'est) ; sinon inconnu
-export function integerResult(a: SqlType | undefined, b: SqlType | undefined): SqlType | undefined {
-  return a && b ? { kind: 'int', bits: a.bits === 64 || b.bits === 64 ? 64 : 32 } : undefined;
+// Deux entiers : calcul binaire, résultat INTEGER (BIGINT si un opérande l'est)
+export function integerResult(a: { bits: number }, b: { bits: number }): SqlType {
+  return { kind: 'int', bits: a.bits === 64 || b.bits === 64 ? 64 : 32 };
+}
+
+// Un entier converti en décimal : précision 5 / 11 / 19 (colonne, variable) ou nombre de chiffres (constante)
+function asDecimal(t: Exclude<SqlType, { kind: 'double' }>): { p: number; s: number } {
+  return t.kind === 'dec' ? t : { p: t.digits ?? (t.bits === 16 ? 5 : t.bits === 32 ? 11 : 19), s: 0 };
+}
+
+const maxPrecision = (a: { p: number }, b: { p: number }) => (a.p > 31 || b.p > 31 ? 63 : 31);
+
+// Formules du décimal (mp = 31 ou 63, ms = 31, mds = 0) ; un opérande flottant : double ; un type inconnu : inconnu
+function arithmeticType(op: string, a: SqlType | undefined, b: SqlType | undefined): SqlType | undefined {
+  if (!a || !b) return undefined;
+  if (a.kind === 'double' || b.kind === 'double') return { kind: 'double' };
+  if (a.kind === 'int' && b.kind === 'int') return integerResult(a, b);
+  const x = asDecimal(a);
+  const y = asDecimal(b);
+  const mp = maxPrecision(x, y);
+  if (op === '*') return { kind: 'dec', p: Math.min(mp, x.p + y.p), s: Math.min(31, x.s + y.s) };
+  if (op === '/') {
+    const whole = x.p - x.s + y.s;
+    const s = Math.max(0, Math.min(31, mp - whole));
+    return { kind: 'dec', p: whole + s, s };
+  }
+  const s = Math.max(x.s, y.s);
+  return { kind: 'dec', p: Math.min(mp, Math.max(x.p - x.s, y.p - y.s) + s + 1), s };
+}
+
+// Type du résultat des fonctions numériques (même type que l'argument, sauf précisions de la référence)
+function callType(call: CallExpr): SqlType | undefined {
+  const [a, b] = call.args.map(typeOf);
+  switch (call.name) {
+    case 'POWER': case 'POW': case 'SQRT': return { kind: 'double' };
+    case 'ABS': case 'ABSVAL': return a?.kind === 'int' && a.bits === 16 ? { kind: 'int', bits: 32 } : a;
+    case 'CEIL': case 'CEILING': case 'FLOOR': return a?.kind === 'dec' ? { kind: 'dec', p: a.p, s: 0 } : a;
+    case 'TRUNCATE': case 'TRUNC': return a;
+    // Précision + 1 pour un décimal dont la précision n'est pas au maximum (ROUND) ou dont l'échelle égale la précision (SIGN)
+    case 'ROUND': return a?.kind === 'dec' && a.p < (a.p > 31 ? 63 : 31) ? { kind: 'dec', p: a.p + 1, s: a.s } : a;
+    case 'SIGN': return a?.kind === 'dec' && a.s === a.p ? (a.p < (a.p > 31 ? 63 : 31) ? { kind: 'dec', p: a.p + 1, s: a.s } : { kind: 'dec', p: a.p, s: a.s - 1 }) : a;
+    case 'MOD': {
+      if (!a || !b) return undefined;
+      if (a.kind === 'double' || b.kind === 'double') return { kind: 'double' };
+      if (a.kind === 'int' && b.kind === 'int') return integerResult(a, b);
+      if (a.kind === 'int') return b;
+      if (b.kind === 'int') return a;
+      const s = Math.max(a.s, b.s);
+      return { kind: 'dec', p: Math.min(a.p - a.s, b.p - b.s) + s, s };
+    }
+    default: return undefined;
+  }
 }

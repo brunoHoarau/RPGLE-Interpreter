@@ -9,6 +9,8 @@ import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
 import { stringFunction } from './string-functions';
 import { typeOf, INT32_MIN, INT32_MAX } from './expr-type';
+import { numericFunction } from './numeric-functions';
+import { decimalDivide } from './decimal';
 
 export type SqlValue = string | number | boolean | null;
 type Ev = (e: SqlExpr) => SqlValue;
@@ -166,13 +168,17 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (a === null || b === null) return null;
   const type = typeOf(expr);
   if (op === '/') {
-    // Deux entiers : division binaire, le reste est perdu ; précision et échelle du quotient décimal non simulées
-    if (!type) throw new NotSupportedError('Division dans une expression SQL dont un opérande n\'est pas un entier de type connu');
+    // Précision et échelle du quotient selon les types des opérandes (expr-type.ts) ; type inconnu : refusé
+    if (!type) throw new NotSupportedError('Division dans une expression SQL dont un opérande est de type inconnu');
     if (b === 0) throw new SqlError('Division par zéro', -801, '22012');
-    return Math.trunc(a / b);
+    if (type.kind === 'int') return Math.trunc(a / b);
+    if (type.kind === 'double') return a / b;
+    const quotient = decimalDivide(a, b, type.s);
+    if (quotient === undefined) throw new NotSupportedError('Division décimale dont le quotient dépasse 15 chiffres significatifs');
+    return quotient;
   }
   const result = exact(op === '+' ? a + b : op === '-' ? a - b : a * b);
-  if (type?.bits === 32 && (result < INT32_MIN || result > INT32_MAX)) throw new SqlError('Dépassement de capacité d\'un calcul entier', -802, '22003');
+  if (type?.kind === 'int' && type.bits === 32 && (result < INT32_MIN || result > INT32_MAX)) throw new SqlError('Dépassement de capacité d\'un calcul entier', -802, '22003');
   return result;
 }
 
@@ -208,6 +214,8 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
     case 'SUBSTR': return substr(call, args);
     case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING':
       return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max) });
+    case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
+      return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
     case 'NULLIF':
       // Si e1 = e2 est inconnu (un argument nul), CASE le tient pour faux : e1 est renvoyé
       arity(call, 2, 2);
