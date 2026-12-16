@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { parseExpression } = require(path.join(__dirname, '..', 'out', 'sql-engine', 'expression'));
 
-const lit = value => ({ kind: 'literal', value });
+const lit = value => (typeof value === 'number' ? { kind: 'literal', value, numText: String(value) } : { kind: 'literal', value });
 const col = name => ({ kind: 'column', name });
 const bin = (op, left, right) => ({ kind: 'binary', op, left, right });
 

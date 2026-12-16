@@ -3,11 +3,12 @@
 import { NotSupportedError } from '../errors';
 import type { DataTypeNode } from '../types';
 import { isReservedSqlWord } from './reserved';
+import type { SqlType } from './expr-type';
 
 export type SqlExpr =
-  | { kind: 'literal'; value: string | number | null }
-  | { kind: 'column'; name: string }
-  | { kind: 'host'; name: string }
+  | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
+  | { kind: 'column'; name: string; sqlType?: SqlType }
+  | { kind: 'host'; name: string; sqlType?: SqlType }   // sqlType : type posé avant l'évaluation (length.ts)
   | { kind: 'unary'; op: '+' | '-'; operand: SqlExpr }
   | { kind: 'binary'; op: string; left: SqlExpr; right: SqlExpr }   // + - * / || = <> != < > <= >= and or
   | { kind: 'not'; operand: SqlExpr }
@@ -29,7 +30,7 @@ export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?:
 
 type Token = { start?: number } & (
   | { kind: 'string'; value: string }
-  | { kind: 'number'; value: number }
+  | { kind: 'number'; value: number; text: string }
   | { kind: 'host'; name: string }
   | { kind: 'word'; value: string }
   | { kind: 'op'; value: string }
@@ -62,7 +63,7 @@ function tokenize(text: string): Token[] {
       }
       tokens.push({ kind: 'string', value });
     } else if ((m = rest.match(/^\d+(?:\.\d*)?|^\.\d+/))) {
-      tokens.push({ kind: 'number', value: Number(m[0]) });
+      tokens.push({ kind: 'number', value: Number(m[0]), text: m[0] });
       i += m[0].length;
     } else if ((m = rest.match(/^:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/))) {
       tokens.push({ kind: 'host', name: m[1] });
@@ -323,7 +324,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     if (!t) return unsupported();
     if (t.kind === 'string' || t.kind === 'number') {
       pos++;
-      return { kind: 'literal', value: t.value };
+      return t.kind === 'number' ? { kind: 'literal', value: t.value, numText: t.text } : { kind: 'literal', value: t.value };
     }
     if (t.kind === 'host') {
       pos++;

@@ -8,6 +8,7 @@ import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
 import { stringFunction } from './string-functions';
+import { typeOf, INT32_MIN, INT32_MAX } from './expr-type';
 
 export type SqlValue = string | number | boolean | null;
 type Ev = (e: SqlExpr) => SqlValue;
@@ -141,6 +142,7 @@ function quantified(op: string, quant: 'ANY' | 'ALL', left: SqlValue, values: Sq
 }
 
 function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlValue {
+  const expr: SqlExpr = { kind: 'binary', op, left: leftExpr, right: rightExpr };
   if (op === 'and' || op === 'or') {
     const left = truth(ev(leftExpr));
     // Court-circuit : false AND x vaut false, true OR x vaut true, sans évaluer x
@@ -159,12 +161,19 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (['=', '<>', '!=', '<', '>', '<=', '>='].includes(op)) {
     return isNull(left) || isNull(right) ? null : compare(left, op, right);
   }
-  // Précision et échelle du quotient Db2 non simulées
-  if (op === '/') throw new NotSupportedError('Division dans une expression SQL');
   const a = numeric(left);
   const b = numeric(right);
   if (a === null || b === null) return null;
-  return exact(op === '+' ? a + b : op === '-' ? a - b : a * b);
+  const type = typeOf(expr);
+  if (op === '/') {
+    // Deux entiers : division binaire, le reste est perdu ; précision et échelle du quotient décimal non simulées
+    if (!type) throw new NotSupportedError('Division dans une expression SQL dont un opérande n\'est pas un entier de type connu');
+    if (b === 0) throw new SqlError('Division par zéro', -801, '22012');
+    return Math.trunc(a / b);
+  }
+  const result = exact(op === '+' ? a + b : op === '-' ? a - b : a * b);
+  if (type?.bits === 32 && (result < INT32_MIN || result > INT32_MAX)) throw new SqlError('Dépassement de capacité d\'un calcul entier', -802, '22003');
+  return result;
 }
 
 function callFunction(call: CallExpr, ev: Ev): SqlValue {
