@@ -82,3 +82,35 @@ test('SELECT INTO avec LIKE dans WHERE', () => {
   `, ctx);
   assert.deepEqual(out, ['Bernard']);
 });
+
+test('IS TRUE / IS FALSE : une condition inconnue (NULL) n\'est ni vraie ni fausse', () => {
+  const ctx = customersContext();
+  ctx.tables.CUSTOMERS.data[2].BALANCE = null;
+  run(`exec sql delete from customers where (balance > 1000) is true;`, ctx);
+  assert.deepEqual(names(ctx), ['Martin', 'Bernard']);
+  run(`exec sql delete from customers where (balance > 1000) is false;`, ctx);
+  assert.deepEqual(names(ctx), ['Bernard']);
+});
+
+test('IS NOT TRUE / IS NOT FALSE : le NULL est du côté du « non »', () => {
+  const ctx = customersContext();
+  ctx.tables.CUSTOMERS.data[2].BALANCE = null;
+  run(`exec sql delete from customers where (balance > 1000) is not true;`, ctx);
+  assert.deepEqual(names(ctx), ['Dupont']);
+  const c2 = customersContext();
+  c2.tables.CUSTOMERS.data[2].BALANCE = null;
+  run(`exec sql delete from customers where (balance > 1000) is not false;`, c2);
+  assert.deepEqual(names(c2), ['Martin']);
+});
+
+test('ON et OFF sont des synonymes de TRUE et FALSE', () => {
+  const ctx = customersContext();
+  run(`exec sql delete from customers where (id > 1) is on;`, ctx);
+  assert.deepEqual(names(ctx), ['Dupont']);
+  run(`exec sql delete from customers where (id > 1) is not off;`, ctx);
+  assert.deepEqual(names(ctx), ['Dupont']);
+});
+
+test('IS UNKNOWN reste refusé (absent de la référence)', () => {
+  assert.throws(() => run(`exec sql delete from customers where (id > 1) is unknown;`, customersContext()), /pas encore supporté/);
+});

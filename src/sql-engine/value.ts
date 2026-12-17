@@ -14,7 +14,7 @@ export function compileValue(text: string, columns: Set<string> | null, table?: 
   const expr = parseExpression(text, columns);
   if (table && hostVars) annotateLengths(expr, table, hostVars);
   const check = (e: SqlExpr): void => {
-    if (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || (e.kind === 'in' && e.sub)) {
+    if (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || ((e.kind === 'in' || e.kind === 'rowIn') && e.sub)) {
       throw new NotSupportedError(`Sous-requête dans une expression de valeur '${text.trim()}'`);
     }
     if (e.kind === 'column') {

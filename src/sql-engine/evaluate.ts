@@ -13,6 +13,7 @@ import { typeOf, lengthOf, INT32_MIN, INT32_MAX } from './expr-type';
 import { conversionFunction } from './conversion';
 import { numericFunction } from './numeric-functions';
 import { mathFunction } from './math-functions';
+import { compareRows, rowIn } from './row-compare';
 import { decimalDivide } from './decimal';
 
 export type SqlValue = string | number | boolean | null;
@@ -74,6 +75,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'binary': return binary(expr.op, expr.left, expr.right, ev);
     case 'isNull': return isNull(ev(expr.operand)) !== expr.negated;
+    case 'truthTest': return (truth(ev(expr.operand)) === expr.value) !== expr.negated;
     case 'distinct': {
       const a = ev(expr.left);
       const b = ev(expr.right);
@@ -101,6 +103,9 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       }
       return found ? !expr.negated : unknown ? null : expr.negated;
     }
+    case 'row': throw new NotSupportedError('Valeur de ligne en dehors d\'une comparaison ou d\'un IN');
+    case 'rowCompare': return compareRows(expr.op, expr.left.map(ev), expr.right.map(ev));
+    case 'rowIn': return rowIn(expr.items.map(ev), expr.sub ? resolved(expr.sub, row) as any : expr.rows.map(r => r.map(ev)), expr.negated);
     case 'between': {
       const value = ev(expr.operand);
       const low = ev(expr.low);
