@@ -83,6 +83,9 @@ function callType(call: CallExpr): SqlType | undefined {
   const [a, b] = call.args.map(typeOf);
   switch (call.name) {
     case 'POWER': case 'POW': case 'SQRT': return { kind: 'double' };
+    case 'LN': case 'EXP': case 'LOG10': case 'ANTILOG': case 'PI': case 'SIN': case 'COS': case 'TAN': case 'COT': case 'ASIN': case 'ACOS': case 'ATAN': case 'ATAN2':
+    case 'SINH': case 'COSH': case 'TANH': case 'ATANH': case 'DEGREES': case 'RADIANS': case 'RAND': case 'RANDOM': return { kind: 'double' };
+    case 'GREATEST': case 'LEAST': { const ts = call.args.map(typeOf); return ts.every(t => t && JSON.stringify(t) === JSON.stringify(ts[0])) ? ts[0] : undefined; }
     case 'LEFT': case 'RIGHT': return a?.kind === 'char' ? { kind: 'char', n: a.n, varying: true } : undefined;
     case 'CONCAT': return concatType(a, b);
     case 'REPEAT': {

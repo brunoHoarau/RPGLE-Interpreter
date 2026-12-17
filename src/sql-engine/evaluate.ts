@@ -11,6 +11,7 @@ import { stringFunction, padFixed } from './string-functions';
 import { typeOf, lengthOf, INT32_MIN, INT32_MAX } from './expr-type';
 import { conversionFunction } from './conversion';
 import { numericFunction } from './numeric-functions';
+import { mathFunction } from './math-functions';
 import { decimalDivide } from './decimal';
 
 export type SqlValue = string | number | boolean | null;
@@ -220,6 +221,9 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max), types: call.args.map(typeOf), isLiteral: i => call.args[i]?.kind === 'literal' });
     case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
       return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
+    case 'LN': case 'EXP': case 'LOG10': case 'ANTILOG': case 'PI': case 'SIN': case 'COS': case 'TAN': case 'COT': case 'ASIN': case 'ACOS': case 'ATAN': case 'ATAN2':
+    case 'SINH': case 'COSH': case 'TANH': case 'ATANH': case 'DEGREES': case 'RADIANS': case 'RAND': case 'RANDOM': case 'GREATEST': case 'LEAST':
+      return mathFunction(name, args, { numeric, arity: (min, max) => arity(call, min, max) });
     case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DEC': case 'DECIMAL': case 'DOUBLE': case 'FLOAT': case 'DIGITS': case 'CHAR': case 'VARCHAR':
       return conversionFunction(call, args, (min, max) => arity(call, min, max));
     case 'NULLIF':
