@@ -4,12 +4,15 @@ import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import type { HostVariables } from './types';
+import type { TableDefinition } from '../context';
+import { annotateLengths } from './length';
 
 // Analyse une expression de valeur et renvoie une fonction (ligne, variables hôtes) => valeur.
 // `columns` : colonnes utilisables (SET) ; null pour VALUES, où aucune colonne n'est visible.
 // Les constructions hors périmètre (CASE, CAST, sous-requêtes, registres spéciaux...) arrêtent le programme.
-export function compileValue(text: string, columns: Set<string> | null): (row: any, hostVars: HostVariables) => any {
+export function compileValue(text: string, columns: Set<string> | null, table?: TableDefinition, hostVars?: HostVariables): (row: any, hostVars: HostVariables) => any {
   const expr = parseExpression(text, columns);
+  if (table && hostVars) annotateLengths(expr, table, hostVars);
   const check = (e: SqlExpr): void => {
     if (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || (e.kind === 'in' && e.sub)) {
       throw new NotSupportedError(`Sous-requête dans une expression de valeur '${text.trim()}'`);

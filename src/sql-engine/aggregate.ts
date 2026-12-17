@@ -5,6 +5,7 @@ import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { parseFieldType } from '../files';
 import { evaluateExpression } from './evaluate';
+import { annotateLengths } from './length';
 import { childrenOf, parseExpression } from './expression';
 import type { SqlExpr } from './expression';
 import { compareValues } from './order';
@@ -105,6 +106,7 @@ export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggrega
     if (arg === '*') { result[text] = rows.length; continue; }
     const unknown = (expr ? columnsOf(expr) : [arg]).find(c => known.size > 0 && !known.has(c));
     if (unknown !== undefined) throw new SqlError(`Colonne inconnue: ${unknown}`, -206, '42703');
+    if (expr) annotateLengths(expr, table, hostVars);
     let values = rows.map(row => expr ? evaluateExpression(expr, row, hostVars) : valueOf(row, arg)).filter(v => !isNull(v));
     if (distinct) values = distinctValues(values);
     if (fn === 'COUNT') { result[text] = values.length; continue; }

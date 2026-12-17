@@ -47,12 +47,12 @@ export interface GroupQuery {
 }
 
 // Colonnes de groupe : noms de colonnes, ou clés cachées GRPn des expressions (calculées par ligne avant le regroupement)
-function parseGroupBy(text: string, known: Set<string>): { columns: string[]; exprs: GroupExpr[] } {
+function parseGroupBy(text: string, known: Set<string>, typing: { table: TableDefinition; hostVars: HostVariables }): { columns: string[]; exprs: GroupExpr[] } {
   const exprs: GroupExpr[] = [];
   const columns = splitTopLevel(text, ',').map(part => {
     const column = part.trim().toUpperCase();
     if (!/^[A-Z_$#@][\w$#@]*$/.test(column)) {
-      const g = parseGroupExpression(part.trim(), `GRP${exprs.length}`, known, hasAggregate(part));
+      const g = parseGroupExpression(part.trim(), `GRP${exprs.length}`, known, hasAggregate(part), typing);
       exprs.push(g);
       return g.key;
     }
@@ -91,7 +91,8 @@ function orderKeys(text: string, items: string[], groupColumns: string[], known:
 }
 
 export function groupRows(q: GroupQuery): any[] {
-  const { columns: groupColumns, exprs: groupExprs } = q.groupBy === undefined ? { columns: [], exprs: [] } : parseGroupBy(q.groupBy, q.known);
+  const typing = { table: q.table, hostVars: q.hostVars };
+  const { columns: groupColumns, exprs: groupExprs } = q.groupBy === undefined ? { columns: [], exprs: [] } : parseGroupBy(q.groupBy, q.known, typing);
   q.items.forEach((item, i) => {
     if (!q.aggregates[i] && !q.expressionItems[i] && (item === '*' || !groupColumns.includes(item))) throw notGrouped(`Liste du SELECT '${item}'`);
   });
@@ -114,12 +115,12 @@ export function groupRows(q: GroupQuery): any[] {
   q.expressionItems.forEach((isExpr, i) => {
     if (!isExpr) return;
     const text = /^(.*\S)\s+AS\s+[A-Za-z_][\w$#@]*$/is.exec(q.rawItems[i])?.[1] ?? q.rawItems[i];
-    computed.push({ key: q.items[i], expr: compileGroupExpression(text, rewrite, q.known, groupColumns, groupExprs) });
+    computed.push({ key: q.items[i], expr: compileGroupExpression(text, rewrite, q.known, groupColumns, groupExprs, typing) });
   });
   const hidden = (term: string) => {
     const key = `ORDER${hiddenKeys.length}`;
     hiddenKeys.push(key);
-    computed.push({ key, expr: compileGroupExpression(term, rewrite, q.known, groupColumns, groupExprs) });
+    computed.push({ key, expr: compileGroupExpression(term, rewrite, q.known, groupColumns, groupExprs, typing) });
     return key;
   };
 
@@ -156,7 +157,7 @@ export function groupRows(q: GroupQuery): any[] {
     return result;
   });
   // Ligne de groupe vue par HAVING et par les expressions : colonnes de groupe et AGGn
-  const holder: TableDefinition = { columns: [...groupColumns, ...placeholders.values()].map(name => ({ name, type: 'AUTO' })), data: [] };
+  const holder: TableDefinition = { columns: [...groupColumns, ...placeholders.values()].map(name => ({ name, type: q.table.columns.find(c => c.name.toUpperCase() === name)?.type ?? 'AUTO' })), data: [] };
   holder.data = results.map(result => ({ ...result, ...Object.fromEntries([...placeholders].map(([text, name]) => [name, result[text]])) }));
   const outputs = results.map((result, i) => {
     const out = { ...result };

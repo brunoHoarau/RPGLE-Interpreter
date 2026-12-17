@@ -68,7 +68,7 @@ export function executeUpdate(tables: { [name: string]: TableDefinition }, sql: 
     if (eq.length !== 2 || !/^\s*\w+\s*$/.test(eq[0])) throw new Error(`Clause SET invalide : ${assign.trim()}`);
     const col = eq[0].trim().toUpperCase();
     checkColumns(table, [col], head[1].toUpperCase());
-    return { col, value: compileValue(eq[1], known) };
+    return { col, value: compileValue(eq[1], known, table, hostVars) };
   });
   checkDuplicates(assignments.map(a => a.col));
   if (targets.some(row => table.locks?.has(row))) {
