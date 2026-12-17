@@ -17,6 +17,7 @@ export type SqlExpr =
   | { kind: 'not'; operand: SqlExpr }
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
+  | { kind: 'truthTest'; operand: SqlExpr; value: boolean; negated: boolean }   // IS [NOT] TRUE|FALSE (ON|OFF) : jamais inconnu, NULL compte comme « ni vrai ni faux »
   | { kind: 'distinct'; left: SqlExpr; right: SqlExpr; negated: boolean }   // IS [NOT] DISTINCT FROM : jamais inconnu, deux nuls sont égaux
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
   | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
@@ -115,6 +116,11 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         if (!isWord('FROM')) unsupported();
         pos++;
         return { kind: 'distinct', left, right: parseAdditive(), negated };
+      }
+      const bool = isWord('TRUE') || isWord('ON') ? true : isWord('FALSE') || isWord('OFF') ? false : undefined;
+      if (bool !== undefined) {
+        pos++;
+        return { kind: 'truthTest', operand: left, value: bool, negated };
       }
       if (!isWord('NULL')) unsupported();
       pos++;
@@ -341,7 +347,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
 // Sous-expressions directes d'un nœud (pour parcourir l'arbre)
 export function childrenOf(e: SqlExpr): SqlExpr[] {
   switch (e.kind) {
-    case 'unary': case 'not': case 'isNull': return [e.operand];
+    case 'unary': case 'not': case 'isNull': case 'truthTest': return [e.operand];
     case 'binary': case 'distinct': return [e.left, e.right];
     case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];

@@ -74,6 +74,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     }
     case 'binary': return binary(expr.op, expr.left, expr.right, ev);
     case 'isNull': return isNull(ev(expr.operand)) !== expr.negated;
+    case 'truthTest': return (truth(ev(expr.operand)) === expr.value) !== expr.negated;
     case 'distinct': {
       const a = ev(expr.left);
       const b = ev(expr.right);
