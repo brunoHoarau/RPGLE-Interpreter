@@ -45,12 +45,12 @@ function bindOuter(sql: string, outer: Outer, qualified: boolean, bare: Set<stri
 // Remplit `values` (sous-requête non corrélée) ou `bind` (corrélée) de chaque sous-requête de l'arbre.
 // `values` : EXISTS : une valeur par ligne ; autres : première et seule colonne
 export function resolveSubqueries(expr: SqlExpr, tables: Tables | undefined, hostVars: HostVariables, outer?: Outer): void {
-  const sub = expr.kind === 'subquery' || expr.kind === 'exists' || expr.kind === 'quantified' || expr.kind === 'in' ? expr.sub : undefined;
+  const sub = expr.kind === 'subquery' || expr.kind === 'exists' || expr.kind === 'quantified' || expr.kind === 'in' || expr.kind === 'rowIn' ? expr.sub : undefined;
   if (sub) {
     if (!tables) throw new NotSupportedError('Sous-requête à cet endroit');
     const exists = expr.kind === 'exists';
     const scalar = expr.kind === 'subquery';
-    const compute = (sql: string) => run(sql, tables, hostVars, exists, scalar);
+    const compute = (sql: string) => run(sql, tables, hostVars, exists, scalar, sub.wide === true ? (expr as { items: unknown[] }).items.length : 0);
     const bare = new Set<string>();
     const qualified = outer !== undefined && !innerNames(sub.sql).has(outer.exposed.toUpperCase())
       && new RegExp(`(?<![\\w$#@.:])${outer.exposed}\\.([A-Za-z_][\\w$#@]*)`, 'gi').test(sub.sql);
@@ -84,10 +84,18 @@ export function resolveSubqueries(expr: SqlExpr, tables: Tables | undefined, hos
   childrenOf(expr).forEach(child => resolveSubqueries(child, tables, hostVars, outer));
 }
 
-function run(sql: string, tables: Tables, hostVars: HostVariables, anyColumns: boolean, scalar: boolean): Value[] {
+function run(sql: string, tables: Tables, hostVars: HostVariables, anyColumns: boolean, scalar: boolean, width: number): any[] {
   const plan = planSelect(tables, sql, hostVars);
   const columns = selectedColumns(plan);
   if (anyColumns) return plan.rows.map(() => 1);
+  if (width > 0) {
+    if (columns.length !== width) throw new SqlError('Le nombre de colonnes de la sous-requête diffère de celui de la ligne comparée', -104, '42601');
+    return plan.rows.map(row => columns.map(key => {
+      const actual = Object.keys(row).find(k => k.toUpperCase() === key.toUpperCase());
+      const v = actual === undefined ? null : row[actual];
+      return v === undefined ? null : v;
+    }));
+  }
   if (columns.length !== 1) throw new SqlError('La sous-requête doit renvoyer une seule colonne', -412, '42823');
   const key = columns[0];
   const values = plan.rows.map(row => {

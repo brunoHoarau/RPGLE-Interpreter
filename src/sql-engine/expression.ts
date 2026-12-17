@@ -18,6 +18,9 @@ export type SqlExpr =
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
   | { kind: 'truthTest'; operand: SqlExpr; value: boolean; negated: boolean }   // IS [NOT] TRUE|FALSE (ON|OFF) : jamais inconnu, NULL compte comme « ni vrai ni faux »
+  | { kind: 'row'; items: SqlExpr[] }   // valeur de ligne (a, b) : seulement comme opérande d'un prédicat (rowCompare, rowIn)
+  | { kind: 'rowCompare'; op: string; left: SqlExpr[]; right: SqlExpr[] }
+  | { kind: 'rowIn'; items: SqlExpr[]; rows: SqlExpr[][]; negated: boolean; sub?: Subquery }   // rows vide quand sub est présent
   | { kind: 'distinct'; left: SqlExpr; right: SqlExpr; negated: boolean }   // IS [NOT] DISTINCT FROM : jamais inconnu, deux nuls sont égaux
   | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
   | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
@@ -28,7 +31,7 @@ export type SqlExpr =
   | { kind: 'case'; operand?: SqlExpr; whens: { when: SqlExpr; then: SqlExpr }[]; else?: SqlExpr };   // CASE recherché (sans operand) ou simple
 
 // Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
-export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
+export type Subquery = { sql: string; wide?: boolean; values?: any[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
 export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; hexType?: DataTypeNode; castType?: SqlType };
 
@@ -107,6 +110,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
 
   function parsePredicate(): SqlExpr {
     const left = parseAdditive();
+    if (left.kind === 'row') return parseRowPredicate(left.items);
     if (isWord('IS')) {
       pos++;
       const negated = isWord('NOT');
@@ -170,6 +174,33 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       return { kind: 'binary', op: t.value, left, right: parseAdditive() };
     }
     return left;
+  }
+
+  function takeRow(): SqlExpr[] {
+    const row = parseAdditive();
+    return row.kind === 'row' ? row.items : unsupported();
+  }
+
+  function parseRowPredicate(items: SqlExpr[]): SqlExpr {
+    const negated = isWord('NOT') && !!pos++;
+    if (isWord('IN')) {
+      pos++;
+      if (isSelectAhead()) return { kind: 'rowIn', items, rows: [], negated, sub: { ...takeSubquery(), wide: true } };
+      expect('lparen');
+      const rows: SqlExpr[][] = [];
+      do {
+        if (rows.length) pos++;
+        rows.push(takeRow());
+      } while (peek()?.kind === 'comma');
+      expect('rparen');
+      return { kind: 'rowIn', items, rows, negated };
+    }
+    const t = peek();
+    if (!negated && t?.kind === 'op' && COMPARISONS.has(t.value)) {
+      pos++;
+      return { kind: 'rowCompare', op: t.value, left: items, right: takeRow() };
+    }
+    return unsupported();
   }
 
   function parseAdditive(): SqlExpr {
@@ -315,8 +346,10 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     if (t.kind === 'lparen') {
       pos++;
       const inner = parseOr();
+      const items = [inner];
+      while (peek()?.kind === 'comma' && ++pos) items.push(parseOr());
       expect('rparen');
-      return inner;
+      return items.length > 1 ? { kind: 'row', items } : inner;
     }
     if (t.kind === 'word' && !NOT_COLUMN.has(t.value.toUpperCase())) {
       const name = t.value.toUpperCase();
@@ -352,6 +385,9 @@ export function childrenOf(e: SqlExpr): SqlExpr[] {
     case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
     case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
     case 'in': return [e.operand, ...e.list];
+    case 'row': return e.items;
+    case 'rowCompare': return [...e.left, ...e.right];
+    case 'rowIn': return [...e.items, ...e.rows.flat()];
     case 'quantified': return [e.left];
     case 'between': return [e.operand, e.low, e.high];
     case 'case': return [...(e.operand ? [e.operand] : []), ...e.whens.flatMap(w => [w.when, w.then]), ...(e.else ? [e.else] : [])];
