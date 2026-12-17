@@ -77,10 +77,8 @@ test('ORDER BY avec un agrégat et sans GROUP BY : une seule ligne, tri sans eff
   assert.deepEqual(sql('select count(*) into :n from customers order by name', 'dsply %char(sqlcod);'), ['-122']);
 });
 
-test('refus : DISTINCT, expression en argument, SUM(*)', () => {
-  for (const statement of ['select count(distinct city) into :n from customers', 'select sum(balance + 1) into :t from customers',
-    'select cast(name as date) into :s from customers']) {
-    assert.throws(() => sql(statement), /pas encore support/i, statement);
-  }
+test('refus : CAST en date ; SUM(*) = -104', () => {
+  assert.throws(() => sql('select cast(name as date) into :s from customers'), /pas encore support/i);
   assert.deepEqual(sql('select sum(*) into :t from customers', 'dsply %char(sqlcod);'), ['-104']);
+  assert.deepEqual(sql('select count(distinct *) into :n from customers', 'dsply %char(sqlcod);'), ['-104']);
 });

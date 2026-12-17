@@ -4,7 +4,7 @@
 // les NULL forment un seul groupe ; GROUP BY sur ensemble vide : aucun groupe (SQLCOD 100) ; sans GROUP BY : toujours un groupe.
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
-import { aggregateRow, parseAggregate } from './aggregate';
+import { aggregateRow, parseAggregate, replaceAggregates } from './aggregate';
 import { evaluateExpression } from './evaluate';
 import { parseExpression } from './expression';
 import type { SqlExpr } from './expression';
@@ -18,11 +18,10 @@ import type { HostVariables } from './types';
 import { SqlError } from './types';
 import { compileWhere } from './where';
 
-const AGGREGATE_IN_TEXT = /\b(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*(\*|\w+)\s*\)/gi;
 // Le texte contient-il un agrégat (hors sous-requête) ?
 export const hasAggregate = (text: string): boolean => {
   let found = false;
-  mapOutsideSubqueries(text, chunk => { if (new RegExp(AGGREGATE_IN_TEXT.source, 'i').test(chunk)) found = true; return chunk; });
+  mapOutsideSubqueries(text, chunk => replaceAggregates(chunk, agg => { found = true; return agg; }));
   return found;
 };
 const KEYWORDS = new Set(['AND', 'OR', 'NOT', 'IS', 'NULL']);
@@ -102,7 +101,7 @@ export function groupRows(q: GroupQuery): any[] {
 
   // Chaque agrégat d'un texte (HAVING, expression) devient une colonne AGGn d'une table de groupes
   const placeholders = new Map<string, string>();
-  const rewrite = (text: string) => mapOutsideSubqueries(text, chunk => chunk.replace(AGGREGATE_IN_TEXT, found => {
+  const rewrite = (text: string) => mapOutsideSubqueries(text, chunk => replaceAggregates(chunk, found => {
     const aggregate = parseAggregate(found)!;
     add(aggregate);
     if (!placeholders.has(aggregate.text)) placeholders.set(aggregate.text, `AGG${placeholders.size}`);
@@ -153,7 +152,7 @@ export function groupRows(q: GroupQuery): any[] {
   const results = [...groups.values()].map(rows => {
     const result: { [column: string]: any } = {};
     for (const column of groupColumns) result[column] = valueOf(rows[0], column);
-    for (const spec of specs.values()) Object.assign(result, aggregateRow(q.table, rows, [spec]));
+    for (const spec of specs.values()) Object.assign(result, aggregateRow(q.table, rows, [spec], q.hostVars));
     return result;
   });
   // Ligne de groupe vue par HAVING et par les expressions : colonnes de groupe et AGGn
