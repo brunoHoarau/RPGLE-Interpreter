@@ -8,6 +8,7 @@ import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { compare, likeMatches } from './compare';
 import { stringFunction, padFixed } from './string-functions';
+import { extraStringFunction } from './string-functions-extra';
 import { typeOf, lengthOf, INT32_MIN, INT32_MAX } from './expr-type';
 import { conversionFunction } from './conversion';
 import { numericFunction } from './numeric-functions';
@@ -219,6 +220,9 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
     case 'SUBSTR': return substr(call, args);
     case 'LEFT': case 'RIGHT': case 'CONCAT': case 'REPLACE': case 'POSSTR': case 'LOCATE': case 'SUBSTRING': case 'REPEAT': case 'SPACE':
       return stringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max), types: call.args.map(typeOf), isLiteral: i => call.args[i]?.kind === 'literal' });
+    case 'LPAD': case 'RPAD': case 'ASCII': case 'CHR': case 'CHAR_LENGTH': case 'CHARACTER_LENGTH': case 'INSTR': case 'LOCATE_IN_STRING': case 'POSITION': case 'OVERLAY':
+    case 'TRANSLATE': case 'SOUNDEX': case 'DIFFERENCE':
+      return extraStringFunction(name, args, { text, numeric, arity: (min, max) => arity(call, min, max), types: call.args.map(typeOf), isLiteral: i => call.args[i]?.kind === 'literal' });
     case 'SIGN': case 'CEIL': case 'CEILING': case 'FLOOR': case 'ROUND': case 'TRUNCATE': case 'TRUNC': case 'POWER': case 'POW': case 'SQRT': case 'MOD':
       return numericFunction(call, args, { numeric, arity: (min, max) => arity(call, min, max) });
     case 'LN': case 'EXP': case 'LOG10': case 'ANTILOG': case 'PI': case 'SIN': case 'COS': case 'TAN': case 'COT': case 'ASIN': case 'ACOS': case 'ATAN': case 'ATAN2':

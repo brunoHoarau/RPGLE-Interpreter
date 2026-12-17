@@ -92,6 +92,16 @@ function callType(call: CallExpr): SqlType | undefined {
       const times = call.args[1];
       return { kind: 'char', n: a?.kind === 'char' && times?.kind === 'literal' && typeof times.value === 'number' ? Math.min(a.n * times.value, 32740) : 4000, varying: true };
     }
+    case 'ASCII': case 'CHAR_LENGTH': case 'CHARACTER_LENGTH': case 'INSTR': case 'LOCATE_IN_STRING': case 'POSITION': case 'DIFFERENCE': return { kind: 'int', bits: 32 };
+    case 'CHR': return { kind: 'char', n: 1, varying: false };
+    case 'SOUNDEX': return { kind: 'char', n: 4, varying: false };
+    case 'TRANSLATE': return a;
+    case 'LPAD': case 'RPAD': {
+      const length = call.args[1];
+      if (length?.kind === 'literal' && typeof length.value === 'number') return { kind: 'char', n: Math.max(length.value, 1), varying: true };
+      return a?.kind === 'char' ? { kind: 'char', n: Math.min(a.n + 100, 32740), varying: true } : undefined;
+    }
+    case 'OVERLAY': return a?.kind === 'char' && b?.kind === 'char' ? { kind: 'char', n: Math.min(a.n + b.n, 32740), varying: true } : undefined;
     case 'SPACE': return { kind: 'char', n: call.args[0]?.kind === 'literal' && typeof call.args[0].value === 'number' ? call.args[0].value : 4000, varying: true };
     case 'CAST': case 'SMALLINT': case 'INTEGER': case 'INT': case 'BIGINT': case 'DOUBLE': case 'FLOAT': case 'DEC': case 'DECIMAL': return conversionType(call, a);
     case 'CHAR': case 'DIGITS': return a ? { kind: 'char', n: numberCharLength(call.name, a) ?? 0, varying: false } : undefined;

@@ -4,7 +4,7 @@ import { NotSupportedError } from '../errors';
 import type { SqlValue } from './evaluate';
 import type { SqlType } from './expr-type';
 
-type Helpers = {
+export type Helpers = {
   text: (v: SqlValue, what: string) => string | null;
   numeric: (v: SqlValue) => number | null;
   arity: (min: number, max: number) => void;
