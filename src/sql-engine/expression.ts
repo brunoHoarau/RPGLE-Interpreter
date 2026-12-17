@@ -5,6 +5,8 @@ import type { DataTypeNode } from '../types';
 import { isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
 import { parseTargetType } from './cast-type';
+import { tokenize } from './expression-tokens';
+import type { Token } from './expression-tokens';
 
 export type SqlExpr =
   | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
@@ -28,71 +30,6 @@ export type SqlExpr =
 export type Subquery = { sql: string; values?: (string | number | boolean | null)[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
 
 export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; hexType?: DataTypeNode; castType?: SqlType };
-
-type Token = { start?: number } & (
-  | { kind: 'string'; value: string }
-  | { kind: 'number'; value: number; text: string }
-  | { kind: 'host'; name: string }
-  | { kind: 'word'; value: string }
-  | { kind: 'op'; value: string }
-  | { kind: 'lparen' }
-  | { kind: 'rparen' }
-  | { kind: 'comma' });
-
-function tokenize(text: string): Token[] {
-  const tokens: Token[] = [];
-  let i = 0;
-  while (i < text.length) {
-    const rest = text.slice(i);
-    const ch = text[i];
-    const before = tokens.length;
-    const startAt = i;
-    let m: RegExpMatchArray | null;
-    if (/\s/.test(ch)) {
-      i++;
-    } else if (ch === "'") {
-      let value = '';
-      i++;
-      while (true) {
-        if (i >= text.length) throw new Error(`Chaîne non terminée dans l'expression SQL : ${text}`);
-        if (text[i] === "'") {
-          if (text[i + 1] === "'") { value += "'"; i += 2; continue; }
-          i++;
-          break;
-        }
-        value += text[i++];
-      }
-      tokens.push({ kind: 'string', value });
-    } else if ((m = rest.match(/^\d+(?:\.\d*)?|^\.\d+/))) {
-      tokens.push({ kind: 'number', value: Number(m[0]), text: m[0] });
-      i += m[0].length;
-    } else if ((m = rest.match(/^:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/))) {
-      tokens.push({ kind: 'host', name: m[1] });
-      i += m[0].length;
-    } else if (rest.startsWith('--')) {
-      throw new NotSupportedError(`Commentaire SQL dans l'expression : ${text}`);   // jamais lu comme deux signes moins
-    } else if ((m = rest.match(/^(<=|>=|<>|!=|\|\||=|<|>|\+|-|\*|\/)/))) {
-      tokens.push({ kind: 'op', value: m[0] });
-      i += m[0].length;
-    } else if (ch === '(') {
-      tokens.push({ kind: 'lparen' });
-      i++;
-    } else if (ch === ')') {
-      tokens.push({ kind: 'rparen' });
-      i++;
-    } else if (ch === ',') {
-      tokens.push({ kind: 'comma' });
-      i++;
-    } else if ((m = rest.match(/^[A-Za-z_][\w$#@]*(?:\.(?:[A-Za-z_][\w$#@]*|\*))?/))) {   // corr.col et corr.* : lisibles surtout dans une sous-requête (texte conservé)
-      tokens.push({ kind: 'word', value: m[0] });
-      i += m[0].length;
-    } else {
-      throw new NotSupportedError(`Caractère '${ch}' dans l'expression SQL : ${text}`);
-    }
-    if (tokens.length > before) tokens[before].start = startAt;
-  }
-  return tokens;
-}
 
 const COMPARISONS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
 const NOT_COLUMN = new Set(['AND', 'OR', 'NOT', 'IS', 'LIKE', 'IN', 'BETWEEN', 'ESCAPE', 'WHEN', 'THEN', 'ELSE', 'END']);
@@ -316,6 +253,27 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         pos++;
         if (peek()?.kind === 'comma') { pos++; call.trimChar = parseOr(); }
       }
+    } else if (name === 'POSITION' || name === 'OVERLAY') {
+      // POSITION(recherche IN source) ; OVERLAY(source PLACING ajout FROM départ [FOR longueur]) ; sinon forme à virgules
+      const first = parseAdditive();
+      const keyword = name === 'POSITION' ? 'IN' : 'PLACING';
+      const args = [first];
+      if (isWord(keyword)) {
+        pos++;
+        args.push(parseAdditive());
+        if (name === 'OVERLAY') {
+          if (!isWord('FROM')) unsupported();
+          pos++;
+          args.push(parseAdditive());
+          if (isWord('FOR')) { pos++; args.push(parseAdditive()); }
+        }
+      } else {
+        while (peek()?.kind === 'comma') {
+          pos++;
+          args.push(parseOr());
+        }
+      }
+      call = { kind: 'call', name, args };
     } else if (name === 'CAST') {
       const arg = parseOr();
       if (!isWord('AS')) unsupported();
