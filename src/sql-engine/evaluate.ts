@@ -3,6 +3,7 @@
 import { NotSupportedError } from '../errors';
 import type { DateTimeValue } from '../datetime';
 import { dateTimeFunction } from './datetime-functions';
+import { partFunction } from './datetime-parts';
 import { encodeNumber } from '../num-codec';
 import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
@@ -118,7 +119,8 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return result === null ? null : result !== expr.negated;
     }
     case 'call': {
-      const dated = dateTimeFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
+      let dated: SqlValue | undefined = dateTimeFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
+      if (dated === undefined) dated = partFunction(expr, ev);
       return dated !== undefined ? dated : callFunction(expr, ev);
     }
     case 'subquery': return resolved(expr.sub, row)[0] ?? null;

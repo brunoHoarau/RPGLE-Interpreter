@@ -311,6 +311,13 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         }
       }
       call = { kind: 'call', name, args };
+    } else if (name === 'EXTRACT') {
+      const unit = peek();
+      if (unit?.kind !== 'word') unsupported();
+      pos++;
+      if (!isWord('FROM')) unsupported();
+      pos++;
+      call = { kind: 'call', name, args: [{ kind: 'literal', value: (unit as { value: string }).value.toUpperCase() }, parseOr()] };
     } else if (name === 'CAST') {
       const arg = parseOr();
       if (!isWord('AS')) unsupported();
