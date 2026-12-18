@@ -1,5 +1,7 @@
 // SELECT : ORDER BY et FETCH FIRST n ROWS ONLY. Texte comparé dans l'ordre EBCDIC (tri *HEX de DB2 for i, comme les clés
 // de fichiers natifs) ; NULL considéré plus grand que toute valeur (dernier en ordre croissant).
+import { isDateTime } from '../datetime';
+import { compareDateTimes } from './datetime-value';
 import { NotSupportedError } from '../errors';
 import { ebcdicKey } from '../files/ebcdic';
 import { parseExpression } from './expression';
@@ -43,6 +45,7 @@ const valueOf = (row: any, column: string): any => {
 };
 
 export const compareValues = (a: any, b: any): number => {
+  if (isDateTime(a) || isDateTime(b)) return compareDateTimes(a, b);
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'number' || typeof b === 'number') {
     const [x, y] = [Number(a), Number(b)];
