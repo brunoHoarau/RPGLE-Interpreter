@@ -38,7 +38,7 @@ test('SQL : colonnes nommées DATE, USER ou CURRENT_xxx traitées comme des colo
   assert.deepEqual(out, ['1']);
 });
 
-test('SQL : colonne DATE dans SELECT et registres spéciaux toujours refusés', () => {
+test('SQL : colonne DATE dans SELECT et registres spéciaux hors date/heure refusés', () => {
   const ctx = datedContext();
   const out = run(`
     dcl-s d char(10);
@@ -46,11 +46,8 @@ test('SQL : colonne DATE dans SELECT et registres spéciaux toujours refusés', 
     dsply d;
   `, ctx);
   assert.deepEqual(out, ['2026-02-02']);
-  assert.throws(() => run(`exec sql update accounts set user = current_timestamp where id = 1;`, datedContext()), NOT_SUPPORTED);
   assert.throws(() => run(`exec sql update accounts set user = current user where id = 1;`, datedContext()), NOT_SUPPORTED);
   assert.throws(() => run(`exec sql update accounts set current_balance = current_balance(1) where id = 1;`, datedContext()), NOT_SUPPORTED);
-  assert.throws(() => run(`exec sql delete from accounts where current_date = '2026-01-01';`, datedContext()), NOT_SUPPORTED);
-  assert.throws(() => run(`exec sql delete from accounts where date(date) = '2026-01-01';`, datedContext()), NOT_SUPPORTED);
 });
 
 test('SELECT INTO : une colonne inconnue n\'affecte aucune variable', () => {

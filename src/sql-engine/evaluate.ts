@@ -1,6 +1,8 @@
 // Évaluateur d'expressions SQL (AST de expression.ts) : logique ternaire, fonctions scalaires Db2 for i.
 // Une valeur est une chaîne, un nombre, un booléen (prédicat) ou null (NULL / inconnu).
 import { NotSupportedError } from '../errors';
+import type { DateTimeValue } from '../datetime';
+import { dateTimeFunction } from './datetime-functions';
 import { encodeNumber } from '../num-codec';
 import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
@@ -16,7 +18,7 @@ import { mathFunction } from './math-functions';
 import { compareRows, rowIn } from './row-compare';
 import { decimalDivide } from './decimal';
 
-export type SqlValue = string | number | boolean | null;
+export type SqlValue = string | number | boolean | DateTimeValue | null;
 type Ev = (e: SqlExpr) => SqlValue;
 
 const isNull = (v: any): v is null | undefined => v === null || v === undefined;
@@ -115,7 +117,10 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       const result = and(ge, le);
       return result === null ? null : result !== expr.negated;
     }
-    case 'call': return callFunction(expr, ev);
+    case 'call': {
+      const dated = dateTimeFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
+      return dated !== undefined ? dated : callFunction(expr, ev);
+    }
     case 'subquery': return resolved(expr.sub, row)[0] ?? null;
     case 'exists': return resolved(expr.sub, row).length > 0;
     case 'quantified': return quantified(expr.op, expr.quant, ev(expr.left), resolved(expr.sub, row));
@@ -218,7 +223,7 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       // CHAR(n) fixe : n, blancs de bourrage compris (type posé par length.ts ou déduit de l'expression) ; nombre typé : octets
       arity(call, 1, 1);
       if (args[0] === null) return null;
-      const length = typeof args[0] === 'boolean' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
+      const length = typeof args[0] === 'boolean' || typeof args[0] === 'object' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
       if (length === undefined) throw new NotSupportedError('LENGTH sur une valeur de type inconnu');
       return length;
     }

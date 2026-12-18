@@ -175,7 +175,7 @@ export function planSelect(tables: { [name: string]: TableDefinition }, sql: str
   const aggregates = rawItems.map(c => parseAggregate(c));
   const items = rawItems.map((c, i) => aggregates[i]?.text ?? c.toUpperCase());
   // Ni * ni colonne ni agrégat : expression (fonctions, ||, calcul), évaluée ligne par ligne plus bas
-  const isExpression = items.map((item, i) => item !== '*' && (!/^\w+$/.test(item) || /^\d+$/.test(item)) && !aggregates[i]);
+  const isExpression = items.map((item, i) => item !== '*' && (!/^\w+$/.test(item) || /^\d+$/.test(item) || /^CURRENT_(DATE|TIME|TIMESTAMP)$/.test(item)) && !aggregates[i]);
   const targets = intoAt < 0 ? [] : parseIntoTargets(intoText);
   for (const target of targets) {
     // IBM remplit les sous-champs d'une DS entière : non simulé

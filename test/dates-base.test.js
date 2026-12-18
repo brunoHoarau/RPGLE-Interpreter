@@ -262,17 +262,6 @@ test('%CHAR(x : *ISO) donne le texte ISO', () => {
   assert.throws(() => run(`dcl-s n int(5); dsply %char(n : *iso);`), INCOMPATIBLE);
 });
 
-test('une variable hôte date dans EXEC SQL est refusée', () => {
-  assert.throws(() => run(`
-    dcl-s d date;
-    exec sql select date_creation into :d from customers where id = 1;
-  `, customersContext()), NOT_SUPPORTED);
-  assert.throws(() => run(`
-    dcl-s d date inz(D'2026-10-04');
-    exec sql update customers set city = 'X' where date_maj < :d;
-  `, customersContext()), NOT_SUPPORTED);
-});
-
 test('un littéral date dans EXEC SQL est refusé', () => {
   assert.throws(() => parse(`exec sql update customers set city = 'X' where d < D'2026-10-04';`), NOT_SUPPORTED);
 });

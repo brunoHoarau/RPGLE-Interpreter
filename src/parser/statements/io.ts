@@ -69,7 +69,6 @@ export function parseSQL(p: ParserState): ASTNode {
       if (DATETIME_LITERALS.has(token.type)) {
         throw unsupported('Un littéral date ou heure dans EXEC SQL', token);
       }
-      if (token.type === TokenType.COLON) refuseDateHostVariable(p, token);
       // `--` collé est un commentaire SQL, jamais deux signes moins
       if (token.type === TokenType.MINUS && previousToken?.type === TokenType.MINUS && token.column === previousToken.column + 1) {
         throw unsupported('Un commentaire SQL (--) dans EXEC SQL', token);
@@ -122,19 +121,4 @@ export function parseSQL(p: ParserState): ASTNode {
   p.expect(TokenType.SEMICOLON);
 
   return { type: 'SQL', sql };
-}
-
-// Variable hôte :nom ou :ds.champ déclarée DATE / TIME / TIMESTAMP
-export function refuseDateHostVariable(p: ParserState, colon: Token): void {
-  let i = p.pos;
-  let name = '';
-  while (p.tokens[i]?.type === TokenType.IDENTIFIER || p.isTypeTokenAt(i)) {
-    name += p.tokens[i].value;
-    if (p.tokens[i + 1]?.type !== TokenType.DOT) break;
-    name += '.';
-    i += 2;
-  }
-  if (name && p.dateTimeNames.has(name.toLowerCase())) {
-    throw unsupported(`Variable hôte :${name} de type date/heure dans EXEC SQL`, colon);
-  }
 }

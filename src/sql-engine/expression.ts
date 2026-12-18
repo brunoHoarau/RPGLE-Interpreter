@@ -2,7 +2,7 @@
 // Précédence (du plus prioritaire) : primaire, signe unaire, * /, + - ||, comparaisons et prédicats, NOT, AND, OR.
 import { NotSupportedError } from '../errors';
 import type { DataTypeNode } from '../types';
-import { isReservedSqlWord } from './reserved';
+import { currentRegister, isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
 import { parseTargetType } from './cast-type';
 import { tokenize } from './expression-tokens';
@@ -363,6 +363,11 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         return { kind: 'exists', sub: takeSubquery() };
       }
       if (tokens[pos + 1]?.kind === 'lparen') return parseCall(name);
+      const register = currentRegister(name, (tokens[pos + 1] as { value?: string } | undefined)?.value, columns);
+      if (register) {
+        pos += register.words;
+        return { kind: 'call', name: register.name, args: [] };
+      }
       if (name === 'CASE') return parseCase();
       // CASE, CAST, CURRENT DATE, SELECT... : constructions hors périmètre
       if (isReservedSqlWord(name, columns)) unsupported();
@@ -377,20 +382,4 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   return expr;
 }
 
-// Sous-expressions directes d'un nœud (pour parcourir l'arbre)
-export function childrenOf(e: SqlExpr): SqlExpr[] {
-  switch (e.kind) {
-    case 'unary': case 'not': case 'isNull': case 'truthTest': return [e.operand];
-    case 'binary': case 'distinct': return [e.left, e.right];
-    case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
-    case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
-    case 'in': return [e.operand, ...e.list];
-    case 'row': return e.items;
-    case 'rowCompare': return [...e.left, ...e.right];
-    case 'rowIn': return [...e.items, ...e.rows.flat()];
-    case 'quantified': return [e.left];
-    case 'between': return [e.operand, e.low, e.high];
-    case 'case': return [...(e.operand ? [e.operand] : []), ...e.whens.flatMap(w => [w.when, w.then]), ...(e.else ? [e.else] : [])];
-    default: return [];
-  }
-}
+export { childrenOf } from './expression-children';

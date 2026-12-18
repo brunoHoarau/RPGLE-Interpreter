@@ -3,7 +3,7 @@ import { splitQualified } from '../qualified';
 import { executeSqlTransaction } from './commitment';
 import { describeType, describeValue, isDataStructure } from '../datatypes';
 import { assignDataStructure } from './ds-assign';
-import { isDateTime, isDateTimeType, isDuration } from '../datetime';
+import { isDateTime, isDuration } from '../datetime';
 import { displayText } from '../datefmt';
 import { declaredType } from './calls';
 import { NotSupportedError, incompatibleTypes } from '../errors';
@@ -121,13 +121,8 @@ export function executeSQL(s: InterpreterState, node: any): void {
     s.runtime.addOutput('[SQL] Succès - 0 ligne(s) traitée(s)');
     return;
   }
-  // Variables hôtes date/heure : les dates en SQL font l'objet d'un incrément à venir
   for (const [, name] of sql.matchAll(/:([A-Za-z_$#@][\w$#@]*(?:\.[\w$#@]+)?)/g)) {
     if (s.runtime.isArray(name.split('.')[0])) throw s.runtime.wholeArray(name);
-    const type = s.runtime.getType(name);
-    if (type && isDateTimeType(type.typeName)) {
-      throw new Error(`Variable hôte :${name} de type ${type.typeName.toUpperCase()} dans EXEC SQL : pas encore supporté par l'interpréteur`);
-    }
   }
   const result = s.runtime.executeSQL(node.sql);
 
