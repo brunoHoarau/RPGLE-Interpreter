@@ -1,4 +1,5 @@
 // Expressions de valeur (VALUES, SET) compilées en fonctions.
+import { isDateTime } from '../datetime';
 import { NotSupportedError } from '../errors';
 import { evaluateExpression } from './evaluate';
 import { childrenOf, parseExpression } from './expression';
@@ -28,6 +29,7 @@ export function compileValue(text: string, columns: Set<string> | null, table?: 
     const value = evaluateExpression(expr, row, hostVars);
     // Un prédicat (comparaison, LIKE...) n'est pas une valeur de colonne
     if (typeof value === 'boolean') throw new NotSupportedError(`Prédicat dans une expression de valeur '${text.trim()}'`);
-    return value;
+    // Une colonne garde le texte *ISO d'une valeur date/heure (comme tables.json)
+    return isDateTime(value) ? String(value) : value;
   };
 }

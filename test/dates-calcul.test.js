@@ -37,10 +37,6 @@ test('une date utilisée comme condition est refusée', () => {
   assert.throws(() => run(`${DT} dou d; dsply 'x'; enddo;`), INCOMPATIBLE);
 });
 
-test('une variable hôte date dans EXEC SQL est refusée dès l\'analyse', () => {
-  assert.throws(() => parse(`dcl-s d date; if 1 = 2; exec sql update customers set city = 'X' where date_maj < :d; endif;`), NOT_SUPPORTED);
-});
-
 test('%CHAR accepte au plus 2 arguments', () => {
   assert.throws(() => parse(`dcl-s d date; dsply %char(d : *iso : 1);`), /%CHAR accepte au plus 2 arguments/);
 });

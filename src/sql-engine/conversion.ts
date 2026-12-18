@@ -1,6 +1,9 @@
 // Conversions CAST, INTEGER, SMALLINT, BIGINT, DEC, DOUBLE, FLOAT, DIGITS, CHAR, VARCHAR (réf. Db2 for i SQL : CAST specification,
 // assignations numériques, DIGITS, CHAR). Nombre exact vers entier ou décimal : partie fractionnaire tronquée, perte d'un chiffre entier = -802.
 // Ce qui n'est pas documenté (CAST d'un nombre en CHAR, flottant en CHAR, troncature de caractères non blancs, chaîne de plus de 15 chiffres) est refusé.
+import { isDateTime } from '../datetime';
+import { TimestampDuration } from './datetime-arithmetic';
+import { charOfDateTime } from './datetime-format';
 import { NotSupportedError } from '../errors';
 import { roundTo } from './decimal';
 import { conversionType, numberCharLength, typeOf, type SqlType } from './expr-type';
@@ -38,7 +41,8 @@ function toNumeric(v: Exclude<SqlValue, null>, target: Extract<SqlType, { kind: 
   return r;
 }
 
-function toChar(v: Exclude<SqlValue, null>, target: Extract<SqlType, { kind: 'char' }>): string {
+function toChar(value: Exclude<SqlValue, null>, target: Extract<SqlType, { kind: 'char' }>): string {
+  const v = isDateTime(value) ? charOfDateTime(value) : value;
   if (typeof v !== 'string') throw new NotSupportedError('CAST d\'un nombre en CHAR ou VARCHAR (utiliser la fonction CHAR)');
   if (v.length > target.n && v.slice(target.n).trim() !== '') throw new NotSupportedError('CAST avec troncature de caractères non blancs (avertissement Db2 non simulé)');
   return target.varying ? v.slice(0, target.n) : v.slice(0, target.n).padEnd(target.n);
@@ -61,8 +65,13 @@ function numberToChar(v: number, t: SqlType | undefined): string {
   return (t.kind === 'dec' ? v.toFixed(t.s) : String(v)).padEnd(n);
 }
 
-export function conversionFunction(call: CallExpr, args: SqlValue[], arity: (min: number, max: number) => void): SqlValue {
+export function conversionFunction(call: CallExpr, values: SqlValue[], arity: (min: number, max: number) => void): SqlValue {
   const name = call.name;
+  const args = values.map(v => (v instanceof TimestampDuration ? String(v) : v));   // durée d'horodatage : son texte
+  if ((name === 'CHAR' || name === 'VARCHAR') && isDateTime(args[0])) {
+    arity(1, 2);
+    return charOfDateTime(args[0], args[1]);
+  }
   if (name === 'CHAR' || name === 'VARCHAR') {
     if (call.args.length > 1) throw new NotSupportedError(`Fonction SQL ${name} avec longueur ou caractère décimal`);
     arity(1, 1);

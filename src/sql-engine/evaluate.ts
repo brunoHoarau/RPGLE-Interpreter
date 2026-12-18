@@ -1,6 +1,12 @@
 // Évaluateur d'expressions SQL (AST de expression.ts) : logique ternaire, fonctions scalaires Db2 for i.
 // Une valeur est une chaîne, un nombre, un booléen (prédicat) ou null (NULL / inconnu).
 import { NotSupportedError } from '../errors';
+import type { DateTimeValue } from '../datetime';
+import { toDateTime } from './datetime-value';
+import { dateFunction } from './datetime-functions';
+import { isTemporal, temporalArithmetic } from './datetime-arithmetic';
+import { LabeledDuration } from './datetime-arithmetic';
+import type { TimestampDuration } from './datetime-arithmetic';
 import { encodeNumber } from '../num-codec';
 import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
@@ -16,7 +22,7 @@ import { mathFunction } from './math-functions';
 import { compareRows, rowIn } from './row-compare';
 import { decimalDivide } from './decimal';
 
-export type SqlValue = string | number | boolean | null;
+export type SqlValue = string | number | boolean | DateTimeValue | TimestampDuration | null;
 type Ev = (e: SqlExpr) => SqlValue;
 
 const isNull = (v: any): v is null | undefined => v === null || v === undefined;
@@ -62,7 +68,8 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     case 'column': {
       const key = Object.keys(row).find(k => k.toUpperCase() === expr.name);
       const v = key === undefined ? null : row[key];
-      return v === undefined ? null : v;
+      if (v === undefined || v === null) return null;
+      return expr.dateKind && typeof v === 'string' ? toDateTime(expr.dateKind, v) : v;
     }
     case 'host': return getHostVariable(expr.name, hostVars);
     case 'unary': {
@@ -103,6 +110,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       }
       return found ? !expr.negated : unknown ? null : expr.negated;
     }
+    case 'labeled': throw new NotSupportedError('Durée étiquetée en dehors d\'une addition ou d\'une soustraction');
     case 'row': throw new NotSupportedError('Valeur de ligne en dehors d\'une comparaison ou d\'un IN');
     case 'rowCompare': return compareRows(expr.op, expr.left.map(ev), expr.right.map(ev));
     case 'rowIn': return rowIn(expr.items.map(ev), expr.sub ? resolved(expr.sub, row) as any : expr.rows.map(r => r.map(ev)), expr.negated);
@@ -115,7 +123,10 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       const result = and(ge, le);
       return result === null ? null : result !== expr.negated;
     }
-    case 'call': return callFunction(expr, ev);
+    case 'call': {
+      const dated = dateFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
+      return dated !== undefined ? dated : callFunction(expr, ev);
+    }
     case 'subquery': return resolved(expr.sub, row)[0] ?? null;
     case 'exists': return resolved(expr.sub, row).length > 0;
     case 'quantified': return quantified(expr.op, expr.quant, ev(expr.left), resolved(expr.sub, row));
@@ -161,8 +172,14 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
     const right = truth(ev(rightExpr));
     return op === 'and' ? and(left, right) : or(left, right);
   }
-  const left = ev(leftExpr);
-  const right = ev(rightExpr);
+  // Durée étiquetée (2 MONTHS) : seulement opérande d'un + ou -
+  const operand = (e: SqlExpr): SqlValue | LabeledDuration => {
+    if (e.kind !== 'labeled') return ev(e);
+    const amount = numeric(ev(e.operand));
+    return amount === null ? null : new LabeledDuration(e.unit, amount);
+  };
+  const left: any = operand(leftExpr);
+  const right: any = operand(rightExpr);
   if (op === '||') {
     const a = text(left, 'Concaténation');
     const b = text(right, 'Concaténation');
@@ -171,6 +188,7 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (['=', '<>', '!=', '<', '>', '<=', '>='].includes(op)) {
     return isNull(left) || isNull(right) ? null : compare(left, op, right);
   }
+  if (isTemporal(left) || isTemporal(right)) return temporalArithmetic(op, left, right);
   const a = numeric(left);
   const b = numeric(right);
   if (a === null || b === null) return null;
@@ -218,7 +236,7 @@ function callFunction(call: CallExpr, ev: Ev): SqlValue {
       // CHAR(n) fixe : n, blancs de bourrage compris (type posé par length.ts ou déduit de l'expression) ; nombre typé : octets
       arity(call, 1, 1);
       if (args[0] === null) return null;
-      const length = typeof args[0] === 'boolean' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
+      const length = typeof args[0] === 'boolean' || typeof args[0] === 'object' ? undefined : lengthOf(args[0], typeOf(call.args[0]));
       if (length === undefined) throw new NotSupportedError('LENGTH sur une valeur de type inconnu');
       return length;
     }

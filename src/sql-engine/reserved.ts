@@ -11,3 +11,9 @@ export const ALWAYS_RESERVED_SQL_WORDS = new Set(['CURRENT', 'CASE', 'CAST', 'SE
 export const isReservedSqlWord = (upper: string, columns?: Set<string> | null) =>
   (RESERVED_SQL_WORDS.has(upper) || upper.startsWith('CURRENT_'))
   && (ALWAYS_RESERVED_SQL_WORDS.has(upper) || !columns?.has(upper));
+
+// CURRENT DATE|TIME|TIMESTAMP (deux mots) ou CURRENT_DATE|TIME|TIMESTAMP : registre d'horloge, rendu comme appel CURRENT_xxx
+export function currentRegister(name: string, next: string | undefined, columns?: Set<string> | null): { name: string; words: number } | undefined {
+  const kind = name === 'CURRENT' ? next?.toUpperCase() : name.startsWith('CURRENT_') && !columns?.has(name) ? name.slice(8) : undefined;
+  return kind === 'DATE' || kind === 'TIME' || kind === 'TIMESTAMP' ? { name: `CURRENT_${kind}`, words: name === 'CURRENT' ? 2 : 1 } : undefined;
+}

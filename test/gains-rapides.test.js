@@ -288,13 +288,6 @@ test('champ de DS non qualifiée nommé comme un type avec +=', () => {
   `), ['3']);
 });
 
-test('variable hôte de type date refusée dans exec sql', () => {
-  assert.throws(() => parse(`
-    dcl-s date date;
-    exec sql select name into :n from customers where id = :date;
-  `), NOT_SUPPORTED);
-});
-
 // --- %EDITC ---
 
 function editc(decl, value, code) {

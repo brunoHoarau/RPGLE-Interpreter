@@ -14,6 +14,7 @@ export interface HostVariables {
   get(name: string): any;
   set(name: string, value: any): void;
   type?(name: string): DataTypeNode | undefined;   // Type déclaré (un VARCHAR garde ses blancs de fin)
+  now?(): Date;                                      // Horloge de l'interpréteur (CURRENT DATE...)
   fields?(name: string): string[] | undefined;      // Sous-zones d'une structure de données, dans l'ordre (undefined si ce n'est pas une DS)
 }
 

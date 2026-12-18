@@ -1,4 +1,6 @@
 // Comparaisons SQL et motifs LIKE, sur des valeurs non NULL.
+import { isDateTime } from '../datetime';
+import { compareDateTimes } from './datetime-value';
 import { SqlError } from './types';
 
 // Motif LIKE : % = suite quelconque, _ = un caractère ; ESCAPE rend le caractère suivant littéral
@@ -25,6 +27,7 @@ export function likeMatches(value: string, pattern: string, escape?: string): bo
 export function compare(left: any, op: string, right: any): boolean {
   if (left === null || left === undefined || right === null || right === undefined) return false;
 
+  if (isDateTime(left) || isDateTime(right)) return orderTest(op, compareDateTimes(left, right), 0);
   let a: any = left;
   let b: any = right;
   const asNumber = (v: any) => (typeof v === 'number' ? v : String(v).trim() === '' ? NaN : Number(v));
@@ -41,6 +44,10 @@ export function compare(left: any, op: string, right: any): boolean {
     b = String(b).trimEnd();
   }
 
+  return orderTest(op, a, b);
+}
+
+function orderTest(op: string, a: any, b: any): boolean {
   switch (op) {
     case '=': return a === b;
     case '<>': case '!=': return a !== b;

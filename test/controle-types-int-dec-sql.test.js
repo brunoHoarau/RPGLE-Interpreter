@@ -33,7 +33,7 @@ test('%INT / %DEC : 15 chiffres significatifs au plus', () => {
 });
 
 test('SQL : CURRENT_xxx et mots réservés refusés (pas de colonne inconnue)', () => {
-  for (const expr of ['current_timestamp', 'current_date', 'current_time', 'current_user', 'current_server', 'current date', 'user', 'session_user']) {
+  for (const expr of ['current_user', 'current_server', 'current user', 'user', 'session_user']) {
     assert.throws(() => run(`exec sql update customers set city = ${expr} where id = 1; dsply 'x';`, customersContext()), NOT_SUPPORTED, expr);
   }
   assert.throws(() => run(`exec sql insert into customers (id, name) values (9, current_user); dsply 'x';`, customersContext()), NOT_SUPPORTED);

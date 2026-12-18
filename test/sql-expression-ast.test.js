@@ -76,7 +76,7 @@ test('sous-requêtes : texte conservé, non évalué', () => {
 });
 
 test('constructions non supportées refusées explicitement', () => {
-  assert.throws(() => parseExpression('current date'), /pas encore supporté/);
+  assert.throws(() => parseExpression('current user'), /pas encore supporté/);
   assert.throws(() => parseExpression('a +'), /près de fin/);
   assert.throws(() => parseExpression('a b'), /près de 'b'/);
   assert.throws(() => parseExpression("'abc"), /non terminée/);

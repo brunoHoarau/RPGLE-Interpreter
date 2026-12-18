@@ -2,7 +2,10 @@
 // Précédence (du plus prioritaire) : primaire, signe unaire, * /, + - ||, comparaisons et prédicats, NOT, AND, OR.
 import { NotSupportedError } from '../errors';
 import type { DataTypeNode } from '../types';
-import { isReservedSqlWord } from './reserved';
+import type { DateTimeKind } from '../datetime';
+import { durationUnit } from './datetime-arithmetic';
+import type { DurationUnit } from './datetime-arithmetic';
+import { currentRegister, isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
 import { parseTargetType } from './cast-type';
 import { tokenize } from './expression-tokens';
@@ -10,7 +13,7 @@ import type { Token } from './expression-tokens';
 
 export type SqlExpr =
   | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
-  | { kind: 'column'; name: string; sqlType?: SqlType }
+  | { kind: 'column'; name: string; sqlType?: SqlType; dateKind?: DateTimeKind }   // dateKind : colonne DATE/TIME/TIMESTAMP, lue comme valeur date/heure
   | { kind: 'host'; name: string; sqlType?: SqlType }   // sqlType : type posé avant l'évaluation (length.ts)
   | { kind: 'unary'; op: '+' | '-'; operand: SqlExpr }
   | { kind: 'binary'; op: string; left: SqlExpr; right: SqlExpr }   // + - * / || = <> != < > <= >= and or
@@ -18,6 +21,7 @@ export type SqlExpr =
   | CallExpr
   | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
   | { kind: 'truthTest'; operand: SqlExpr; value: boolean; negated: boolean }   // IS [NOT] TRUE|FALSE (ON|OFF) : jamais inconnu, NULL compte comme « ni vrai ni faux »
+  | { kind: 'labeled'; operand: SqlExpr; unit: DurationUnit }   // durée étiquetée : 2 MONTHS, seulement à droite ou à gauche d'un + ou -
   | { kind: 'row'; items: SqlExpr[] }   // valeur de ligne (a, b) : seulement comme opérande d'un prédicat (rowCompare, rowIn)
   | { kind: 'rowCompare'; op: string; left: SqlExpr[]; right: SqlExpr[] }
   | { kind: 'rowIn'; items: SqlExpr[]; rows: SqlExpr[][]; negated: boolean; sub?: Subquery }   // rows vide quand sub est présent
@@ -187,11 +191,8 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       pos++;
       if (isSelectAhead()) return { kind: 'rowIn', items, rows: [], negated, sub: { ...takeSubquery(), wide: true } };
       expect('lparen');
-      const rows: SqlExpr[][] = [];
-      do {
-        if (rows.length) pos++;
-        rows.push(takeRow());
-      } while (peek()?.kind === 'comma');
+      const rows: SqlExpr[][] = [takeRow()];
+      while (peek()?.kind === 'comma' && ++pos) rows.push(takeRow());
       expect('rparen');
       return { kind: 'rowIn', items, rows, negated };
     }
@@ -203,11 +204,16 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     return unsupported();
   }
 
+  const labeled = (operand: SqlExpr): SqlExpr => {   // opérande suivi d'une unité de durée (2 MONTHS)
+    const unit = peek()?.kind === 'word' ? durationUnit((peek() as { value: string }).value) : undefined;
+    return unit ? (pos++, { kind: 'labeled', operand, unit }) : operand;
+  };
+
   function parseAdditive(): SqlExpr {
-    let left = parseMultiplicative();
+    let left = labeled(parseMultiplicative());
     while (isOp('+') || isOp('-') || isOp('||')) {
       const op = takeOp();
-      left = { kind: 'binary', op, left, right: parseMultiplicative() };
+      left = { kind: 'binary', op, left, right: labeled(parseMultiplicative()) };
     }
     return left;
   }
@@ -311,6 +317,13 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         }
       }
       call = { kind: 'call', name, args };
+    } else if (name === 'EXTRACT') {
+      const unit = peek();
+      if (unit?.kind !== 'word') unsupported();
+      pos++;
+      if (!isWord('FROM')) unsupported();
+      pos++;
+      call = { kind: 'call', name, args: [{ kind: 'literal', value: (unit as { value: string }).value.toUpperCase() }, parseOr()] };
     } else if (name === 'CAST') {
       const arg = parseOr();
       if (!isWord('AS')) unsupported();
@@ -363,6 +376,11 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
         return { kind: 'exists', sub: takeSubquery() };
       }
       if (tokens[pos + 1]?.kind === 'lparen') return parseCall(name);
+      const register = currentRegister(name, (tokens[pos + 1] as { value?: string } | undefined)?.value, columns);
+      if (register) {
+        pos += register.words;
+        return { kind: 'call', name: register.name, args: [] };
+      }
       if (name === 'CASE') return parseCase();
       // CASE, CAST, CURRENT DATE, SELECT... : constructions hors périmètre
       if (isReservedSqlWord(name, columns)) unsupported();
@@ -377,20 +395,4 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   return expr;
 }
 
-// Sous-expressions directes d'un nœud (pour parcourir l'arbre)
-export function childrenOf(e: SqlExpr): SqlExpr[] {
-  switch (e.kind) {
-    case 'unary': case 'not': case 'isNull': case 'truthTest': return [e.operand];
-    case 'binary': case 'distinct': return [e.left, e.right];
-    case 'call': return e.trimChar ? [...e.args, e.trimChar] : e.args;
-    case 'like': return e.escape ? [e.operand, e.pattern, e.escape] : [e.operand, e.pattern];
-    case 'in': return [e.operand, ...e.list];
-    case 'row': return e.items;
-    case 'rowCompare': return [...e.left, ...e.right];
-    case 'rowIn': return [...e.items, ...e.rows.flat()];
-    case 'quantified': return [e.left];
-    case 'between': return [e.operand, e.low, e.high];
-    case 'case': return [...(e.operand ? [e.operand] : []), ...e.whens.flatMap(w => [w.when, w.then]), ...(e.else ? [e.else] : [])];
-    default: return [];
-  }
-}
+export { childrenOf } from './expression-children';
