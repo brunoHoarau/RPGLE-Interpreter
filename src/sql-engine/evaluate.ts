@@ -2,8 +2,11 @@
 // Une valeur est une chaîne, un nombre, un booléen (prédicat) ou null (NULL / inconnu).
 import { NotSupportedError } from '../errors';
 import type { DateTimeValue } from '../datetime';
-import { dateTimeFunction } from './datetime-functions';
-import { partFunction } from './datetime-parts';
+import { toDateTime } from './datetime-value';
+import { dateFunction } from './datetime-functions';
+import { isTemporal, temporalArithmetic } from './datetime-arithmetic';
+import { LabeledDuration } from './datetime-arithmetic';
+import type { TimestampDuration } from './datetime-arithmetic';
 import { encodeNumber } from '../num-codec';
 import type { SqlExpr, CallExpr, Subquery } from './expression';
 import { getHostVariable } from './support';
@@ -19,7 +22,7 @@ import { mathFunction } from './math-functions';
 import { compareRows, rowIn } from './row-compare';
 import { decimalDivide } from './decimal';
 
-export type SqlValue = string | number | boolean | DateTimeValue | null;
+export type SqlValue = string | number | boolean | DateTimeValue | TimestampDuration | null;
 type Ev = (e: SqlExpr) => SqlValue;
 
 const isNull = (v: any): v is null | undefined => v === null || v === undefined;
@@ -65,7 +68,8 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
     case 'column': {
       const key = Object.keys(row).find(k => k.toUpperCase() === expr.name);
       const v = key === undefined ? null : row[key];
-      return v === undefined ? null : v;
+      if (v === undefined || v === null) return null;
+      return expr.dateKind && typeof v === 'string' ? toDateTime(expr.dateKind, v) : v;
     }
     case 'host': return getHostVariable(expr.name, hostVars);
     case 'unary': {
@@ -106,6 +110,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       }
       return found ? !expr.negated : unknown ? null : expr.negated;
     }
+    case 'labeled': throw new NotSupportedError('Durée étiquetée en dehors d\'une addition ou d\'une soustraction');
     case 'row': throw new NotSupportedError('Valeur de ligne en dehors d\'une comparaison ou d\'un IN');
     case 'rowCompare': return compareRows(expr.op, expr.left.map(ev), expr.right.map(ev));
     case 'rowIn': return rowIn(expr.items.map(ev), expr.sub ? resolved(expr.sub, row) as any : expr.rows.map(r => r.map(ev)), expr.negated);
@@ -119,8 +124,7 @@ export function evaluateExpression(expr: SqlExpr, row: any, hostVars: HostVariab
       return result === null ? null : result !== expr.negated;
     }
     case 'call': {
-      let dated: SqlValue | undefined = dateTimeFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
-      if (dated === undefined) dated = partFunction(expr, ev);
+      const dated = dateFunction(expr, ev, hostVars);   // null : NULL en argument ; undefined : autre fonction
       return dated !== undefined ? dated : callFunction(expr, ev);
     }
     case 'subquery': return resolved(expr.sub, row)[0] ?? null;
@@ -168,8 +172,14 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
     const right = truth(ev(rightExpr));
     return op === 'and' ? and(left, right) : or(left, right);
   }
-  const left = ev(leftExpr);
-  const right = ev(rightExpr);
+  // Durée étiquetée (2 MONTHS) : seulement opérande d'un + ou -
+  const operand = (e: SqlExpr): SqlValue | LabeledDuration => {
+    if (e.kind !== 'labeled') return ev(e);
+    const amount = numeric(ev(e.operand));
+    return amount === null ? null : new LabeledDuration(e.unit, amount);
+  };
+  const left: any = operand(leftExpr);
+  const right: any = operand(rightExpr);
   if (op === '||') {
     const a = text(left, 'Concaténation');
     const b = text(right, 'Concaténation');
@@ -178,6 +188,7 @@ function binary(op: string, leftExpr: SqlExpr, rightExpr: SqlExpr, ev: Ev): SqlV
   if (['=', '<>', '!=', '<', '>', '<=', '>='].includes(op)) {
     return isNull(left) || isNull(right) ? null : compare(left, op, right);
   }
+  if (isTemporal(left) || isTemporal(right)) return temporalArithmetic(op, left, right);
   const a = numeric(left);
   const b = numeric(right);
   if (a === null || b === null) return null;

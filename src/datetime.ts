@@ -10,7 +10,7 @@ export function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
 }
 
-function daysInMonth(year: number, month: number): number {
+export function daysInMonth(year: number, month: number): number {
   return [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
 }
 
@@ -200,7 +200,7 @@ const MICROS_PER_UNIT: { [unit: string]: bigint } = {
 };
 
 // Mois et années ; jour inexistant dans le mois d'arrivée : dernier jour du mois
-function addToDate(date: RpgDate, unit: DurationUnit, amount: number): RpgDate | undefined {
+export function addToDate(date: RpgDate, unit: DurationUnit, amount: number): RpgDate | undefined {
   if (unit === 'days') return dateFromDayNumber(dayNumber(date) + amount);
   const months = date.year * 12 + (date.month - 1) + (unit === 'years' ? amount * 12 : amount);
   const year = Math.floor(months / 12);

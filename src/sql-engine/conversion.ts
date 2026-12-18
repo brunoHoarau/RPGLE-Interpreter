@@ -1,6 +1,7 @@
 // Conversions CAST, INTEGER, SMALLINT, BIGINT, DEC, DOUBLE, FLOAT, DIGITS, CHAR, VARCHAR (réf. Db2 for i SQL : CAST specification,
 // assignations numériques, DIGITS, CHAR). Nombre exact vers entier ou décimal : partie fractionnaire tronquée, perte d'un chiffre entier = -802.
 // Ce qui n'est pas documenté (CAST d'un nombre en CHAR, flottant en CHAR, troncature de caractères non blancs, chaîne de plus de 15 chiffres) est refusé.
+import { TimestampDuration } from './datetime-arithmetic';
 import { NotSupportedError } from '../errors';
 import { roundTo } from './decimal';
 import { conversionType, numberCharLength, typeOf, type SqlType } from './expr-type';
@@ -61,8 +62,9 @@ function numberToChar(v: number, t: SqlType | undefined): string {
   return (t.kind === 'dec' ? v.toFixed(t.s) : String(v)).padEnd(n);
 }
 
-export function conversionFunction(call: CallExpr, args: SqlValue[], arity: (min: number, max: number) => void): SqlValue {
+export function conversionFunction(call: CallExpr, values: SqlValue[], arity: (min: number, max: number) => void): SqlValue {
   const name = call.name;
+  const args = values.map(v => (v instanceof TimestampDuration ? String(v) : v));   // durée d'horodatage : son texte
   if (name === 'CHAR' || name === 'VARCHAR') {
     if (call.args.length > 1) throw new NotSupportedError(`Fonction SQL ${name} avec longueur ou caractère décimal`);
     arity(1, 1);

@@ -4,6 +4,7 @@ import { NotSupportedError } from '../errors';
 import { RpgDate, RpgTimestamp, dateFromDayNumber, dayNumber, isLeapYear } from '../datetime';
 import type { DateTimeValue } from '../datetime';
 import type { CallExpr, SqlExpr } from './expression';
+import { TimestampDuration } from './datetime-arithmetic';
 import { toDateTime } from './datetime-value';
 import { SqlError } from './types';
 
@@ -85,6 +86,21 @@ function extract(unit: string, raw: unknown): number {
   }
 }
 
+// YEAR(durée de date aaaammjj), HOUR(durée d'heure hhmmss)... et durées d'horodatage ; le signe de la durée est conservé
+function durationPart(name: string, duration: number | TimestampDuration): number {
+  if (duration instanceof TimestampDuration) {
+    const parts: { [fn: string]: number } = { YEAR: duration.years, MONTH: duration.months, DAY: duration.days, DAYOFMONTH: duration.days,
+      HOUR: duration.hours, MINUTE: duration.minutes, SECOND: duration.seconds, MICROSECOND: duration.micros };
+    if (!(name in parts)) throw new NotSupportedError(`${name} d'une durée d'horodatage`);
+    return (duration.negative ? -1 : 1) * parts[name] || 0;
+  }
+  const n = Math.floor(Math.abs(duration));
+  const parts: { [fn: string]: number } = { YEAR: Math.floor(n / 10000), MONTH: Math.floor(n / 100) % 100, DAY: n % 100, DAYOFMONTH: n % 100,
+    HOUR: Math.floor(n / 10000), MINUTE: Math.floor(n / 100) % 100, SECOND: n % 100 };
+  if (!(name in parts)) throw new NotSupportedError(`${name} d'un nombre (durée)`);
+  return (duration < 0 ? -1 : 1) * parts[name] || 0;
+}
+
 const WEEKDAYS = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
 
 function nextDay(value: DateTimeValue, name: unknown): DateTimeValue {
@@ -117,7 +133,7 @@ export function partFunction(call: CallExpr, ev: (e: SqlExpr) => any): string | 
   if (call.args.length !== expected) throw new SqlError(`Nombre d'arguments invalide pour ${name}`, -170, '42605');
   const args = call.args.map(ev);
   if (args.includes(null)) return null;
-  if (args.some(a => typeof a === 'number')) throw new NotSupportedError(`${name} sur un nombre (durée)`);
+  if (args[0] instanceof TimestampDuration || typeof args[0] === 'number') return durationPart(name, args[0]);
   if (name === 'EXTRACT') return extract(args[0] as string, args[1]);
   if (name === 'LAST_DAY') return lastDay(toDateTime(args[0] instanceof RpgTimestamp || (typeof args[0] === 'string' && args[0].trim().length > 10) ? 'timestamp' : 'date', args[0]));
   if (name === 'NEXT_DAY') return nextDay(toDateTime(args[0] instanceof RpgTimestamp || (typeof args[0] === 'string' && args[0].trim().length > 10) ? 'timestamp' : 'date', args[0]), args[1]);

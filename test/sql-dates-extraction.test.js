@@ -79,12 +79,13 @@ test('EXTRACT : parties d\'heure', () => {
   assert.equal(val('extract(hour from d)'), '0');
 });
 
-test('un argument NULL donne NULL ; une chaîne invalide donne -180 ; un nombre est refusé', () => {
+test('un argument NULL donne NULL ; une chaîne invalide donne -180 ; un nombre est une durée', () => {
   const out = run(`dcl-s r int(10) inz(7); dcl-s i int(5);
     exec sql select year(null) into :r :i from evt where id = 1; dsply i; dsply r;`, context());
   assert.deepEqual(out, ['-1', '7']);
   assert.equal(one("year('2024-13-45')", 'dcl-s r int(10) inz(7);')[1], '-180');
-  assert.throws(() => one('year(20240315)'), /pas encore support/);
+  assert.equal(val('year(20240315)'), '2024');   // durée de date aaaammjj
+  assert.throws(() => one('dayofweek(20240315)'), /pas encore support/);
 });
 
 test('une heure n\'a pas de date : YEAR(heure) est refusé (SQLCOD -401)', () => {

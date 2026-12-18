@@ -3,6 +3,9 @@ import { RpgDate, RpgTime, RpgTimestamp } from '../datetime';
 import type { DateTimeKind, DateTimeValue } from '../datetime';
 import type { CallExpr, SqlExpr } from './expression';
 import { currentValue, toDateTime } from './datetime-value';
+import { diffFunction } from './datetime-diff';
+import type { SqlValue } from './evaluate';
+import { partFunction } from './datetime-parts';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 
@@ -35,4 +38,12 @@ export function dateTimeFunction(call: CallExpr, ev: (e: SqlExpr) => any, hostVa
   // TIMESTAMP(précision) : seule la précision 6 est représentée
   if (call.args[1].kind === 'literal' && typeof second === 'number') return toDateTime('timestamp', first);
   return new RpgTimestamp(toDateTime('date', first) as RpgDate, toDateTime('time', second) as RpgTime, 0);
+}
+
+// Toutes les fonctions date/heure ; undefined : autre fonction
+export function dateFunction(call: CallExpr, ev: (e: SqlExpr) => any, hostVars: HostVariables): SqlValue | undefined {
+  const value = dateTimeFunction(call, ev, hostVars);
+  if (value !== undefined) return value;
+  const part = partFunction(call, ev);
+  return part !== undefined ? part : diffFunction(call, ev);
 }

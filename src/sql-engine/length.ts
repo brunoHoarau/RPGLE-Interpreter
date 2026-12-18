@@ -6,6 +6,7 @@ import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import type { HostVariables } from './types';
 import { isCodableNumeric } from '../num-codec';
+import { isDateTimeType } from '../datetime';
 import { declaredType } from './expr-type';
 
 export function annotateLengths(expr: SqlExpr, table: TableDefinition | undefined, hostVars: HostVariables): void {
@@ -15,7 +16,11 @@ export function annotateLengths(expr: SqlExpr, table: TableDefinition | undefine
     if (isCodableNumeric(type)) expr.hexType = type;
   }
   // Type SQL des feuilles (colonne de la table, variable hôte) : règles de l'arithmétique entière (expr-type.ts)
-  if (expr.kind === 'column') expr.sqlType = declaredType(parseFieldType(table?.columns.find(c => c.name.toUpperCase() === expr.name)?.type ?? ''));
+  if (expr.kind === 'column') {
+    const field = parseFieldType(table?.columns.find(c => c.name.toUpperCase() === expr.name)?.type ?? '');
+    expr.sqlType = declaredType(field);
+    expr.dateKind = field && isDateTimeType(field.typeName) ? field.typeName : undefined;
+  }
   else if (expr.kind === 'host') expr.sqlType = declaredType(hostVars.type?.(expr.name));
   childrenOf(expr).forEach(child => annotateLengths(child, table, hostVars));
 }
