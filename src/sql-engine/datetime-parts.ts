@@ -8,24 +8,27 @@ import { TimestampDuration } from './datetime-arithmetic';
 import { toDateTime } from './datetime-value';
 import { SqlError } from './types';
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DATE_PARTS = new Set(['YEAR', 'MONTH', 'DAY', 'DAYOFMONTH', 'DAYNAME', 'MONTHNAME', 'DAYOFWEEK', 'DAYOFWEEK_ISO', 'DAYOFYEAR', 'WEEK', 'WEEK_ISO', 'QUARTER', 'DAYS', 'JULIAN_DAY']);
 const TIME_PARTS = new Set(['HOUR', 'MINUTE', 'SECOND', 'MICROSECOND', 'MIDNIGHT_SECONDS']);
 export const PART_FUNCTIONS = new Set([...DATE_PARTS, ...TIME_PARTS, 'LAST_DAY', 'NEXT_DAY', 'EXTRACT']);
 
-const dayOfWeek = (d: RpgDate) => dayNumber(d) % 7;   // 0001-01-01 (numéro 1) est un lundi : 1 → lundi, 0 → dimanche
-const dayOfYear = (d: RpgDate) => dayNumber(d) - dayNumber(new RpgDate(d.year, 1, 1)) + 1;
+export const dayOfWeek = (d: RpgDate) => dayNumber(d) % 7;   // 0001-01-01 (numéro 1) est un lundi : 1 → lundi, 0 → dimanche
+export const dayOfYear = (d: RpgDate) => dayNumber(d) - dayNumber(new RpgDate(d.year, 1, 1)) + 1;
 
 // Semaine ISO : la semaine du jeudi ; l'année ISO est celle de ce jeudi
-function isoWeek(d: RpgDate): number {
+export function isoWeek(d: RpgDate): number {
   const monday = dayNumber(d) - ((dayOfWeek(d) + 6) % 7);
   const thursday = dateFromDayNumber(monday + 3)!;
   return Math.floor((dayOfYear(thursday) - 1) / 7) + 1;
 }
 
+// Année ISO : celle du jeudi de la semaine
+export const isoYear = (d: RpgDate): number => dateFromDayNumber(dayNumber(d) - ((dayOfWeek(d) + 6) % 7) + 3)!.year;
+
 // Semaine du dimanche, le 1er janvier est toujours en semaine 1
-const sundayWeek = (d: RpgDate) => Math.floor((dayOfYear(d) - 1 + dayOfWeek(new RpgDate(d.year, 1, 1))) / 7) + 1;
+export const sundayWeek = (d: RpgDate) => Math.floor((dayOfYear(d) - 1 + dayOfWeek(new RpgDate(d.year, 1, 1))) / 7) + 1;
 
 function datePart(name: string, d: RpgDate): number | string {
   switch (name) {

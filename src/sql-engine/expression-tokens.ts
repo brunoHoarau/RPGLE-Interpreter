@@ -63,5 +63,19 @@ export function tokenize(text: string): Token[] {
     }
     if (tokens.length > before) tokens[before].start = startAt;
   }
+  return quoteFormatWords(tokens);
+}
+
+// CHAR(date, USA) : le dernier argument ISO, USA, EUR, JIS ou LOCAL de CHAR / VARCHAR est un nom de format, pas une colonne
+function quoteFormatWords(tokens: Token[]): Token[] {
+  const calls: boolean[] = [];   // pile des parenthèses ouvertes : vrai pour celles de CHAR / VARCHAR
+  tokens.forEach((t, i) => {
+    if (t.kind === 'lparen') calls.push(tokens[i - 1]?.kind === 'word' && /^(VAR)?CHAR$/i.test((tokens[i - 1] as { value: string }).value));
+    else if (t.kind === 'rparen') calls.pop();
+    const next = tokens[i + 1];
+    if (t.kind === 'comma' && calls[calls.length - 1] && next?.kind === 'word' && /^(ISO|USA|EUR|JIS|LOCAL)$/i.test(next.value) && tokens[i + 2]?.kind === 'rparen') {
+      tokens[i + 1] = { kind: 'string', value: next.value.toUpperCase(), start: next.start };
+    }
+  });
   return tokens;
 }

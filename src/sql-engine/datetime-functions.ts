@@ -4,6 +4,7 @@ import type { DateTimeKind, DateTimeValue } from '../datetime';
 import type { CallExpr, SqlExpr } from './expression';
 import { currentValue, toDateTime } from './datetime-value';
 import { diffFunction } from './datetime-diff';
+import { formatFunction } from './datetime-format';
 import type { SqlValue } from './evaluate';
 import { partFunction } from './datetime-parts';
 import { SqlError } from './types';
@@ -45,5 +46,7 @@ export function dateFunction(call: CallExpr, ev: (e: SqlExpr) => any, hostVars: 
   const value = dateTimeFunction(call, ev, hostVars);
   if (value !== undefined) return value;
   const part = partFunction(call, ev);
-  return part !== undefined ? part : diffFunction(call, ev);
+  if (part !== undefined) return part;
+  const diff = diffFunction(call, ev);
+  return diff !== undefined ? diff : formatFunction(call, ev, hostVars);
 }
