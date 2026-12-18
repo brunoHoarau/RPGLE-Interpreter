@@ -13,7 +13,7 @@ import { compileWhere } from './where';
 
 export const JOIN_TABLE = '__JOIN__';
 
-interface JoinSource { exposed: string; columns: string[] }
+interface JoinSource { exposed: string; columns: string[]; types: Map<string, string | undefined> }   // types : type déclaré (tables.json) de chaque colonne
 export interface JoinPlan { table: TableDefinition; rest: string; rewrite(text: string, inList: boolean, aliases?: Set<string>): string; explain(error: unknown): void }
 
 const internalName = (rank: number, column: string): string => `S${rank}__${column}`;
@@ -112,14 +112,15 @@ export function planFrom(tables: { [name: string]: TableDefinition }, fromText: 
     const table = getTable(tables, ref.name);
     if (sources.some(s => s.exposed === ref.exposed)) throw new SqlError(`Nom de corrélation en double : ${ref.exposed}`, -212, '42712');
     const columns = tableColumnNames(table);
-    const rank = sources.push({ exposed: ref.exposed, columns }) - 1;
+    const types = new Map(table.columns.map(c => [c.name.toUpperCase(), c.type]));
+    const rank = sources.push({ exposed: ref.exposed, columns, types }) - 1;
     return table.data.map(row => {
       const keys = new Map(Object.keys(row).map(k => [k.toUpperCase(), k]));
       return Object.fromEntries(columns.map(c => [internalName(rank, c), row[keys.get(c) ?? c] ?? null]));
     });
   };
   const virtual = (data: any[]): TableDefinition => ({
-    columns: sources.flatMap((s, rank) => s.columns.map(c => ({ name: internalName(rank, c) }) as any)), data,
+    columns: sources.flatMap((s, rank) => s.columns.map(c => ({ name: internalName(rank, c), type: s.types.get(c) }) as any)), data,
   });
   const using = new Map<string, number[]>();
   let usingJoins = 0;

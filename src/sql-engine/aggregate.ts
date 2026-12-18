@@ -1,6 +1,8 @@
 // Fonctions d'agrégat de DB2 for i sans GROUP BY : COUNT, SUM, AVG, MIN, MAX sur une colonne.
 // Sans GROUP BY, la liste ne contient que des agrégats et le résultat est toujours UNE ligne, même sur un ensemble vide :
 // COUNT vaut 0 ; SUM, AVG, MIN et MAX valent NULL (donc -305 dans SELECT INTO sans variable indicatrice).
+import { isDateTimeType } from '../datetime';
+import { toDateTime } from './datetime-value';
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { parseFieldType } from '../files';
@@ -118,7 +120,9 @@ export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggrega
     else if (fn === 'AVG') result[text] = average(arg, type, values.map(Number));
     else {
       const sorted = [...values].sort(numeric ? (a, b) => Number(a) - Number(b) : compareValues);
-      result[text] = fn === 'MIN' ? sorted[0] : sorted[sorted.length - 1];
+      const best = fn === 'MIN' ? sorted[0] : sorted[sorted.length - 1];
+      // MIN / MAX d'une colonne DATE, TIME ou TIMESTAMP : valeur date/heure (utilisable dans une expression)
+      result[text] = type && isDateTimeType(type.typeName) && typeof best === 'string' ? toDateTime(type.typeName, best) : best;
     }
   }
   return result;
