@@ -23,6 +23,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   return expr;
 }
 
+const AGGREGATE_NAMES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
 const describe = (t: Token | undefined): string => !t ? 'fin' : t.kind === 'lparen' ? "'('" : t.kind === 'rparen' ? "')'" : t.kind === 'comma' ? "','"
   : t.kind === 'host' ? `':${t.name}'` : `'${t.value}'`;
 
@@ -311,14 +312,17 @@ export function parseExpressionAt(tokens: Token[], text: string, start: number, 
       call = { kind: 'call', name, args: [arg], castType: parseTargetType(peek, () => { pos++; }, unsupported) };
     } else {
       const args: SqlExpr[] = [];
-      if (peek()?.kind !== 'rparen') {
+      call = { kind: 'call', name, args };
+      // Agrégat : COUNT(*) (star) ou FN(DISTINCT expr) ; ALL est le défaut
+      if (AGGREGATE_NAMES.has(name) && name === 'COUNT' && peek()?.kind === 'op' && (peek() as { value: string }).value === '*') { pos++; call.star = true; }
+      else if (AGGREGATE_NAMES.has(name) && (isWord('DISTINCT') || isWord('ALL'))) { call.distinct = isWord('DISTINCT') || undefined; pos++; }
+      if (!call.star && peek()?.kind !== 'rparen') {
         args.push(parseOr());
         while (peek()?.kind === 'comma') {
           pos++;
           args.push(parseOr());
         }
       }
-      call = { kind: 'call', name, args };
     }
     expect('rparen');
     return call;

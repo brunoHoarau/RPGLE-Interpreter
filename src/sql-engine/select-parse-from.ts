@@ -1,0 +1,107 @@
+// Clause FROM d'un SELECT : tables, alias, tables dérivées, jointures (chaînées, imbriquées, entre parenthèses).
+import type { FromItem, JoinType, SelectStmt } from './select-ast';
+import { parseExpressionAt } from './expression';
+import { CLAUSE_WORDS, Cursor, expectKind, isKind, isWord, refuse, syntaxError, takeName, wordAt } from './select-parse-cursor';
+
+export type SelectParser = (c: Cursor) => SelectStmt;   // analyse un SELECT à partir du jeton courant (s'arrête avant ')' ou à la fin)
+
+export function parseFrom(c: Cursor, parseSelect: SelectParser): FromItem {
+  let left = parseJoined(c, parseSelect);
+  while (isKind(c, 'comma')) {   // virgule : jointure croisée
+    c.pos++;
+    left = { kind: 'join', type: 'CROSS', left, right: parseJoined(c, parseSelect) };
+  }
+  return left;
+}
+
+// tableRef { joinOp tableRef [condition] }
+function parseJoined(c: Cursor, parseSelect: SelectParser): FromItem {
+  let left = parseRef(c, parseSelect);
+  for (let type = joinType(c); type; type = joinType(c)) left = joinTail(c, parseSelect, left, type);
+  return left;
+}
+
+// Après l'opérateur de jointure : table de droite (éventuellement elle-même jointe, a JOIN b JOIN c ON .. ON ..) puis ON / USING
+function joinTail(c: Cursor, parseSelect: SelectParser, left: FromItem, type: JoinType): FromItem {
+  let right = parseRef(c, parseSelect);
+  if (type === 'CROSS') return { kind: 'join', type, left, right };
+  for (let inner = joinType(c); inner; inner = joinType(c)) right = joinTail(c, parseSelect, right, inner);
+  if (isWord(c, 'ON')) {
+    c.pos++;
+    const { expr, end } = parseExpressionAt(c.tokens, c.text, c.pos, c.columns);
+    c.pos = end;
+    return { kind: 'join', type, left, right, on: expr };
+  }
+  if (isWord(c, 'USING')) {
+    c.pos++;
+    expectKind(c, 'lparen');
+    const using = [takeName(c, 'nom de colonne')];
+    while (isKind(c, 'comma')) { c.pos++; using.push(takeName(c, 'nom de colonne')); }
+    expectKind(c, 'rparen');
+    return { kind: 'join', type, left, right, using };
+  }
+  return refuse('JOIN sans condition ON ni USING');
+}
+
+// Lit l'opérateur de jointure s'il y en a un (consommé) ; refuse ceux qui ne sont pas gérés
+function joinType(c: Cursor): JoinType | undefined {
+  const w = wordAt(c);
+  if (w === 'JOIN') { c.pos++; return 'INNER'; }
+  if (w === 'CROSS' && isWord(c, 'JOIN', 1)) { c.pos += 2; return 'CROSS'; }
+  if (w === 'INNER' && isWord(c, 'JOIN', 1)) { c.pos += 2; return 'INNER'; }
+  if (w === 'LEFT' || w === 'RIGHT' || w === 'FULL') {
+    const outer = isWord(c, 'OUTER', 1) ? 1 : 0;
+    if (!isWord(c, 'JOIN', 1 + outer)) return refuse(`${w} JOIN`);
+    c.pos += 2 + outer;
+    return w;
+  }
+  if (w === 'NATURAL' || w === 'EXCEPTION') return refuse(`${w} JOIN`);
+  return undefined;
+}
+
+// Table, table dérivée ou jointure entre parenthèses, suivie de son nom de corrélation
+function parseRef(c: Cursor, parseSelect: SelectParser): FromItem {
+  const t = c.tokens[c.pos];
+  if (isWord(c, 'LATERAL')) return refuse('LATERAL');
+  if (isWord(c, 'TABLE') && isKind(c, 'lparen', 1)) return refuse('TABLE (fonction de table)');
+  if (t?.kind === 'lparen') {
+    c.pos++;
+    if (isWord(c, 'SELECT')) {
+      const select = parseSelect(c);
+      expectKind(c, 'rparen');
+      const corr = correlation(c);
+      if (!corr) return refuse('Table dérivée sans nom de corrélation (obligatoire dans Db2 for i)');
+      const columns = isKind(c, 'lparen') ? columnList(c) : undefined;
+      return { kind: 'derived', select, alias: corr, ...(columns && { columns }) };
+    }
+    const inner = parseFrom(c, parseSelect);
+    expectKind(c, 'rparen');
+    if (correlation(c)) return refuse('Nom de corrélation sur une jointure entre parenthèses');
+    return inner;
+  }
+  if (t?.kind !== 'word' || CLAUSE_WORDS.test(t.value)) return syntaxError(c, 'nom de table');
+  c.pos++;
+  let name = t.value;
+  // schema/table : « / » (jeton opérateur) entre deux noms
+  if (c.tokens[c.pos]?.kind === 'op' && (c.tokens[c.pos] as { value: string }).value === '/' && c.tokens[c.pos + 1]?.kind === 'word') {
+    name += `/${(c.tokens[c.pos + 1] as { value: string }).value}`;
+    c.pos += 2;
+  }
+  const alias = correlation(c);
+  return { kind: 'table', name, ...(alias && { alias }) };
+}
+
+// [AS] nom : jamais un mot de clause
+function correlation(c: Cursor): string | undefined {
+  if (isWord(c, 'AS')) { c.pos++; return takeName(c, 'nom de corrélation'); }
+  const t = c.tokens[c.pos];
+  return t?.kind === 'word' && !t.value.includes('.') && !CLAUSE_WORDS.test(t.value) ? takeName(c, 'nom de corrélation') : undefined;
+}
+
+function columnList(c: Cursor): string[] {
+  expectKind(c, 'lparen');
+  const names = [takeName(c, 'nom de colonne')];
+  while (isKind(c, 'comma')) { c.pos++; names.push(takeName(c, 'nom de colonne')); }
+  expectKind(c, 'rparen');
+  return names;
+}
