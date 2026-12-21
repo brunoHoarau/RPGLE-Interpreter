@@ -1,0 +1,58 @@
+// Résolution des noms d'un SELECT sur une seule source : qualifieur (alias de table), colonnes connues, ORDER BY.
+// Une seule source : aucune ambiguïté possible (-203 viendra avec les jointures) ; un qualifieur autre que le nom exposé est -206.
+import { childrenOf } from './expression';
+import type { SqlExpr } from './expression';
+import type { OrderItem, SelectItem } from './select-ast';
+import type { OrderKey } from './order';
+import { getHostVariable } from './support';
+import type { HostVariables } from './types';
+import { SqlError } from './types';
+
+// Nom exposé de la table : l'alias s'il y en a un (il masque le nom de la table), sinon le dernier segment du nom
+export const exposedName = (name: string, alias?: string): string => (alias ?? name.replace(/^.*[./]/, '')).toUpperCase();
+
+const checkQualifier = (qualifier: string, exposed: string): void => {
+  if (qualifier !== exposed) throw new SqlError(`Qualifieur inconnu : ${qualifier}`, -206, '42703');
+};
+
+// Retire le qualifieur « exposé. » des colonnes (les sous-requêtes gardent leur texte : leurs références externes sont résolues plus tard)
+export function stripQualifiers(e: SqlExpr, exposed: string): void {
+  if (e.kind === 'column') {
+    const m = /^([A-Za-z_][\w$#@]*)\.(.+)$/.exec(e.name);
+    if (m) {
+      checkQualifier(m[1], exposed);
+      e.name = m[2];
+    }
+  }
+  childrenOf(e).forEach(c => stripQualifiers(c, exposed));
+}
+
+export function stripItemQualifiers(item: SelectItem, exposed: string): void {
+  if (item.kind === 'qualifiedStar') checkQualifier(item.qualifier, exposed);
+  else if (item.kind === 'expr') stripQualifiers(item.expr, exposed);
+}
+
+// Colonne inconnue ou variable hôte non déclarée : erreur dès l'analyse
+export function checkExpression(e: SqlExpr, known: Set<string>, hostVars: HostVariables): void {
+  if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
+  if (e.kind === 'host') getHostVariable(e.name, hostVars);
+  childrenOf(e).forEach(c => checkExpression(c, known, hostVars));
+}
+
+// Termes d'ORDER BY : numéro de colonne de la liste, nom (colonne ou alias de la liste, dont les clés sont dans `known`), expression
+export function orderKeys(order: OrderItem[], selected: string[], known: Set<string>): OrderKey[] {
+  return order.map((term, index) => {
+    const descending = term.descending;
+    if (term.ordinal !== undefined) {
+      const column = selected[term.ordinal - 1];
+      if (column === undefined) throw new SqlError(`ORDER BY ${term.ordinal} : numéro de colonne hors de la liste du SELECT`, -125, '42805');
+      return { column, descending };
+    }
+    if (term.expr.kind === 'column') {
+      const column = term.expr.name;
+      if (known.size > 0 && !known.has(column)) throw new SqlError(`Colonne inconnue: ${column}`, -206, '42703');
+      return { column, descending };
+    }
+    return { column: `ORDER#${index}`, descending, expr: term.expr };
+  });
+}

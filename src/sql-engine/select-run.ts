@@ -1,0 +1,122 @@
+// Exécution d'un SELECT sur une seule table (sans groupe, sans jointure, sans table dérivée) à partir de l'arbre de select-parse.ts.
+// Le résultat a la forme de l'ancien chemin (SelectPlan : lignes de la table complétées des colonnes calculées) ; ce qui n'est pas
+// couvert renvoie undefined et l'appelant retombe sur le chemin texte, qui décide alors du résultat ou du refus.
+import type { TableDefinition } from '../context';
+import { isDataStructure } from '../datatypes';
+import { NotSupportedError } from '../errors';
+import { evaluateExpression } from './evaluate';
+import { childrenOf } from './expression';
+import type { SqlExpr } from './expression';
+import { annotateLengths } from './length';
+import { stripQualifier } from './join';
+import type { FromTable } from './join';
+import { selectNotes } from './select-ast';
+import type { SelectItem, SelectStmt } from './select-ast';
+import { parseSelect } from './select-parse';
+import { checkExpression, exposedName, orderKeys, stripItemQualifiers, stripQualifiers } from './select-scope';
+import { distinctRows, selectedColumns, sortWithExpressions } from './select';
+import type { SelectPlan } from './select';
+import { columnNames, getTable, tableColumnNames } from './support';
+import { resolveSubqueries } from './subquery';
+import type { HostVariables } from './types';
+import { compileWhereExpr } from './where';
+
+type Tables = { [name: string]: TableDefinition };
+type TableFrom = Extract<SelectStmt['from'], { kind: 'table' }>;
+
+// Noms de colonnes inconnus au premier passage : tout nom est une colonne (seul le FROM de l'arbre sert alors)
+class AnyColumn extends Set<string> { has(): boolean { return true; } }
+
+const AGGREGATES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
+const hasAggregate = (e: SqlExpr): boolean => (e.kind === 'call' && AGGREGATES.has(e.name)) || childrenOf(e).some(hasAggregate);
+
+// Table seule non groupée : le seul cas pris en charge ici (les agrégats, MIN/MAX scalaires compris, restent sur le chemin texte)
+function isSimple(stmt: SelectStmt): boolean {
+  if (stmt.from.kind !== 'table' || stmt.from.name.startsWith('__') || stmt.groupBy || stmt.having) return false;
+  const exprs = [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
+  // Un NULL seul dans la liste : le chemin texte le prend pour une colonne, on ne l'imite pas
+  const nullItem = stmt.items.some(i => i.kind === 'expr' && i.expr.kind === 'literal' && i.expr.value === null);
+  // Alias sans AS après un nombre (« 2 days », « d + 2 weeks » : durée étiquetée mal écrite) : le chemin texte refuse ces constructions
+  const rightmost = (e: SqlExpr): SqlExpr => e.kind === 'binary' ? rightmost(e.right) : e;
+  const numberAlias = stmt.items.some(i => i.kind === 'expr' && selectNotes.get(i)?.noAs && rightmost(i.expr).kind === 'literal' && typeof (rightmost(i.expr) as { value: unknown }).value === 'number');
+  return !nullItem && !numberAlias && !exprs.some(hasAggregate);
+}
+
+// Plan du SELECT, ou undefined (construction hors périmètre, ou refus que le chemin texte formule lui-même)
+export function planSimpleSelect(tables: Tables, sql: string, hostVars: HostVariables, distinct: boolean): SelectPlan | undefined {
+  let stmt: SelectStmt;
+  let table: TableDefinition;
+  try {
+    // Premier passage : le FROM donne la table, donc les colonnes connues (une colonne nommée DATE ou USER n'est pas un registre) ; second : l'arbre utile
+    const first = parseSelect(sql, new AnyColumn());
+    if (!isSimple(first)) return undefined;
+    table = getTable(tables, (first.from as TableFrom).name);
+    stmt = parseSelect(sql, columnNames(table));
+    if (!isSimple(stmt)) return undefined;
+  } catch {
+    return undefined;   // en cas de doute (syntaxe, refus, table inconnue) le chemin texte décide, avec ses propres messages
+  }
+  return run(tables, stmt, table, hostVars, distinct || stmt.distinct);
+}
+
+// Liste : * (seul) ou colonnes dans l'ordre ; avec d'autres éléments, * et corr.* deviennent les colonnes de la table
+function expandList(items: SelectItem[], table: TableDefinition): SelectItem[] {
+  const star = (i: SelectItem) => i.kind !== 'expr';
+  if (items.length === 1 && star(items[0])) return [{ kind: 'star' }];
+  return items.flatMap(i => star(i) ? tableColumnNames(table).map(name => ({ kind: 'expr' as const, expr: { kind: 'column' as const, name } })) : [i]);
+}
+
+function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
+  const from = stmt.from as TableFrom;
+  const exposed = exposedName(from.name, from.alias);
+  // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, ORDER BY), puis liste
+  if (stmt.where) stripQualifiers(stmt.where, exposed);
+  stmt.orderBy?.forEach(o => { if (o.expr) stripQualifiers(o.expr, exposed); });
+  stmt.items.forEach(item => stripItemQualifiers(item, exposed));
+  const targets = stmt.into ?? [];
+  for (const target of targets) {
+    // IBM remplit les sous-champs d'une DS entière : non simulé
+    if (isDataStructure(hostVars.get(target.name))) throw new NotSupportedError(`INTO d'une structure de données entière ':${target.name}'`);
+  }
+  const known = columnNames(table);
+  let rows = [...table.data];
+  if (stmt.where) {
+    const clause = ` ${stripQualifier(selectNotes.get(stmt)?.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
+    rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed));
+  }
+  // Nom de colonne ou clé calculée (alias AS, sinon EXPRn où n est le rang dans la liste)
+  const list = expandList(stmt.items, table);
+  const computed: { key: string; expr: SqlExpr }[] = [];
+  const items = list.map((item, i) => {
+    if (item.kind !== 'expr') return '*';
+    if (item.expr.kind === 'column' && !item.alias && !selectNotes.get(item)?.paren) return item.expr.name;
+    const key = item.alias ?? `EXPR${i + 1}`;
+    computed.push({ key, expr: item.expr });
+    return key;
+  });
+  for (const { expr } of computed) {
+    checkExpression(expr, known, hostVars);
+    annotateLengths(expr, table, hostVars);
+    resolveSubqueries(expr, tables, hostVars, { exposed, columns: known });
+  }
+  if (computed.length > 0) {
+    rows = rows.map(row => {
+      const out = { ...row };
+      for (const { key, expr } of computed) {
+        const value = evaluateExpression(expr, row, hostVars);
+        if (typeof value === 'boolean') throw new NotSupportedError(`Prédicat dans la liste d'un SELECT '${key}'`);
+        out[key] = value;
+      }
+      return out;
+    });
+  }
+  const plan: SelectPlan = { table, items, targets, hasInto: stmt.into !== undefined, rows };
+  if (stmt.orderBy) {
+    // Les colonnes calculées de la liste (alias) sont des clés de tri valables
+    const sortable = new Set([...known, ...computed.map(c => c.key)]);
+    plan.rows = sortWithExpressions(rows, orderKeys(stmt.orderBy, selectedColumns(plan), sortable), sortable, hostVars, table);
+  }
+  if (distinct) plan.rows = distinctRows(plan);
+  if (stmt.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, stmt.fetchFirst);
+  return plan;
+}

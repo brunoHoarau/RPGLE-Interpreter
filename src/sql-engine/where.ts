@@ -17,7 +17,12 @@ import type { HostVariables } from './types';
 // `tables` : tables accessibles aux sous-requêtes ; sans lui, une sous-requête est refusée.
 export function compileWhere(clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }, exposed?: string, groupExprs: GroupExpr[] = []): (row: any) => boolean {
   const known = columnNames(table);
-  const expr = substituteGroupExprs(parseExpression(clause, known), groupExprs);
+  return compileWhereExpr(substituteGroupExprs(parseExpression(clause, known), groupExprs), clause, table, hostVars, tables, exposed);
+}
+
+// Même contrôle et même évaluation pour une condition déjà analysée (clause : son texte, pour les messages)
+export function compileWhereExpr(expr: SqlExpr, clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }, exposed?: string): (row: any) => boolean {
+  const known = columnNames(table);
   const check = (e: SqlExpr): void => {
     if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
     if (e.kind === 'host') getHostVariable(e.name, hostVars);   // variable hôte non déclarée : erreur dès la compilation

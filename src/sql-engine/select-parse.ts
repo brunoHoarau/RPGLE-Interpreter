@@ -5,6 +5,7 @@ import { tokenize } from './expression-tokens';
 import { parseExpressionAt } from './expression';
 import type { SqlExpr } from './expression-types';
 import type { IntoTarget } from './into';
+import { selectNotes } from './select-ast';
 import type { OrderItem, SelectItem, SelectStmt } from './select-ast';
 import { CLAUSE_WORDS, Cursor, isKind, isWord, refuse, restText, syntaxError, takeName } from './select-parse-cursor';
 import { parseFrom } from './select-parse-from';
@@ -42,7 +43,12 @@ function selectAt(c: Cursor): SelectStmt {
   c.pos++;
   stmt.from = parseFrom(c, selectAt0);
   if (isWord(c, 'INTO')) refuse('INTO après FROM');
-  if (isWord(c, 'WHERE')) { c.pos++; stmt.where = expression(c); }
+  if (isWord(c, 'WHERE')) {
+    c.pos++;
+    const first = c.pos;
+    stmt.where = expression(c);
+    selectNotes.set(stmt, { whereText: c.text.slice(c.tokens[first]?.start ?? c.text.length, c.tokens[c.pos]?.start ?? c.text.length).trim() });
+  }
   if (isWord(c, 'GROUP')) { c.pos++; stmt.groupBy = groupBy(c); }
   if (isWord(c, 'HAVING')) { c.pos++; stmt.having = expression(c); }
   if (isWord(c, 'ORDER')) { c.pos++; stmt.orderBy = orderBy(c); }
@@ -60,10 +66,13 @@ function selectItem(c: Cursor): SelectItem {
   if (t?.kind === 'word' && /\.\*$/.test(t.value)) { c.pos++; return { kind: 'qualifiedStar', qualifier: t.value.slice(0, -2).toUpperCase() }; }
   if (t?.kind === 'word' && CLAUSE_WORDS.test(t.value)) syntaxError(c, "élément de la liste du SELECT");
   const expr = expression(c);
-  if (isWord(c, 'AS')) { c.pos++; return { kind: 'expr', expr, alias: takeName(c, "nom d'alias") }; }
+  const item: SelectItem = { kind: 'expr', expr };
+  const notes = t?.kind === 'lparen' && expr.kind === 'column' ? { paren: true as const } : {};
   const next = c.tokens[c.pos];
-  if (next?.kind === 'word' && !next.value.includes('.') && !CLAUSE_WORDS.test(next.value)) return { kind: 'expr', expr, alias: takeName(c, "nom d'alias") };
-  return { kind: 'expr', expr };
+  if (isWord(c, 'AS')) { c.pos++; item.alias = takeName(c, "nom d'alias"); }
+  else if (next?.kind === 'word' && !next.value.includes('.') && !CLAUSE_WORDS.test(next.value)) { item.alias = takeName(c, "nom d'alias"); Object.assign(notes, { noAs: true }); }
+  if (Object.keys(notes).length > 0) selectNotes.set(item, notes);
+  return item;
 }
 
 // :variable [[INDICATOR] :indicateur] {, ...}
