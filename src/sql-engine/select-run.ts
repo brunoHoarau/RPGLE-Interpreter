@@ -1,23 +1,23 @@
-// Exécution d'un SELECT sur une seule table (sans groupe, sans jointure, sans table dérivée) à partir de l'arbre de select-parse.ts.
+// Exécution d'un SELECT sur une seule table (sans jointure, sans table dérivée), groupé ou non, à partir de l'arbre de select-parse.ts.
 // Le résultat a la forme de l'ancien chemin (SelectPlan : lignes de la table complétées des colonnes calculées) ; ce qui n'est pas
 // couvert renvoie undefined et l'appelant retombe sur le chemin texte, qui décide alors du résultat ou du refus.
 import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { evaluateExpression } from './evaluate';
-import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import { annotateLengths } from './length';
 import { stripQualifier } from './join';
 import type { FromTable } from './join';
-import { selectNotes } from './select-ast';
 import type { SelectItem, SelectStmt } from './select-ast';
 import { parseSelect } from './select-parse';
-import { checkExpression, exposedName, orderKeys, stripItemQualifiers, stripQualifiers } from './select-scope';
+import { hasAggregate, hasScalarMinMax, runGroupedSelect } from './group-tree';
+import { checkExpression, exposedName, expandList, orderKeys, stripItemQualifiers, stripQualifiers } from './select-scope';
 import { distinctRows, selectedColumns, sortWithExpressions } from './select';
 import type { SelectPlan } from './select';
-import { columnNames, getTable, tableColumnNames } from './support';
+import { columnNames, getTable } from './support';
 import { resolveSubqueries } from './subquery';
+import type { IntoTarget } from './into';
 import type { HostVariables } from './types';
 import { compileWhereExpr } from './where';
 
@@ -27,50 +27,59 @@ type TableFrom = Extract<SelectStmt['from'], { kind: 'table' }>;
 // Noms de colonnes inconnus au premier passage : tout nom est une colonne (seul le FROM de l'arbre sert alors)
 class AnyColumn extends Set<string> { has(): boolean { return true; } }
 
-const AGGREGATES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
-const hasAggregate = (e: SqlExpr): boolean => (e.kind === 'call' && AGGREGATES.has(e.name)) || childrenOf(e).some(hasAggregate);
+const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
+  [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.groupBy ?? []), ...(stmt.having ? [stmt.having] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
 
-// Table seule non groupée : le seul cas pris en charge ici (les agrégats, MIN/MAX scalaires compris, restent sur le chemin texte)
-function isSimple(stmt: SelectStmt): boolean {
-  if (stmt.from.kind !== 'table' || stmt.from.name.startsWith('__') || stmt.groupBy || stmt.having) return false;
-  const exprs = [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
+// Table seule : le cas pris en charge ici. Renvoie 'groupé' (GROUP BY, HAVING ou agrégat dans la liste), 'simple', ou undefined (chemin texte)
+function classify(stmt: SelectStmt): 'simple' | 'groupé' | undefined {
+  if (stmt.from.kind !== 'table' || stmt.from.name.startsWith('__')) return undefined;
   // Un NULL seul dans la liste : le chemin texte le prend pour une colonne, on ne l'imite pas
-  const nullItem = stmt.items.some(i => i.kind === 'expr' && i.expr.kind === 'literal' && i.expr.value === null);
+  if (stmt.items.some(i => i.kind === 'expr' && i.expr.kind === 'literal' && i.expr.value === null)) return undefined;
   // Alias sans AS après un nombre (« 2 days », « d + 2 weeks » : durée étiquetée mal écrite) : le chemin texte refuse ces constructions
   const rightmost = (e: SqlExpr): SqlExpr => e.kind === 'binary' ? rightmost(e.right) : e;
-  const numberAlias = stmt.items.some(i => i.kind === 'expr' && selectNotes.get(i)?.noAs && rightmost(i.expr).kind === 'literal' && typeof (rightmost(i.expr) as { value: unknown }).value === 'number');
-  return !nullItem && !numberAlias && !exprs.some(hasAggregate);
+  if (stmt.items.some(i => i.kind === 'expr' && i.noAs && rightmost(i.expr).kind === 'literal' && typeof (rightmost(i.expr) as { value: unknown }).value === 'number')) return undefined;
+  const exprs = exprsOf(stmt);
+  // MIN / MAX scalaires (plusieurs arguments) : non évalués ici ; un agrégat dans WHERE : refusé par le chemin texte
+  if (exprs.some(hasScalarMinMax) || (stmt.where && hasAggregate(stmt.where))) return undefined;
+  if (stmt.groupBy || stmt.having || stmt.items.some(i => i.kind === 'expr' && hasAggregate(i.expr))) return 'groupé';
+  // Un agrégat dans ORDER BY sans groupe : le chemin texte
+  return exprs.some(hasAggregate) ? undefined : 'simple';
 }
 
 // Plan du SELECT, ou undefined (construction hors périmètre, ou refus que le chemin texte formule lui-même)
 export function planSimpleSelect(tables: Tables, sql: string, hostVars: HostVariables, distinct: boolean): SelectPlan | undefined {
   let stmt: SelectStmt;
   let table: TableDefinition;
+  let kind: 'simple' | 'groupé';
   try {
     // Premier passage : le FROM donne la table, donc les colonnes connues (une colonne nommée DATE ou USER n'est pas un registre) ; second : l'arbre utile
     const first = parseSelect(sql, new AnyColumn());
-    if (!isSimple(first)) return undefined;
+    if (!classify(first)) return undefined;
     table = getTable(tables, (first.from as TableFrom).name);
     stmt = parseSelect(sql, columnNames(table));
-    if (!isSimple(stmt)) return undefined;
+    const k = classify(stmt);
+    if (!k) return undefined;
+    kind = k;
   } catch {
     return undefined;   // en cas de doute (syntaxe, refus, table inconnue) le chemin texte décide, avec ses propres messages
   }
-  return run(tables, stmt, table, hostVars, distinct || stmt.distinct);
+  if (kind === 'simple') return run(tables, stmt, table, hostVars, distinct || stmt.distinct);
+  // Groupé : toute erreur est laissée au chemin texte, qui a le texte écrit des éléments pour formuler ses messages (SQLCOD -119, -120, -122…)
+  try {
+    return runGrouped(tables, stmt, table, hostVars, distinct || stmt.distinct);
+  } catch {
+    return undefined;
+  }
 }
 
-// Liste : * (seul) ou colonnes dans l'ordre ; avec d'autres éléments, * et corr.* deviennent les colonnes de la table
-function expandList(items: SelectItem[], table: TableDefinition): SelectItem[] {
-  const star = (i: SelectItem) => i.kind !== 'expr';
-  if (items.length === 1 && star(items[0])) return [{ kind: 'star' }];
-  return items.flatMap(i => star(i) ? tableColumnNames(table).map(name => ({ kind: 'expr' as const, expr: { kind: 'column' as const, name } })) : [i]);
-}
-
-function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
+// Qualifieurs retirés, INTO contrôlé, lignes retenues par WHERE
+function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables): { rows: any[]; targets: IntoTarget[]; known: Set<string>; exposed: string } {
   const from = stmt.from as TableFrom;
   const exposed = exposedName(from.name, from.alias);
-  // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, ORDER BY), puis liste
+  // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
   if (stmt.where) stripQualifiers(stmt.where, exposed);
+  stmt.groupBy?.forEach(g => stripQualifiers(g, exposed));
+  if (stmt.having) stripQualifiers(stmt.having, exposed);
   stmt.orderBy?.forEach(o => { if (o.expr) stripQualifiers(o.expr, exposed); });
   stmt.items.forEach(item => stripItemQualifiers(item, exposed));
   const targets = stmt.into ?? [];
@@ -81,15 +90,32 @@ function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars:
   const known = columnNames(table);
   let rows = [...table.data];
   if (stmt.where) {
-    const clause = ` ${stripQualifier(selectNotes.get(stmt)?.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
+    const clause = ` ${stripQualifier(stmt.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
     rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed));
   }
+  return { rows, targets, known, exposed };
+}
+
+// Plusieurs lignes en une : groupes, agrégats, HAVING (group-tree.ts), puis DISTINCT et FETCH FIRST
+function runGrouped(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
+  const { rows, targets, known } = prepare(tables, stmt, table, hostVars);
+  const grouped = runGroupedSelect({ stmt, list: expandList(stmt.items, table), table, rows, known, hostVars, tables });
+  const plan: SelectPlan = { table, items: grouped.items, targets, hasInto: stmt.into !== undefined, rows: grouped.rows };
+  if (distinct) plan.rows = distinctRows(plan);
+  if (stmt.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, stmt.fetchFirst);
+  return plan;
+}
+
+function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
+  const prepared = prepare(tables, stmt, table, hostVars);
+  const { targets, known, exposed } = prepared;
+  let rows = prepared.rows;
   // Nom de colonne ou clé calculée (alias AS, sinon EXPRn où n est le rang dans la liste)
   const list = expandList(stmt.items, table);
   const computed: { key: string; expr: SqlExpr }[] = [];
   const items = list.map((item, i) => {
     if (item.kind !== 'expr') return '*';
-    if (item.expr.kind === 'column' && !item.alias && !selectNotes.get(item)?.paren) return item.expr.name;
+    if (item.expr.kind === 'column' && !item.alias && !item.paren) return item.expr.name;
     const key = item.alias ?? `EXPR${i + 1}`;
     computed.push({ key, expr: item.expr });
     return key;

@@ -6,7 +6,7 @@ import type { IntoTarget } from './into';
 export type SelectItem =
   | { kind: 'star' }                                    // *
   | { kind: 'qualifiedStar'; qualifier: string }        // corr.* (qualifier en majuscules)
-  | { kind: 'expr'; expr: SqlExpr; alias?: string };    // alias en majuscules
+  | { kind: 'expr'; expr: SqlExpr; alias?: string; noAs?: true; paren?: true };    // alias en majuscules ; noAs : alias écrit sans AS ; paren : colonne seule entre parenthèses (calculée, donc sans nom de colonne)
 
 export type JoinType = 'INNER' | 'LEFT' | 'RIGHT' | 'FULL' | 'CROSS';   // la virgule entre deux tables est une jointure CROSS
 
@@ -24,15 +24,10 @@ export interface SelectStmt {
   into?: IntoTarget[];
   from: FromItem;
   where?: SqlExpr;
+  whereText?: string;       // texte de la condition WHERE tel qu'écrit (pour les messages)
   groupBy?: SqlExpr[];
   having?: SqlExpr;
   orderBy?: OrderItem[];
   fetchFirst?: number;      // FETCH FIRST [n] ROW[S] ONLY (1 sans nombre)
   options?: string[];       // fin sans effet ici : FOR READ ONLY, FOR FETCH ONLY, OPTIMIZE FOR n ROWS, WITH NC|UR|CS|RS|RR (texte normalisé)
 }
-
-// Précisions de forme que l'arbre ne porte pas (hors structure, donc hors comparaison des arbres) : lues par l'exécution
-//   élément : noAs (alias écrit sans AS), paren (colonne seule entre parenthèses : calculée, donc sans nom de colonne) ;
-//   instruction : whereText (texte de la condition WHERE, pour les messages)
-export interface SelectNotes { noAs?: true; paren?: true; whereText?: string }
-export const selectNotes = new WeakMap<object, SelectNotes>();

@@ -5,7 +5,6 @@ import { tokenize } from './expression-tokens';
 import { parseExpressionAt } from './expression';
 import type { SqlExpr } from './expression-types';
 import type { IntoTarget } from './into';
-import { selectNotes } from './select-ast';
 import type { OrderItem, SelectItem, SelectStmt } from './select-ast';
 import { CLAUSE_WORDS, Cursor, isKind, isWord, refuse, restText, syntaxError, takeName } from './select-parse-cursor';
 import { parseFrom } from './select-parse-from';
@@ -47,7 +46,7 @@ function selectAt(c: Cursor): SelectStmt {
     c.pos++;
     const first = c.pos;
     stmt.where = expression(c);
-    selectNotes.set(stmt, { whereText: c.text.slice(c.tokens[first]?.start ?? c.text.length, c.tokens[c.pos]?.start ?? c.text.length).trim() });
+    stmt.whereText = c.text.slice(c.tokens[first]?.start ?? c.text.length, c.tokens[c.pos]?.start ?? c.text.length).trim();
   }
   if (isWord(c, 'GROUP')) { c.pos++; stmt.groupBy = groupBy(c); }
   if (isWord(c, 'HAVING')) { c.pos++; stmt.having = expression(c); }
@@ -67,11 +66,10 @@ function selectItem(c: Cursor): SelectItem {
   if (t?.kind === 'word' && CLAUSE_WORDS.test(t.value)) syntaxError(c, "élément de la liste du SELECT");
   const expr = expression(c);
   const item: SelectItem = { kind: 'expr', expr };
-  const notes = t?.kind === 'lparen' && expr.kind === 'column' ? { paren: true as const } : {};
+  if (t?.kind === 'lparen' && expr.kind === 'column') item.paren = true;
   const next = c.tokens[c.pos];
   if (isWord(c, 'AS')) { c.pos++; item.alias = takeName(c, "nom d'alias"); }
-  else if (next?.kind === 'word' && !next.value.includes('.') && !CLAUSE_WORDS.test(next.value)) { item.alias = takeName(c, "nom d'alias"); Object.assign(notes, { noAs: true }); }
-  if (Object.keys(notes).length > 0) selectNotes.set(item, notes);
+  else if (next?.kind === 'word' && !next.value.includes('.') && !CLAUSE_WORDS.test(next.value)) { item.alias = takeName(c, "nom d'alias"); item.noAs = true; }
   return item;
 }
 

@@ -10,7 +10,7 @@ import { annotateLengths } from './length';
 
 export const notGrouped = (what: string) => new SqlError(`${what} : colonne ou expression non valide, absente du GROUP BY`, -122, '42803');
 
-const hasSubquery = (e: SqlExpr): boolean =>
+export const hasSubquery = (e: SqlExpr): boolean =>
   e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || (e.kind === 'in' && e.sub !== undefined) || childrenOf(e).some(hasSubquery);
 
 const hasHostVariable = (e: SqlExpr): boolean => e.kind === 'host' || childrenOf(e).some(hasHostVariable);
@@ -31,7 +31,11 @@ const columnsOf = (e: SqlExpr): string[] => e.kind === 'column' ? [e.name] : chi
 // Terme de GROUP BY qui n'est pas un nom de colonne : un agrégat y est interdit (-120), un numéro ou une sous-requête refusés
 export function parseGroupExpression(text: string, key: string, known: Set<string>, hasAggregate: boolean, typing?: { table: TableDefinition; hostVars: HostVariables }): GroupExpr {
   if (hasAggregate) throw new SqlError(`GROUP BY '${text}' : un agrégat n'est pas permis dans GROUP BY`, -120, '42903');
-  const expr = parseExpression(text, null);
+  return groupExpressionOf(parseExpression(text, null), text, key, known, typing);
+}
+
+// Même contrôle sur une expression déjà analysée (text : son texte, pour les messages)
+export function groupExpressionOf(expr: SqlExpr, text: string, key: string, known: Set<string>, typing?: { table: TableDefinition; hostVars: HostVariables }): GroupExpr {
   if (expr.kind === 'literal') throw new NotSupportedError(`GROUP BY '${text}' (seuls des noms de colonnes ou des expressions sont permis)`);
   if (hasSubquery(expr)) throw new NotSupportedError(`Sous-requête dans GROUP BY '${text}'`);
   if (hasHostVariable(expr)) throw new NotSupportedError(`Variable hôte dans GROUP BY '${text}' (interdite par Db2 for i)`);
@@ -63,7 +67,11 @@ export function checkHavingColumns(e: SqlExpr, known: Set<string>, groupColumns:
 
 // `rewrite` remplace les agrégats du texte par leurs colonnes AGGn
 export function compileGroupExpression(text: string, rewrite: (t: string) => string, known: Set<string>, groupColumns: string[], groupExprs: GroupExpr[] = [], typing?: { table: TableDefinition; hostVars: HostVariables }): SqlExpr {
-  const parsed = parseExpression(rewrite(text), null);
+  return checkGroupExpression(parseExpression(rewrite(text), null), text, known, groupColumns, groupExprs, typing);
+}
+
+// Expression déjà analysée, agrégats déjà remplacés par leurs colonnes AGGn : expressions du GROUP BY substituées, types posés, colonnes contrôlées
+export function checkGroupExpression(parsed: SqlExpr, text: string, known: Set<string>, groupColumns: string[], groupExprs: GroupExpr[] = [], typing?: { table: TableDefinition; hostVars: HostVariables }): SqlExpr {
   const expr: SqlExpr = substituteGroupExprs(parsed, groupExprs);
   if (typing) annotateLengths(expr, typing.table, typing.hostVars);
   if (hasSubquery(expr)) throw new NotSupportedError(`Sous-requête dans une expression avec agrégat ou GROUP BY '${text}'`);

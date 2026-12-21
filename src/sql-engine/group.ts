@@ -142,6 +142,28 @@ export function groupRows(q: GroupQuery): any[] {
   }
   const order = q.orderBy === undefined ? undefined : orderKeys(q.orderBy, q.items, groupColumns, q.known, add, hidden);
 
+  return runGroups({ table: q.table, rows: q.rows, hostVars: q.hostVars, groupColumns, groupExprs, specs, placeholders, computed, hiddenKeys, order,
+    having: having === undefined ? undefined : holder => compileWhere(having!, holder, q.hostVars, q.tables, undefined, groupExprs) });
+}
+
+// Ce que l'analyse d'un SELECT groupé (texte : groupRows ; arbre : group-tree.ts) remet à l'exécution
+export interface GroupRun {
+  table: TableDefinition;
+  rows: any[];                                    // lignes retenues par WHERE
+  hostVars: HostVariables;
+  groupColumns: string[];                         // colonnes de groupe (noms de colonnes ou clés GRPn)
+  groupExprs: GroupExpr[];
+  specs: Map<string, Aggregate>;                  // agrégats à calculer, par texte normalisé
+  placeholders: Map<string, string>;              // texte normalisé d'un agrégat -> colonne AGGn vue par les expressions et HAVING
+  computed: { key: string; expr: SqlExpr }[];     // expressions de la liste et du ORDER BY, sur la ligne de groupe
+  hiddenKeys: string[];                           // clés cachées (ORDERn) retirées après le tri
+  order?: OrderKey[];
+  having?: (holder: TableDefinition) => (row: any) => boolean;   // prédicat HAVING, compilé sur la ligne de groupe
+}
+
+export function runGroups(g: GroupRun): any[] {
+  const { groupColumns, groupExprs, specs, placeholders, computed, hiddenKeys, order } = g;
+  const q = { table: g.table, rows: g.rows, hostVars: g.hostVars };
   // Groupes dans l'ordre de première apparition, puis résultat : colonnes de groupe et agrégats demandés
   const groups = new Map<string, any[]>();
   const rows = groupExprs.length === 0 ? q.rows : q.rows.map(row => ({ ...row, ...Object.fromEntries(groupExprs.map(g => [g.key, evaluateExpression(g.expr, row, q.hostVars)])) }));
@@ -169,8 +191,8 @@ export function groupRows(q: GroupQuery): any[] {
     return out;
   });
   let kept = outputs;
-  if (having !== undefined) {
-    const holds = compileWhere(having, holder, q.hostVars, q.tables, undefined, groupExprs);
+  if (g.having) {
+    const holds = g.having(holder);
     kept = outputs.filter((_, i) => holds(holder.data[i]));
   }
   // Sans ORDER BY, l'ordre des groupes n'est pas garanti par DB2 for i : ordre croissant des colonnes de groupe (écrivez ORDER BY)

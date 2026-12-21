@@ -1,10 +1,11 @@
 // Résolution des noms d'un SELECT sur une seule source : qualifieur (alias de table), colonnes connues, ORDER BY.
 // Une seule source : aucune ambiguïté possible (-203 viendra avec les jointures) ; un qualifieur autre que le nom exposé est -206.
+import type { TableDefinition } from '../context';
 import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import type { OrderItem, SelectItem } from './select-ast';
 import type { OrderKey } from './order';
-import { getHostVariable } from './support';
+import { getHostVariable, tableColumnNames } from './support';
 import type { HostVariables } from './types';
 import { SqlError } from './types';
 
@@ -55,4 +56,11 @@ export function orderKeys(order: OrderItem[], selected: string[], known: Set<str
     }
     return { column: `ORDER#${index}`, descending, expr: term.expr };
   });
+}
+
+// Liste : * (seul) ou colonnes dans l'ordre ; avec d'autres éléments, * et corr.* deviennent les colonnes de la table
+export function expandList(items: SelectItem[], table: TableDefinition): SelectItem[] {
+  const star = (i: SelectItem) => i.kind !== 'expr';
+  if (items.length === 1 && star(items[0])) return [{ kind: 'star' }];
+  return items.flatMap(i => star(i) ? tableColumnNames(table).map(name => ({ kind: 'expr' as const, expr: { kind: 'column' as const, name } })) : [i]);
 }

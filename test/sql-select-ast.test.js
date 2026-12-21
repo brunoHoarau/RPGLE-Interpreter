@@ -18,10 +18,10 @@ const refused = (sql, message) => assert.throws(() => parseSelect(sql), error =>
 
 test('liste, alias avec et sans AS, DISTINCT et ALL', () => {
   assert.deepEqual(parseSelect('select a, b as x, c y from t'), {
-    distinct: false, items: [item(col('A')), item(col('B'), 'X'), item(col('C'), 'Y')], from: table('t') });
+    distinct: false, items: [item(col('A')), item(col('B'), 'X'), { ...item(col('C'), 'Y'), noAs: true }], from: table('t') });
   assert.equal(parseSelect('select distinct a from t').distinct, true);
   assert.equal(parseSelect('select all a from t').distinct, false);
-  assert.deepEqual(parseSelect('select a + 1 total, count(*) from t;').items, [item(bin('+', col('A'), lit(1)), 'TOTAL'), item({ kind: 'call', name: 'COUNT', args: [], star: true })]);
+  assert.deepEqual(parseSelect('select a + 1 total, count(*) from t;').items, [{ ...item(bin('+', col('A'), lit(1)), 'TOTAL'), noAs: true }, item({ kind: 'call', name: 'COUNT', args: [], star: true })]);
 });
 
 test('* et corr.*', () => {
@@ -124,10 +124,11 @@ test('mots-clés dans une chaîne ou comme alias de colonne : pas des clauses', 
 
 test('parenthèses imbriquées et sous-requêtes dans les expressions (texte conservé)', () => {
   const stmt = parseSelect('select ((a + (b * 2))) x from t where a in (select k from u where (k > 1)) order by (a)');
-  assert.deepEqual(stmt.items[0], item(bin('+', col('A'), bin('*', col('B'), lit(2))), 'X'));
+  assert.deepEqual(stmt.items[0], { ...item(bin('+', col('A'), bin('*', col('B'), lit(2))), 'X'), noAs: true });
   assert.equal(stmt.where.kind, 'in');
   assert.equal(stmt.where.sub.sql, 'select k from u where (k > 1)');
   assert.deepEqual(stmt.orderBy, [{ expr: col('A'), descending: false }]);
+  assert.equal(parseSelect('select a from t where b = 1 and (c)').whereText, 'b = 1 and (c)');
 });
 
 test('refus explicites', () => {
