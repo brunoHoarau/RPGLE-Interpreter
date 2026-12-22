@@ -25,14 +25,15 @@ type Tables = { [name: string]: TableDefinition };
 type TableFrom = Extract<SelectStmt['from'], { kind: 'table' }>;
 
 // Noms de colonnes inconnus au premier passage : tout nom est une colonne (seul le FROM de l'arbre sert alors)
-class AnyColumn extends Set<string> { has(): boolean { return true; } }
+export class AnyColumn extends Set<string> { has(): boolean { return true; } }
 
-const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
+export const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
   [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.groupBy ?? []), ...(stmt.having ? [stmt.having] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
 
 // Table seule : le cas pris en charge ici. Renvoie 'groupé' (GROUP BY, HAVING ou agrégat dans la liste), 'simple', ou undefined (chemin texte)
-function classify(stmt: SelectStmt): 'simple' | 'groupé' | undefined {
-  if (stmt.from.kind !== 'table' || stmt.from.name.startsWith('__')) return undefined;
+// joined : le FROM est une jointure (select-join.ts) et non une table seule
+export function classify(stmt: SelectStmt, joined = false): 'simple' | 'groupé' | undefined {
+  if (joined ? stmt.from.kind !== 'join' : stmt.from.kind !== 'table' || stmt.from.name.startsWith('__')) return undefined;
   // Un NULL seul dans la liste : le chemin texte le prend pour une colonne, on ne l'imite pas
   if (stmt.items.some(i => i.kind === 'expr' && i.expr.kind === 'literal' && i.expr.value === null)) return undefined;
   // Alias sans AS après un nombre (« 2 days », « d + 2 weeks » : durée étiquetée mal écrite) : le chemin texte refuse ces constructions
@@ -63,17 +64,29 @@ export function planSimpleSelect(tables: Tables, sql: string, hostVars: HostVari
   } catch {
     return undefined;   // en cas de doute (syntaxe, refus, table inconnue) le chemin texte décide, avec ses propres messages
   }
-  if (kind === 'simple') return run(tables, stmt, table, hostVars, distinct || stmt.distinct);
+  if (kind === 'simple') return run(tables, stmt, table, prepare(tables, stmt, table, hostVars), hostVars, distinct || stmt.distinct);
   // Groupé : toute erreur est laissée au chemin texte, qui a le texte écrit des éléments pour formuler ses messages (SQLCOD -119, -120, -122…)
   try {
-    return runGrouped(tables, stmt, table, hostVars, distinct || stmt.distinct);
+    return runGrouped(tables, stmt, table, prepare(tables, stmt, table, hostVars), hostVars, distinct || stmt.distinct);
   } catch {
     return undefined;
   }
 }
 
+// Lignes à traiter (déjà filtrées par WHERE), variables INTO, colonnes connues, nom exposé de la source
+export interface Prepared { rows: any[]; targets: IntoTarget[]; known: Set<string>; exposed: string }
+
+export function intoTargets(stmt: SelectStmt, hostVars: HostVariables): IntoTarget[] {
+  const targets = stmt.into ?? [];
+  for (const target of targets) {
+    // IBM remplit les sous-champs d'une DS entière : non simulé
+    if (isDataStructure(hostVars.get(target.name))) throw new NotSupportedError(`INTO d'une structure de données entière ':${target.name}'`);
+  }
+  return targets;
+}
+
 // Qualifieurs retirés, INTO contrôlé, lignes retenues par WHERE
-function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables): { rows: any[]; targets: IntoTarget[]; known: Set<string>; exposed: string } {
+function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables): Prepared {
   const from = stmt.from as TableFrom;
   const exposed = exposedName(from.name, from.alias);
   // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
@@ -82,11 +95,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   if (stmt.having) stripQualifiers(stmt.having, exposed);
   stmt.orderBy?.forEach(o => { if (o.expr) stripQualifiers(o.expr, exposed); });
   stmt.items.forEach(item => stripItemQualifiers(item, exposed));
-  const targets = stmt.into ?? [];
-  for (const target of targets) {
-    // IBM remplit les sous-champs d'une DS entière : non simulé
-    if (isDataStructure(hostVars.get(target.name))) throw new NotSupportedError(`INTO d'une structure de données entière ':${target.name}'`);
-  }
+  const targets = intoTargets(stmt, hostVars);
   const known = columnNames(table);
   let rows = [...table.data];
   if (stmt.where) {
@@ -97,8 +106,8 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
 }
 
 // Plusieurs lignes en une : groupes, agrégats, HAVING (group-tree.ts), puis DISTINCT et FETCH FIRST
-function runGrouped(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
-  const { rows, targets, known } = prepare(tables, stmt, table, hostVars);
+export function runGrouped(tables: Tables, stmt: SelectStmt, table: TableDefinition, prepared: Prepared, hostVars: HostVariables, distinct: boolean): SelectPlan {
+  const { rows, targets, known } = prepared;
   const grouped = runGroupedSelect({ stmt, list: expandList(stmt.items, table), table, rows, known, hostVars, tables });
   const plan: SelectPlan = { table, items: grouped.items, targets, hasInto: stmt.into !== undefined, rows: grouped.rows };
   if (distinct) plan.rows = distinctRows(plan);
@@ -106,8 +115,7 @@ function runGrouped(tables: Tables, stmt: SelectStmt, table: TableDefinition, ho
   return plan;
 }
 
-function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, distinct: boolean): SelectPlan {
-  const prepared = prepare(tables, stmt, table, hostVars);
+export function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, prepared: Prepared, hostVars: HostVariables, distinct: boolean): SelectPlan {
   const { targets, known, exposed } = prepared;
   let rows = prepared.rows;
   // Nom de colonne ou clé calculée (alias AS, sinon EXPRn où n est le rang dans la liste)

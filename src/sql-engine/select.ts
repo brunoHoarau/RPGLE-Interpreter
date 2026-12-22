@@ -23,6 +23,7 @@ import { annotateLengths } from './length';
 import { resolveSubqueries } from './subquery';
 import { checkExpression } from './select-scope';
 import { planSimpleSelect } from './select-run';
+import { planJoinSelect } from './select-join';
 
 // Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
 export interface SelectPlan { table: TableDefinition; items: string[]; targets: IntoTarget[]; hasInto: boolean; rows: any[] }
@@ -121,8 +122,8 @@ export function distinctRows(plan: SelectPlan): any[] {
 }
 
 export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables, distinct = false): SelectPlan {
-  // Table seule non groupée : exécutée depuis l'arbre de l'instruction (select-run.ts) ; le reste passe par le chemin texte ci-dessous
-  const simple = planSimpleSelect(tables, sql, hostVars, distinct);
+  // Table seule, ou jointure de tables (select-join.ts) : exécutée depuis l'arbre de l'instruction (select-run.ts) ; le reste passe par le chemin texte ci-dessous
+  const simple = planSimpleSelect(tables, sql, hostVars, distinct) ?? planJoinSelect(tables, sql, hostVars, distinct);
   if (simple) return simple;
   // SELECT DISTINCT | ALL : le quantificateur est retiré, DISTINCT s'appliquera avant FETCH FIRST
   const quantifier = /^SELECT\s+(DISTINCT|ALL)\s+/i.exec(sql);

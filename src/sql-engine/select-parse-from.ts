@@ -77,7 +77,7 @@ function parseRef(c: Cursor, parseSelect: SelectParser): FromItem {
     const inner = parseFrom(c, parseSelect);
     expectKind(c, 'rparen');
     if (correlation(c)) return refuse('Nom de corrélation sur une jointure entre parenthèses');
-    return inner;
+    return inner.kind === 'join' ? { ...inner, paren: true } : inner;
   }
   if (t?.kind !== 'word' || CLAUSE_WORDS.test(t.value)) return syntaxError(c, 'nom de table');
   c.pos++;
