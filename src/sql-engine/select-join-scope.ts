@@ -6,6 +6,8 @@ import { NotSupportedError } from '../errors';
 import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import type { SelectItem } from './select-ast';
+import { ambiguous, viaOuter } from './select-outer';
+import type { Getter, OuterBinding, Scope } from './select-outer';
 import { SqlError } from './types';
 
 export interface JoinSource { exposed: string; columns: string[]; types: Map<string, string | undefined> }   // types : type déclaré (tables.json) de chaque colonne
@@ -18,7 +20,8 @@ const scopeError = <T extends Error>(e: T): T => { scopeErrors.add(e); return e;
 export const columnKey = (rank: number, column: string): string => `${rank}#${column}`;
 const columnRef = (rank: number, column: string): SqlExpr => ({ kind: 'column', name: columnKey(rank, column) });
 
-export class JoinScope {
+export class JoinScope implements Scope {
+  outer?: OuterBinding;   // requête externe, si ce SELECT est lui-même une sous-requête corrélée
   readonly sources: JoinSource[] = [];
   readonly using = new Map<string, number[]>();   // colonne de USING -> rangs des sources fusionnées
   usingJoins = 0;
@@ -56,6 +59,23 @@ export class JoinScope {
       return { kind: 'binary', op: '=', left: leftExpr, right: columnRef(rank, column) };
     });
     return terms.reduce((a, b): SqlExpr => ({ kind: 'binary', op: 'and', left: a, right: b }));
+  }
+
+  // Lecture d'une colonne de la jointure par une sous-requête : (qualifieur, nom) -> valeur dans la ligne jointe ; un nom absent est cherché dans la requête externe
+  lookup(qualifier: string | undefined, name: string): Getter | undefined {
+    if (qualifier !== undefined) {
+      const rank = this.sources.findIndex(s => s.exposed === qualifier);
+      if (rank < 0) return viaOuter(this.outer, qualifier, name);
+      if (!this.sources[rank].columns.includes(name)) return undefined;
+      if (this.using.get(name)?.includes(rank)) throw scopeError(new NotSupportedError(`Référence qualifiée ${qualifier}.${name} à une colonne de USING`));
+      const key = columnKey(rank, name);
+      return row => row[key] ?? null;
+    }
+    const ranks = this.using.get(name) ?? this.sources.flatMap((s, rank) => s.columns.includes(name) ? [rank] : []);
+    if (ranks.length === 0) return viaOuter(this.outer, qualifier, name);
+    if (ranks.length > 1 && !this.using.has(name)) throw scopeError(ambiguous(name));
+    const keys = ranks.map(rank => columnKey(rank, name));
+    return row => keys.map(k => row[k]).find(v => v !== undefined && v !== null) ?? null;
   }
 
   // Résout, sur place, les colonnes de l'expression. aliases : noms (AS) de la liste du SELECT, prioritaires sur les colonnes quand le nom est nu (ORDER BY).

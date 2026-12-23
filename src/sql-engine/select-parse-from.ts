@@ -67,12 +67,14 @@ function parseRef(c: Cursor, parseSelect: SelectParser): FromItem {
   if (t?.kind === 'lparen') {
     c.pos++;
     if (isWord(c, 'SELECT')) {
+      const textStart = c.tokens[c.pos].start ?? 0;
       const select = parseSelect(c);
+      const textEnd = c.tokens[c.pos]?.start ?? c.text.length;
       expectKind(c, 'rparen');
       const corr = correlation(c);
       if (!corr) return refuse('Table dérivée sans nom de corrélation (obligatoire dans Db2 for i)');
       const columns = isKind(c, 'lparen') ? columnList(c) : undefined;
-      return { kind: 'derived', select, alias: corr, ...(columns && { columns }) };
+      return { kind: 'derived', select, alias: corr, ...(columns && { columns }), sql: c.text.slice(textStart, textEnd).trim() };
     }
     const inner = parseFrom(c, parseSelect);
     expectKind(c, 'rparen');

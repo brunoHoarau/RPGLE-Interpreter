@@ -6,6 +6,7 @@ import { NotSupportedError } from '../errors';
 import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import { planSelect, selectedColumns } from './select';
+import type { SelectPlan } from './select';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 
@@ -45,7 +46,13 @@ function bindOuter(sql: string, outer: Outer, qualified: boolean, bare: Set<stri
 // Remplit `values` (sous-requête non corrélée) ou `bind` (corrélée) de chaque sous-requête de l'arbre.
 // `values` : EXISTS : une valeur par ligne ; autres : première et seule colonne
 export function resolveSubqueries(expr: SqlExpr, tables: Tables | undefined, hostVars: HostVariables, outer?: Outer): void {
-  const sub = expr.kind === 'subquery' || expr.kind === 'exists' || expr.kind === 'quantified' || expr.kind === 'in' || expr.kind === 'rowIn' ? expr.sub : undefined;
+  resolveNode(expr, tables, hostVars, outer);
+  childrenOf(expr).forEach(child => resolveSubqueries(child, tables, hostVars, outer));
+}
+
+// La sous-requête du nœud lui-même (pas de ses enfants), par le texte : chemin de INSERT / UPDATE / DELETE, et repli du chemin de l'arbre (select-subquery.ts)
+export function resolveNode(expr: SqlExpr, tables: Tables | undefined, hostVars: HostVariables, outer?: Outer): void {
+  const sub = subqueryOf(expr);
   if (sub) {
     if (!tables) throw new NotSupportedError('Sous-requête à cet endroit');
     const exists = expr.kind === 'exists';
@@ -81,11 +88,17 @@ export function resolveSubqueries(expr: SqlExpr, tables: Tables | undefined, hos
       throw error;
     }
   }
-  childrenOf(expr).forEach(child => resolveSubqueries(child, tables, hostVars, outer));
 }
 
+export const subqueryOf = (expr: SqlExpr) =>
+  expr.kind === 'subquery' || expr.kind === 'exists' || expr.kind === 'quantified' || expr.kind === 'in' || expr.kind === 'rowIn' ? expr.sub : undefined;
+
 function run(sql: string, tables: Tables, hostVars: HostVariables, anyColumns: boolean, scalar: boolean, width: number): any[] {
-  const plan = planSelect(tables, sql, hostVars);
+  return shapeValues(planSelect(tables, sql, hostVars), anyColumns, scalar, width);
+}
+
+// Valeurs d'une sous-requête : une par ligne pour EXISTS, la première colonne pour les autres, width colonnes pour une comparaison de lignes
+export function shapeValues(plan: SelectPlan, anyColumns: boolean, scalar: boolean, width: number): any[] {
   const columns = selectedColumns(plan);
   if (anyColumns) return plan.rows.map(() => 1);
   if (width > 0) {

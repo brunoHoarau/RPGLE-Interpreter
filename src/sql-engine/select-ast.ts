@@ -12,7 +12,7 @@ export type JoinType = 'INNER' | 'LEFT' | 'RIGHT' | 'FULL' | 'CROSS';   // la vi
 
 export type FromItem =
   | { kind: 'table'; name: string; alias?: string }     // name tel qu'écrit (schema.table ou schema/table, sans blancs)
-  | { kind: 'derived'; select: SelectStmt; alias: string; columns?: string[] }   // (SELECT ...) corr [(col, ...)]
+  | { kind: 'derived'; select: SelectStmt; alias: string; columns?: string[]; sql: string }   // (SELECT ...) corr [(col, ...)] ; sql : texte du SELECT intérieur (réanalysé avec ses propres colonnes connues)
   | { kind: 'join'; type: JoinType; left: FromItem; right: FromItem; on?: SqlExpr; using?: string[]; paren?: true };   // paren : jointure écrite entre parenthèses
 
 // Terme d'ORDER BY : numéro de colonne de la liste (ordinal) ou expression (un nom nu est une colonne ou un alias, résolu plus tard)

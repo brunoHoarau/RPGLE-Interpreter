@@ -1,4 +1,4 @@
-// Exécution d'un SELECT sur une seule table (sans jointure, sans table dérivée), groupé ou non, à partir de l'arbre de select-parse.ts.
+// Exécution d'un SELECT sur une seule source (table, ou table dérivée déjà matérialisée par select-derived.ts), groupé ou non, à partir de l'arbre de select-parse.ts.
 // Le résultat a la forme de l'ancien chemin (SelectPlan : lignes de la table complétées des colonnes calculées) ; ce qui n'est pas
 // couvert renvoie undefined et l'appelant retombe sur le chemin texte, qui décide alors du résultat ou du refus.
 import type { TableDefinition } from '../context';
@@ -10,13 +10,16 @@ import { annotateLengths } from './length';
 import { stripQualifier } from './join';
 import type { FromTable } from './join';
 import type { SelectItem, SelectStmt } from './select-ast';
-import { parseSelect } from './select-parse';
 import { hasAggregate, hasScalarMinMax, runGroupedSelect } from './group-tree';
 import { checkExpression, exposedName, expandList, orderKeys, stripItemQualifiers, stripQualifiers } from './select-scope';
 import { distinctRows, selectedColumns, sortWithExpressions } from './select';
 import type { SelectPlan } from './select';
 import { columnNames, getTable } from './support';
-import { resolveSubqueries } from './subquery';
+import { resolveNode } from './subquery';
+import { bindOuterRefs, SimpleScope } from './select-outer';
+import type { InnerSource, OuterBinding } from './select-outer';
+import { treeResolver } from './select-subquery';
+import type { Parse } from './select-derived';
 import type { IntoTarget } from './into';
 import type { HostVariables } from './types';
 import { compileWhereExpr } from './where';
@@ -48,33 +51,33 @@ export function classify(stmt: SelectStmt, joined = false): 'simple' | 'groupé'
 }
 
 // Plan du SELECT, ou undefined (construction hors périmètre, ou refus que le chemin texte formule lui-même)
-export function planSimpleSelect(tables: Tables, sql: string, hostVars: HostVariables, distinct: boolean): SelectPlan | undefined {
+export function planSimpleSelect(tables: Tables, parse: Parse, hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan | undefined {
   let stmt: SelectStmt;
   let table: TableDefinition;
   let kind: 'simple' | 'groupé';
   try {
     // Premier passage : le FROM donne la table, donc les colonnes connues (une colonne nommée DATE ou USER n'est pas un registre) ; second : l'arbre utile
-    const first = parseSelect(sql, new AnyColumn());
+    const first = parse(new AnyColumn());
     if (!classify(first)) return undefined;
     table = getTable(tables, (first.from as TableFrom).name);
-    stmt = parseSelect(sql, columnNames(table));
+    stmt = parse(columnNames(table));
     const k = classify(stmt);
     if (!k) return undefined;
     kind = k;
   } catch {
     return undefined;   // en cas de doute (syntaxe, refus, table inconnue) le chemin texte décide, avec ses propres messages
   }
-  if (kind === 'simple') return run(tables, stmt, table, prepare(tables, stmt, table, hostVars), hostVars, distinct || stmt.distinct);
+  if (kind === 'simple') return run(tables, stmt, table, prepare(tables, stmt, table, hostVars, outer), hostVars, distinct || stmt.distinct);
   // Groupé : toute erreur est laissée au chemin texte, qui a le texte écrit des éléments pour formuler ses messages (SQLCOD -119, -120, -122…)
   try {
-    return runGrouped(tables, stmt, table, prepare(tables, stmt, table, hostVars), hostVars, distinct || stmt.distinct);
+    return runGrouped(tables, stmt, table, prepare(tables, stmt, table, hostVars, outer), hostVars, distinct || stmt.distinct);
   } catch {
     return undefined;
   }
 }
 
-// Lignes à traiter (déjà filtrées par WHERE), variables INTO, colonnes connues, nom exposé de la source
-export interface Prepared { rows: any[]; targets: IntoTarget[]; known: Set<string>; exposed: string }
+// Lignes à traiter (déjà filtrées par WHERE), variables INTO, colonnes connues, résolution des sous-requêtes des expressions
+export interface Prepared { rows: any[]; targets: IntoTarget[]; known: Set<string>; resolve: (expr: SqlExpr) => void }
 
 export function intoTargets(stmt: SelectStmt, hostVars: HostVariables): IntoTarget[] {
   const targets = stmt.into ?? [];
@@ -86,9 +89,14 @@ export function intoTargets(stmt: SelectStmt, hostVars: HostVariables): IntoTarg
 }
 
 // Qualifieurs retirés, INTO contrôlé, lignes retenues par WHERE
-function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables): Prepared {
+function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostVars: HostVariables, outer?: OuterBinding): Prepared {
   const from = stmt.from as TableFrom;
   const exposed = exposedName(from.name, from.alias);
+  const known = columnNames(table);
+  // Sous-requête corrélée : les références à la requête externe deviennent des valeurs, avant la résolution des qualifieurs
+  if (outer) bindOuter(stmt, [{ exposed, columns: known }], outer);
+  const scope = new SimpleScope(exposed, known, outer);
+  const resolve = treeResolver(tables, hostVars, scope, e => resolveNode(e, tables, hostVars, { exposed, columns: known }));
   // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
   if (stmt.where) stripQualifiers(stmt.where, exposed);
   stmt.groupBy?.forEach(g => stripQualifiers(g, exposed));
@@ -96,13 +104,13 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   stmt.orderBy?.forEach(o => { if (o.expr) stripQualifiers(o.expr, exposed); });
   stmt.items.forEach(item => stripItemQualifiers(item, exposed));
   const targets = intoTargets(stmt, hostVars);
-  const known = columnNames(table);
   let rows = [...table.data];
   if (stmt.where) {
-    const clause = ` ${stripQualifier(stmt.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
-    rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed));
+    // Texte de la condition pour les messages ; avec une requête externe, ses qualifieurs (déjà remplacés par leurs valeurs dans l'arbre) restent écrits
+    const clause = ` ${outer ? stmt.whereText ?? '' : stripQualifier(stmt.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
+    rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed, resolve));
   }
-  return { rows, targets, known, exposed };
+  return { rows, targets, known, resolve };
 }
 
 // Plusieurs lignes en une : groupes, agrégats, HAVING (group-tree.ts), puis DISTINCT et FETCH FIRST
@@ -116,7 +124,7 @@ export function runGrouped(tables: Tables, stmt: SelectStmt, table: TableDefinit
 }
 
 export function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, prepared: Prepared, hostVars: HostVariables, distinct: boolean): SelectPlan {
-  const { targets, known, exposed } = prepared;
+  const { targets, known, resolve } = prepared;
   let rows = prepared.rows;
   // Nom de colonne ou clé calculée (alias AS, sinon EXPRn où n est le rang dans la liste)
   const list = expandList(stmt.items, table);
@@ -131,7 +139,7 @@ export function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, pr
   for (const { expr } of computed) {
     checkExpression(expr, known, hostVars);
     annotateLengths(expr, table, hostVars);
-    resolveSubqueries(expr, tables, hostVars, { exposed, columns: known });
+    resolve(expr);
   }
   if (computed.length > 0) {
     rows = rows.map(row => {
@@ -153,4 +161,12 @@ export function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, pr
   if (distinct) plan.rows = distinctRows(plan);
   if (stmt.fetchFirst !== undefined) plan.rows = plan.rows.slice(0, stmt.fetchFirst);
   return plan;
+}
+
+// Références externes de toutes les expressions du SELECT (un alias de la liste est prioritaire sur une colonne externe dans ORDER BY seulement)
+export function bindOuter(stmt: SelectStmt, inner: InnerSource[], outer: OuterBinding): void {
+  const aliases = new Set(stmt.items.flatMap(i => i.kind === 'expr' && i.alias ? [i.alias] : []));
+  const order = stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [];
+  bindOuterRefs(exprsOf(stmt).filter(e => !order.includes(e)), inner, new Set(), outer);
+  bindOuterRefs(order, inner, aliases, outer);
 }

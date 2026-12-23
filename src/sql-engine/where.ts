@@ -21,7 +21,7 @@ export function compileWhere(clause: string, table: TableDefinition, hostVars: H
 }
 
 // Même contrôle et même évaluation pour une condition déjà analysée (clause : son texte, pour les messages)
-export function compileWhereExpr(expr: SqlExpr, clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }, exposed?: string): (row: any) => boolean {
+export function compileWhereExpr(expr: SqlExpr, clause: string, table: TableDefinition, hostVars: HostVariables, tables?: { [name: string]: TableDefinition }, exposed?: string, resolver?: (expr: SqlExpr) => void): (row: any) => boolean {
   const known = columnNames(table);
   const check = (e: SqlExpr): void => {
     if (e.kind === 'column' && !known.has(e.name)) throw new Error(`Colonne inconnue: ${e.name}`);
@@ -30,7 +30,8 @@ export function compileWhereExpr(expr: SqlExpr, clause: string, table: TableDefi
   };
   check(expr);
   annotateLengths(expr, table, hostVars);
-  resolveSubqueries(expr, tables, hostVars, exposed === undefined ? undefined : { exposed, columns: known });
+  if (resolver) resolver(expr);   // chemin de l'arbre (select-subquery.ts)
+  else resolveSubqueries(expr, tables, hostVars, exposed === undefined ? undefined : { exposed, columns: known });
   return (row: any) => {
     const value = evaluateExpression(expr, row, hostVars);
     if (value !== null && typeof value !== 'boolean') throw new NotSupportedError(`Clause WHERE non booléenne : ${clause}`);

@@ -1,14 +1,18 @@
 // Exécution d'un SELECT à plusieurs sources (FROM a JOIN b ..., a, b) depuis l'arbre de select-parse.ts, groupé ou non.
 // Les lignes jointes sont construites ici (INNER / LEFT / RIGHT / FULL / CROSS, ON, USING) ; les noms sont résolus par select-join-scope.ts ;
 // le reste (liste, ORDER BY, groupes, DISTINCT, FETCH FIRST) est celui d'une table seule (select-run.ts) sur la table virtuelle des lignes jointes.
-// Hors périmètre, donc laissé au chemin texte : table dérivée, jointure imbriquée à droite ou entre parenthèses, sous-requête dans une expression.
+// Hors périmètre, donc laissé au chemin texte : jointure imbriquée à droite ou entre parenthèses, sous-requête dans une condition ON.
+// Les tables dérivées sont matérialisées avant (select-derived.ts) ; une sous-requête de WHERE ou de la liste voit la jointure comme portée.
 // Une erreur de résolution des noms sort telle quelle ; toute autre erreur renvoie undefined (le chemin texte les formule avec ses messages).
 import type { TableDefinition } from '../context';
-import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import { compileWhereExpr } from './where';
 import type { FromItem, JoinType, SelectStmt } from './select-ast';
-import { parseSelect } from './select-parse';
+import { bindOuter } from './select-run';
+import { bindOuterRefs } from './select-outer';
+import type { OuterBinding } from './select-outer';
+import { treeResolver } from './select-subquery';
+import type { Parse } from './select-derived';
 import { JoinScope, columnKey, isScopeError } from './select-join-scope';
 import { exposedName } from './select-scope';
 import { AnyColumn, classify, exprsOf, intoTargets, run, runGrouped } from './select-run';
@@ -28,8 +32,6 @@ function chain(from: FromItem): { first: TableRef; steps: Step[] } | undefined {
   if (!left) return undefined;
   return { first: left.first, steps: [...left.steps, { type: from.type, ref: from.right, ...(from.on && { on: from.on }), ...(from.using && { using: from.using }) }] };
 }
-
-const hasSub = (e: SqlExpr): boolean => e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || ((e.kind === 'in' || e.kind === 'rowIn') && e.sub !== undefined) || childrenOf(e).some(hasSub);
 
 // Lignes d'une source : une clé par colonne (valeur absente = NULL)
 function sourceRows(rank: number, columns: string[], table: TableDefinition): any[] {
@@ -69,37 +71,44 @@ function joinRows(type: JoinType, rows: any[], right: any[], leftNull: any, righ
   });
 }
 
-export function planJoinSelect(tables: Tables, sql: string, hostVars: HostVariables, distinct: boolean): SelectPlan | undefined {
+export function planJoinSelect(tables: Tables, parse: Parse, hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan | undefined {
   let stmt: SelectStmt;
   let shape: NonNullable<ReturnType<typeof chain>>;
   let kind: 'simple' | 'groupé';
   try {
     // Premier passage : le FROM donne les tables, donc les colonnes connues (une colonne nommée DATE n'est pas un registre) ; second : l'arbre utile
-    const first = parseSelect(sql, new AnyColumn());
+    const first = parse(new AnyColumn());
     if (first.from.kind !== 'join') return undefined;
     const firstShape = chain(first.from);
     if (!firstShape) return undefined;
     const known = new Set<string>();
     for (const ref of [firstShape.first, ...firstShape.steps.map(s => s.ref)]) columnNames(getTable(tables, ref.name)).forEach(c => known.add(c));
-    stmt = parseSelect(sql, known);
+    stmt = parse(known);
     const k = classify(stmt, true);
     const s = chain(stmt.from);
-    if (!k || !s || exprsOf(stmt).some(hasSub)) return undefined;
+    if (!k || !s) return undefined;
     shape = s;
     kind = k;
   } catch {
     return undefined;
   }
   try {
-    return execute(tables, stmt, shape, kind, hostVars, distinct || stmt.distinct);
+    return execute(tables, stmt, shape, kind, hostVars, distinct || stmt.distinct, outer);
   } catch (error) {
     if (isScopeError(error)) throw error;
     return undefined;
   }
 }
 
-function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType<typeof chain>>, kind: 'simple' | 'groupé', hostVars: HostVariables, distinct: boolean): SelectPlan {
+function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType<typeof chain>>, kind: 'simple' | 'groupé', hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan {
   const scope = new JoinScope();
+  scope.outer = outer;
+  if (outer) {
+    // Sous-requête corrélée : références à la requête externe remplacées par leurs valeurs, avant la résolution des noms de la jointure
+    const inner = [shape.first, ...shape.steps.map(s => s.ref)].map(ref => { const t = getTable(tables, ref.name); return { exposed: exposedName(ref.name, ref.alias), columns: tableColumnNames(t) }; });
+    bindOuterRefs(shape.steps.flatMap(s => s.on ? [s.on] : []), inner, new Set(), outer);
+    bindOuter(stmt, inner, outer);
+  }
   const addSource = (ref: TableRef): any[] => {
     const table = getTable(tables, ref.name);
     const columns = tableColumnNames(table);
@@ -128,7 +137,8 @@ function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType
   stmt.orderBy?.forEach(o => { if (o.expr) scope.resolve(o.expr, aliases); });
   stmt.items = scope.resolveItems(stmt.items);
   const known = columnNames(table);
-  const kept = stmt.where ? rows.filter(compileWhereExpr(stmt.where, stmt.whereText ?? '', table, hostVars)) : rows;
-  const prepared = { rows: kept, targets: intoTargets(stmt, hostVars), known, exposed: '' };
+  const resolve = treeResolver(tables, hostVars, scope, () => { throw new Error('Sous-requête hors du périmètre de l\'arbre'); });   // repli : le chemin texte (planJoinSelect renvoie undefined)
+  const kept = stmt.where ? rows.filter(compileWhereExpr(stmt.where, stmt.whereText ?? '', table, hostVars, tables, undefined, resolve)) : rows;
+  const prepared = { rows: kept, targets: intoTargets(stmt, hostVars), known, resolve };
   return kind === 'simple' ? run(tables, stmt, table, prepared, hostVars, distinct) : runGrouped(tables, stmt, table, prepared, hostVars, distinct);
 }
