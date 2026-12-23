@@ -195,10 +195,9 @@ test('SQL UPDATE sans WHERE : toutes les lignes', () => {
   assert.ok(out.some(l => /3 ligne/.test(l)));
 });
 
-test('SQL SET : liste de colonnes et sous-requête refusées', () => {
+test('SQL SET : liste de colonnes refusée (sous-requête : voir sql-modification-arbre)', () => {
   for (const sql of [
     `exec sql update customers set (name, city) = ('a', 'b') where id = 1;`,
-    `exec sql update customers set balance = (select max(balance) from customers) where id = 1;`,
   ]) {
     assert.throws(() => run(`${sql} dsply 'continue';`, customersContext()), NOT_SUPPORTED, sql);
   }

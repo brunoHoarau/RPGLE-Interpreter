@@ -10,12 +10,12 @@ import { annotateLengths } from './length';
 
 // Analyse une expression de valeur et renvoie une fonction (ligne, variables hôtes) => valeur.
 // `columns` : colonnes utilisables (SET) ; null pour VALUES, où aucune colonne n'est visible.
-// Les constructions hors périmètre (CASE, CAST, sous-requêtes, registres spéciaux...) arrêtent le programme.
-export function compileValue(text: string, columns: Set<string> | null, table?: TableDefinition, hostVars?: HostVariables): (row: any, hostVars: HostVariables) => any {
+// `resolver` : résolution des sous-requêtes (modify-where.ts) ; sans lui, une sous-requête arrête le programme, comme toute construction hors périmètre.
+export function compileValue(text: string, columns: Set<string> | null, table?: TableDefinition, hostVars?: HostVariables, resolver?: (expr: SqlExpr) => void): (row: any, hostVars: HostVariables) => any {
   const expr = parseExpression(text, columns);
   if (table && hostVars) annotateLengths(expr, table, hostVars);
   const check = (e: SqlExpr): void => {
-    if (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || ((e.kind === 'in' || e.kind === 'rowIn') && e.sub)) {
+    if (!resolver && (e.kind === 'subquery' || e.kind === 'exists' || e.kind === 'quantified' || ((e.kind === 'in' || e.kind === 'rowIn') && e.sub))) {
       throw new NotSupportedError(`Sous-requête dans une expression de valeur '${text.trim()}'`);
     }
     if (e.kind === 'column') {
@@ -25,6 +25,7 @@ export function compileValue(text: string, columns: Set<string> | null, table?: 
     childrenOf(e).forEach(check);
   };
   check(expr);
+  if (resolver) resolver(expr);
   return (row, hostVars) => {
     const value = evaluateExpression(expr, row, hostVars);
     // Un prédicat (comparaison, LIKE...) n'est pas une valeur de colonne

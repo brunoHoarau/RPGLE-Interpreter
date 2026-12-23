@@ -13,6 +13,7 @@ import type { GroupExpr } from './group-expression';
 import { runGroups } from './group';
 import type { OrderKey } from './order';
 import type { SelectItem, SelectStmt } from './select-ast';
+import { dmlResolver } from './modify-where';
 import { compileWhereExpr } from './where';
 
 const aggregateText = (fn: string, distinct: boolean, arg: string): string => `${fn}(${distinct ? 'DISTINCT ' : ''}${arg})`;
@@ -136,6 +137,6 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   });
 
   const rows = runGroups({ table: q.table, rows: q.rows, hostVars, groupColumns, groupExprs, specs, placeholders, computed, hiddenKeys, order,
-    having: having && (holder => compileWhereExpr(having!, '', holder, hostVars, q.tables, undefined)) });
+    having: having && (holder => compileWhereExpr(having!, stmt.havingText ?? '', holder, hostVars, q.tables, undefined, dmlResolver(q.tables, hostVars, ''))) });
   return { items, rows };
 }

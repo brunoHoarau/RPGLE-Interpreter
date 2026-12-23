@@ -49,7 +49,12 @@ function selectAt(c: Cursor): SelectStmt {
     stmt.whereText = c.text.slice(c.tokens[first]?.start ?? c.text.length, c.tokens[c.pos]?.start ?? c.text.length).trim();
   }
   if (isWord(c, 'GROUP')) { c.pos++; stmt.groupBy = groupBy(c); }
-  if (isWord(c, 'HAVING')) { c.pos++; stmt.having = expression(c); }
+  if (isWord(c, 'HAVING')) {
+    c.pos++;
+    const first = c.pos;
+    stmt.having = expression(c);
+    stmt.havingText = c.text.slice(c.tokens[first]?.start ?? c.text.length, c.tokens[c.pos]?.start ?? c.text.length).trim();
+  }
   if (isWord(c, 'ORDER')) { c.pos++; stmt.orderBy = orderBy(c); }
   if (isWord(c, 'FETCH')) stmt.fetchFirst = fetchFirst(c);
   const options = trailer(c);

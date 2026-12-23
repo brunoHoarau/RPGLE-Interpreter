@@ -98,7 +98,6 @@ test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER
     'select name into :s from customers where cast(name as date) = \'DUPONT\'',
     'delete from customers where name sounds like \'D\'',
     'delete from customers where id = 1 -- commentaire',
-    'insert into customers (id) select 1 from customers',
   ]) {
     const ctx = customersContext();
     assert.throws(() => run(`dcl-s n int(10); dcl-s s char(20); exec sql ${sql}; dsply 'continue';`, ctx), NOT_SUPPORTED, sql);

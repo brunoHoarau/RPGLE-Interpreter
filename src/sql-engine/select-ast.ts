@@ -25,6 +25,7 @@ export interface SelectStmt {
   from: FromItem;
   where?: SqlExpr;
   whereText?: string;       // texte de la condition WHERE tel qu'écrit (pour les messages)
+  havingText?: string;      // texte de la condition HAVING tel qu'écrit (pour les messages)
   groupBy?: SqlExpr[];
   having?: SqlExpr;
   orderBy?: OrderItem[];

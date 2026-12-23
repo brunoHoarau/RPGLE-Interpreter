@@ -119,3 +119,18 @@ export function shapeValues(plan: SelectPlan, anyColumns: boolean, scalar: boole
   if (scalar && values.length > 1) throw new SqlError('La sous-requête scalaire renvoie plusieurs lignes', -811, '21000');
   return values;
 }
+
+// Sous-requête du nœud, non corrélée (aucune portée externe) : INSERT / UPDATE / DELETE et HAVING, quand l'arbre ne la couvre pas
+export function resolveUncorrelated(expr: SqlExpr, tables: Tables | undefined, hostVars: HostVariables): void {
+  const sub = subqueryOf(expr);
+  if (!sub) return;
+  if (!tables) throw new NotSupportedError('Sous-requête à cet endroit');
+  try {
+    sub.values = run(sub.sql, tables, hostVars, expr.kind === 'exists', expr.kind === 'subquery', sub.wide === true ? (expr as { items: unknown[] }).items.length : 0);
+  } catch (error) {
+    if (error instanceof Error && /^Colonne inconnue/.test(error.message)) {
+      throw new NotSupportedError(`Sous-requête corrélée à cet endroit ou colonne inconnue : ${error.message.replace(/^Colonne inconnue:\s*/, '')}`);
+    }
+    throw error;
+  }
+}
