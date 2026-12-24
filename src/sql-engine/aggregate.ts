@@ -16,7 +16,7 @@ import { findClosingParen } from './text';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 
-export interface Aggregate { fn: 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX'; arg: string; text: string; distinct?: boolean; expr?: SqlExpr }
+export interface Aggregate { fn: 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX'; arg: string; text: string; distinct?: boolean; expr?: SqlExpr; label?: string }   // label : argument écrit, pour les messages
 
 const AGGREGATE_HEAD = /^(COUNT|SUM|AVG|MIN|MAX)\s*\(/i;
 const COLUMN_NAME = /^[A-Za-z_$#@][\w$#@]*$/;
@@ -104,7 +104,7 @@ const distinctValues = (values: any[]): any[] => {
 export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggregate[], hostVars: HostVariables = new Map()): { [text: string]: any } {
   const known = columnNames(table);
   const result: { [text: string]: any } = {};
-  for (const { fn, arg, text, distinct, expr } of specs) {
+  for (const { fn, arg, text, distinct, expr, label } of specs) {
     if (arg === '*') { result[text] = rows.length; continue; }
     const unknown = (expr ? columnsOf(expr) : [arg]).find(c => known.size > 0 && !known.has(c));
     if (unknown !== undefined) throw new SqlError(`Colonne inconnue: ${unknown}`, -206, '42703');
@@ -114,7 +114,7 @@ export function aggregateRow(table: TableDefinition, rows: any[], specs: Aggrega
     if (fn === 'COUNT') { result[text] = values.length; continue; }
     const type = expr ? undefined : declaredType(table, arg);
     const numeric = type ? ['int', 'uns', 'packed', 'zoned'].includes(type.typeName) : values.every(v => typeof v === 'number');
-    if ((fn === 'SUM' || fn === 'AVG') && !numeric) throw new SqlError(`${fn}(${arg}) : argument non numérique`, -402, '42819');
+    if ((fn === 'SUM' || fn === 'AVG') && !numeric) throw new SqlError(`${fn}(${label ?? arg}) : argument non numérique`, -402, '42819');
     if (values.length === 0) { result[text] = null; continue; }
     if (fn === 'SUM') result[text] = exactSum(values.map(Number));
     else if (fn === 'AVG') result[text] = average(arg, type, values.map(Number));

@@ -2,6 +2,7 @@
 // Une seule source : aucune ambiguïté possible (-203 viendra avec les jointures) ; un qualifieur autre que le nom exposé est -206.
 import type { TableDefinition } from '../context';
 import { childrenOf } from './expression';
+import { tokenize } from './expression-tokens';
 import type { SqlExpr } from './expression';
 import type { OrderItem, SelectItem } from './select-ast';
 import type { OrderKey } from './order';
@@ -26,6 +27,25 @@ export function stripQualifiers(e: SqlExpr, exposed: string): void {
     }
   }
   childrenOf(e).forEach(c => stripQualifiers(c, exposed));
+}
+
+// Texte d'une condition écrit sans le qualifieur « exposé. » des colonnes (pour les messages) ; les sous-requêtes gardent leur texte
+export function unqualifiedText(text: string, exposed: string): string {
+  const tokens = tokenize(text);
+  const prefix = `${exposed}.`;
+  const subqueryDepths: number[] = [];   // profondeur des parenthèses qui ouvrent une sous-requête
+  let depth = 0;
+  let out = '';
+  let from = 0;
+  tokens.forEach((t, i) => {
+    if (t.kind === 'lparen') { depth++; if (tokens[i + 1]?.kind === 'word' && (tokens[i + 1] as { value: string }).value.toUpperCase() === 'SELECT') subqueryDepths.push(depth); }
+    else if (t.kind === 'rparen') { if (subqueryDepths[subqueryDepths.length - 1] === depth) subqueryDepths.pop(); depth--; }
+    else if (t.kind === 'word' && subqueryDepths.length === 0 && t.value.toUpperCase().startsWith(prefix) && t.start !== undefined) {
+      out += text.slice(from, t.start);
+      from = t.start + prefix.length;
+    }
+  });
+  return out + text.slice(from);
 }
 
 export function stripItemQualifiers(item: SelectItem, exposed: string): void {

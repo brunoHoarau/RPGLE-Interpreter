@@ -6,7 +6,7 @@ import type { IntoTarget } from './into';
 export type SelectItem =
   | { kind: 'star' }                                    // *
   | { kind: 'qualifiedStar'; qualifier: string }        // corr.* (qualifier en majuscules)
-  | { kind: 'expr'; expr: SqlExpr; alias?: string; noAs?: true; paren?: true };    // alias en majuscules ; noAs : alias écrit sans AS ; paren : colonne seule entre parenthèses (calculée, donc sans nom de colonne)
+  | { kind: 'expr'; expr: SqlExpr; alias?: string; noAs?: string; paren?: true };    // alias en majuscules ; noAs : texte de l'élément quand l'alias est écrit sans AS ; paren : colonne seule entre parenthèses (calculée, donc sans nom de colonne)
 
 export type JoinType = 'INNER' | 'LEFT' | 'RIGHT' | 'FULL' | 'CROSS';   // la virgule entre deux tables est une jointure CROSS
 
@@ -24,6 +24,8 @@ export interface SelectStmt {
   into?: IntoTarget[];
   from: FromItem;
   where?: SqlExpr;
+  texts: { items: string[]; groupBy?: string[]; orderBy?: string[] };   // texte écrit de chaque élément de la liste, du GROUP BY et de l'ORDER BY (sans alias ni sens de tri), pour les messages
+  unsupportedFrom?: string; // refus de l'exécution pour la forme du FROM (jointure entre parenthèses ou imbriquée à droite) : libellé
   whereText?: string;       // texte de la condition WHERE tel qu'écrit (pour les messages)
   havingText?: string;      // texte de la condition HAVING tel qu'écrit (pour les messages)
   groupBy?: SqlExpr[];

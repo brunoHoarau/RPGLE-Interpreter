@@ -1,6 +1,7 @@
 // Analyseur unique d'expressions SQL : texte → arbre (AST) pur, sans évaluation ni accès aux lignes.
 // Précédence (du plus prioritaire) : primaire, signe unaire, * /, + - ||, comparaisons et prédicats, NOT, AND, OR.
 import { NotSupportedError } from '../errors';
+import { SqlError } from './types';
 import { durationUnit } from './datetime-arithmetic';
 import { currentRegister, isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
@@ -29,7 +30,8 @@ const describe = (t: Token | undefined): string => !t ? 'fin' : t.kind === 'lpar
 
 // Analyse une expression à partir du jeton `start` ; renvoie l'arbre et la position du premier jeton non consommé
 // (pour l'analyseur d'instructions, qui avance sur le même flux de jetons). `text` sert aux messages et aux sous-requêtes.
-export function parseExpressionAt(tokens: Token[], text: string, start: number, columns?: Set<string> | null): { expr: SqlExpr; end: number } {
+// shown : texte cité par les messages à la place du texte entier (celui de l'élément de la clause analysé)
+export function parseExpressionAt(tokens: Token[], text: string, start: number, columns?: Set<string> | null, shown?: string): { expr: SqlExpr; end: number } {
   let pos = start;
 
   const peek = () => tokens[pos];
@@ -42,7 +44,7 @@ export function parseExpressionAt(tokens: Token[], text: string, start: number, 
     return t?.kind === 'op' && t.value === v;
   };
   const unsupported = (): never => {
-    throw new NotSupportedError(`Expression SQL près de ${describe(peek())} : ${text}`);
+    throw new NotSupportedError(`Expression SQL près de ${describe(peek())} : ${shown ?? text}`);
   };
   const expect = (kind: 'lparen' | 'rparen') => {
     if (peek()?.kind !== kind) unsupported();
@@ -262,6 +264,7 @@ export function parseExpressionAt(tokens: Token[], text: string, start: number, 
   }
 
   function parseCall(name: string): SqlExpr {
+    const argStart = pos + 2;
     pos += 2;
     let call: CallExpr;
     if (name === 'TRIM') {
@@ -316,6 +319,11 @@ export function parseExpressionAt(tokens: Token[], text: string, start: number, 
       // Agrégat : COUNT(*) (star) ou FN(DISTINCT expr) ; ALL est le défaut
       if (AGGREGATE_NAMES.has(name) && name === 'COUNT' && peek()?.kind === 'op' && (peek() as { value: string }).value === '*') { pos++; call.star = true; }
       else if (AGGREGATE_NAMES.has(name) && (isWord('DISTINCT') || isWord('ALL'))) { call.distinct = isWord('DISTINCT') || undefined; pos++; }
+      // SUM(*), COUNT(DISTINCT *), AVG() : argument non valide (SQLCOD -104)
+      const star = peek()?.kind === 'op' && (peek() as { value: string }).value === '*';
+      if (AGGREGATE_NAMES.has(name) && !call.star && (star || peek()?.kind === 'rparen')) {
+        throw new SqlError(`${name}(${call.distinct ? 'DISTINCT ' : ''}${star ? '*' : ''}) : argument non valide${name === 'COUNT' ? '' : ' (seul COUNT accepte *)'}`, -104, '42601');
+      }
       if (!call.star && peek()?.kind !== 'rparen') {
         args.push(parseOr());
         while (peek()?.kind === 'comma') {
@@ -323,6 +331,14 @@ export function parseExpressionAt(tokens: Token[], text: string, start: number, 
           args.push(parseOr());
         }
       }
+    }
+    // COUNT, SUM, AVG n'ont qu'un argument ; plusieurs : refusé comme une expression non reconnue (MIN et MAX à plusieurs arguments sont des fonctions scalaires)
+    if (AGGREGATE_NAMES.has(name) && name !== 'MIN' && name !== 'MAX' && call.args.length > 1 && tokens[argStart]?.start !== undefined) {
+      throw new NotSupportedError(`Expression SQL près de ',' : ${text.slice(tokens[argStart].start, peek()?.start ?? text.length).trim()}`);
+    }
+    // Texte écrit des arguments d'un agrégat qui n'est pas une colonne seule (pour les messages)
+    if (AGGREGATE_NAMES.has(name) && (call.args.length > 1 || (call.args.length === 1 && call.args[0].kind !== 'column')) && tokens[argStart]?.start !== undefined && peek()?.start !== undefined) {
+      call.argText = text.slice(tokens[argStart].start, peek()!.start).trim();
     }
     expect('rparen');
     return call;

@@ -7,15 +7,12 @@ import { NotSupportedError } from '../errors';
 import { evaluateExpression } from './evaluate';
 import type { SqlExpr } from './expression';
 import { annotateLengths } from './length';
-import { stripQualifier } from './join';
-import type { FromTable } from './join';
 import type { SelectItem, SelectStmt } from './select-ast';
-import { hasAggregate, hasScalarMinMax, runGroupedSelect } from './group-tree';
-import { checkExpression, exposedName, expandList, orderKeys, stripItemQualifiers, stripQualifiers } from './select-scope';
+import { hasAggregate, runGroupedSelect, scalarMinMax } from './group-tree';
+import { checkExpression, exposedName, expandList, orderKeys, stripItemQualifiers, stripQualifiers, unqualifiedText } from './select-scope';
 import { distinctRows, selectedColumns, sortWithExpressions } from './select';
 import type { SelectPlan } from './select';
 import { columnNames, getTable } from './support';
-import { resolveNode } from './subquery';
 import { bindOuterRefs, SimpleScope } from './select-outer';
 import type { InnerSource, OuterBinding } from './select-outer';
 import { treeResolver } from './select-subquery';
@@ -33,47 +30,29 @@ export class AnyColumn extends Set<string> { has(): boolean { return true; } }
 export const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
   [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.groupBy ?? []), ...(stmt.having ? [stmt.having] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
 
-// Table seule : le cas pris en charge ici. Renvoie 'groupé' (GROUP BY, HAVING ou agrégat dans la liste), 'simple', ou undefined (chemin texte)
-// joined : le FROM est une jointure (select-join.ts) et non une table seule
-export function classify(stmt: SelectStmt, joined = false): 'simple' | 'groupé' | undefined {
-  if (joined ? stmt.from.kind !== 'join' : stmt.from.kind !== 'table' || stmt.from.name.startsWith('__')) return undefined;
-  // Un NULL seul dans la liste : le chemin texte le prend pour une colonne, on ne l'imite pas
-  if (stmt.items.some(i => i.kind === 'expr' && i.expr.kind === 'literal' && i.expr.value === null)) return undefined;
-  // Alias sans AS après un nombre (« 2 days », « d + 2 weeks » : durée étiquetée mal écrite) : le chemin texte refuse ces constructions
+// 'groupé' : GROUP BY, HAVING ou agrégat dans la liste ; sinon 'simple'
+export function classify(stmt: SelectStmt): 'simple' | 'groupé' {
+  // Un nombre suivi d'un mot sans AS (« 2 days », « d + 2 weeks » : durée étiquetée mal écrite) n'est pas un alias : expression non reconnue
   const rightmost = (e: SqlExpr): SqlExpr => e.kind === 'binary' ? rightmost(e.right) : e;
-  if (stmt.items.some(i => i.kind === 'expr' && i.noAs && rightmost(i.expr).kind === 'literal' && typeof (rightmost(i.expr) as { value: unknown }).value === 'number')) return undefined;
-  const exprs = exprsOf(stmt);
-  // MIN / MAX scalaires (plusieurs arguments) : non évalués ici ; un agrégat dans WHERE : refusé par le chemin texte
-  if (exprs.some(hasScalarMinMax) || (stmt.where && hasAggregate(stmt.where))) return undefined;
-  if (stmt.groupBy || stmt.having || stmt.items.some(i => i.kind === 'expr' && hasAggregate(i.expr))) return 'groupé';
-  // Un agrégat dans ORDER BY sans groupe : le chemin texte
-  return exprs.some(hasAggregate) ? undefined : 'simple';
+  const scalar = exprsOf(stmt).map(scalarMinMax).find(Boolean);
+  if (scalar) throw new NotSupportedError(`Expression SQL près de ',' : ${scalar}`);
+  for (const item of stmt.items) {
+    if (item.kind === 'expr' && item.noAs && rightmost(item.expr).kind === 'literal' && typeof (rightmost(item.expr) as { value: unknown }).value === 'number') {
+      throw new NotSupportedError(`Expression SQL près de '${item.noAs.split(/\s+/).pop()}' : ${item.noAs}`);
+    }
+  }
+  return stmt.groupBy || stmt.having || stmt.items.some(i => i.kind === 'expr' && hasAggregate(i.expr)) ? 'groupé' : 'simple';
 }
 
-// Plan du SELECT, ou undefined (construction hors périmètre, ou refus que le chemin texte formule lui-même)
+// Plan du SELECT d'une table seule ; undefined si le FROM est une jointure (select-join.ts)
 export function planSimpleSelect(tables: Tables, parse: Parse, hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan | undefined {
-  let stmt: SelectStmt;
-  let table: TableDefinition;
-  let kind: 'simple' | 'groupé';
-  try {
-    // Premier passage : le FROM donne la table, donc les colonnes connues (une colonne nommée DATE ou USER n'est pas un registre) ; second : l'arbre utile
-    const first = parse(new AnyColumn());
-    if (!classify(first)) return undefined;
-    table = getTable(tables, (first.from as TableFrom).name);
-    stmt = parse(columnNames(table));
-    const k = classify(stmt);
-    if (!k) return undefined;
-    kind = k;
-  } catch {
-    return undefined;   // en cas de doute (syntaxe, refus, table inconnue) le chemin texte décide, avec ses propres messages
-  }
-  if (kind === 'simple') return run(tables, stmt, table, prepare(tables, stmt, table, hostVars, outer), hostVars, distinct || stmt.distinct);
-  // Groupé : toute erreur est laissée au chemin texte, qui a le texte écrit des éléments pour formuler ses messages (SQLCOD -119, -120, -122…)
-  try {
-    return runGrouped(tables, stmt, table, prepare(tables, stmt, table, hostVars, outer), hostVars, distinct || stmt.distinct);
-  } catch {
-    return undefined;
-  }
+  // Premier passage : le FROM donne la table, donc les colonnes connues (une colonne nommée DATE ou USER n'est pas un registre) ; second : l'arbre utile
+  const first = parse(new AnyColumn());
+  if (first.from.kind !== 'table') return undefined;
+  const table = getTable(tables, first.from.name);
+  const stmt = parse(columnNames(table));
+  const prepared = prepare(tables, stmt, table, hostVars, outer);
+  return (classify(stmt) === 'simple' ? run : runGrouped)(tables, stmt, table, prepared, hostVars, distinct || stmt.distinct);
 }
 
 // Lignes à traiter (déjà filtrées par WHERE), variables INTO, colonnes connues, résolution des sous-requêtes des expressions
@@ -96,7 +75,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   // Sous-requête corrélée : les références à la requête externe deviennent des valeurs, avant la résolution des qualifieurs
   if (outer) bindOuter(stmt, [{ exposed, columns: known }], outer);
   const scope = new SimpleScope(exposed, known, outer);
-  const resolve = treeResolver(tables, hostVars, scope, e => resolveNode(e, tables, hostVars, { exposed, columns: known }));
+  const resolve = treeResolver(tables, hostVars, scope);
   // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
   if (stmt.where) stripQualifiers(stmt.where, exposed);
   stmt.groupBy?.forEach(g => stripQualifiers(g, exposed));
@@ -107,7 +86,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   let rows = [...table.data];
   if (stmt.where) {
     // Texte de la condition pour les messages ; avec une requête externe, ses qualifieurs (déjà remplacés par leurs valeurs dans l'arbre) restent écrits
-    const clause = ` ${outer ? stmt.whereText ?? '' : stripQualifier(stmt.whereText ?? '', { name: from.name, exposed, hasAlias: false, rest: '' } as FromTable)}`;
+    const clause = ` ${outer ? stmt.whereText ?? '' : unqualifiedText(stmt.whereText ?? '', exposed)}`;
     rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed, resolve));
   }
   return { rows, targets, known, resolve };

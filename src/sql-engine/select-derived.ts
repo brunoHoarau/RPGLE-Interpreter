@@ -18,14 +18,9 @@ const replaceDerived = (from: FromItem, next: () => string): FromItem =>
   from.kind === 'derived' ? { kind: 'table', name: next(), alias: from.alias }
     : from.kind === 'join' ? { ...from, left: replaceDerived(from.left, next), right: replaceDerived(from.right, next) } : from;
 
-// Tables ajoutées et analyseur dont le FROM les référence ; inchangés s'il n'y a aucune table dérivée (ou si l'analyse échoue : le chemin texte décide)
+// Tables ajoutées et analyseur dont le FROM les référence ; inchangés s'il n'y a aucune table dérivée
 export function materializeDerivedTree(tables: Tables, parse: Parse, hostVars: HostVariables): { tables: Tables; parse: Parse } {
-  let nodes: Derived[];
-  try {
-    nodes = derivedOf(parse(new AnyColumn()).from);
-  } catch {
-    return { tables, parse };
-  }
+  const nodes = derivedOf(parse(new AnyColumn()).from);
   if (nodes.length === 0) return { tables, parse };
   const all: Tables = { ...tables };
   // Nom hors de portée du SQL (« # » : jamais un nom de table écrit)

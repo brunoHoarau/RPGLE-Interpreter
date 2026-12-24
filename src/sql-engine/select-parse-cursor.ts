@@ -4,7 +4,8 @@ import type { Token } from './expression-tokens';
 import { SqlError } from './types';
 
 // columns : noms de colonnes connus (majuscules), pour qu'une colonne nommée DATE ou USER ne soit pas lue comme registre spécial
-export interface Cursor { tokens: Token[]; text: string; pos: number; columns?: Set<string> | null }
+// fromStart : rang du premier jeton après FROM ; unsupported : refus de l'exécution pour la forme du FROM (jointure entre parenthèses ou imbriquée à droite), avec son libellé
+export interface Cursor { tokens: Token[]; text: string; pos: number; columns?: Set<string> | null; fromStart?: number; unsupported?: string }
 
 // Mots qui ouvrent une clause ou une jointure : jamais un nom de colonne ni un alias
 export const CLAUSE_WORDS = /^(SELECT|FROM|WHERE|GROUP|HAVING|ORDER|FETCH|FOR|WITH|OPTIMIZE|INTO|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|EXCEPTION|UNION|EXCEPT|INTERSECT|ON|USING)$/i;

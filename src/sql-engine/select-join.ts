@@ -5,6 +5,7 @@
 // Les tables dérivées sont matérialisées avant (select-derived.ts) ; une sous-requête de WHERE ou de la liste voit la jointure comme portée.
 // Une erreur de résolution des noms sort telle quelle ; toute autre erreur renvoie undefined (le chemin texte les formule avec ses messages).
 import type { TableDefinition } from '../context';
+import { NotSupportedError } from '../errors';
 import type { SqlExpr } from './expression';
 import { compileWhereExpr } from './where';
 import type { FromItem, JoinType, SelectStmt } from './select-ast';
@@ -15,7 +16,7 @@ import { treeResolver } from './select-subquery';
 import type { Parse } from './select-derived';
 import { JoinScope, columnKey, isScopeError } from './select-join-scope';
 import { exposedName } from './select-scope';
-import { AnyColumn, classify, exprsOf, intoTargets, run, runGrouped } from './select-run';
+import { AnyColumn, classify, intoTargets, run, runGrouped } from './select-run';
 import type { SelectPlan } from './select';
 import { columnNames, getTable, tableColumnNames } from './support';
 import type { HostVariables } from './types';
@@ -71,33 +72,17 @@ function joinRows(type: JoinType, rows: any[], right: any[], leftNull: any, righ
   });
 }
 
+// Plan du SELECT à plusieurs sources ; undefined si le FROM n'est pas une jointure
 export function planJoinSelect(tables: Tables, parse: Parse, hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan | undefined {
-  let stmt: SelectStmt;
-  let shape: NonNullable<ReturnType<typeof chain>>;
-  let kind: 'simple' | 'groupé';
-  try {
-    // Premier passage : le FROM donne les tables, donc les colonnes connues (une colonne nommée DATE n'est pas un registre) ; second : l'arbre utile
-    const first = parse(new AnyColumn());
-    if (first.from.kind !== 'join') return undefined;
-    const firstShape = chain(first.from);
-    if (!firstShape) return undefined;
-    const known = new Set<string>();
-    for (const ref of [firstShape.first, ...firstShape.steps.map(s => s.ref)]) columnNames(getTable(tables, ref.name)).forEach(c => known.add(c));
-    stmt = parse(known);
-    const k = classify(stmt, true);
-    const s = chain(stmt.from);
-    if (!k || !s) return undefined;
-    shape = s;
-    kind = k;
-  } catch {
-    return undefined;
-  }
-  try {
-    return execute(tables, stmt, shape, kind, hostVars, distinct || stmt.distinct, outer);
-  } catch (error) {
-    if (isScopeError(error)) throw error;
-    return undefined;
-  }
+  // Premier passage : le FROM donne les tables, donc les colonnes connues (une colonne nommée DATE n'est pas un registre) ; second : l'arbre utile
+  const first = parse(new AnyColumn());
+  if (first.from.kind !== 'join') return undefined;
+  const firstShape = chain(first.from);
+  if (!firstShape) throw new NotSupportedError(first.unsupportedFrom ?? 'Clause FROM');
+  const known = new Set<string>();
+  for (const ref of [firstShape.first, ...firstShape.steps.map(s => s.ref)]) columnNames(getTable(tables, ref.name)).forEach(c => known.add(c));
+  const stmt = parse(known);
+  return execute(tables, stmt, chain(stmt.from)!, classify(stmt), hostVars, distinct || stmt.distinct, outer);
 }
 
 function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType<typeof chain>>, kind: 'simple' | 'groupé', hostVars: HostVariables, distinct: boolean, outer?: OuterBinding): SelectPlan {
@@ -137,7 +122,7 @@ function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType
   stmt.orderBy?.forEach(o => { if (o.expr) scope.resolve(o.expr, aliases); });
   stmt.items = scope.resolveItems(stmt.items);
   const known = columnNames(table);
-  const resolve = treeResolver(tables, hostVars, scope, () => { throw new Error('Sous-requête hors du périmètre de l\'arbre'); });   // repli : le chemin texte (planJoinSelect renvoie undefined)
+  const resolve = treeResolver(tables, hostVars, scope);
   const kept = stmt.where ? rows.filter(compileWhereExpr(stmt.where, stmt.whereText ?? '', table, hostVars, tables, undefined, resolve)) : rows;
   const prepared = { rows: kept, targets: intoTargets(stmt, hostVars), known, resolve };
   return kind === 'simple' ? run(tables, stmt, table, prepared, hostVars, distinct) : runGrouped(tables, stmt, table, prepared, hostVars, distinct);

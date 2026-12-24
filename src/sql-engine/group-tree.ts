@@ -3,6 +3,7 @@
 // du GROUP BY une colonne cachée GRPn ; aucun texte SQL n'est réécrit. Toute erreur est levée telle quelle : l'appelant (select-run.ts)
 // laisse alors le chemin texte, qui a le texte écrit, formuler le refus avec ses messages.
 import type { TableDefinition } from '../context';
+import { NotSupportedError } from '../errors';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 import { childrenOf } from './expression';
@@ -14,6 +15,7 @@ import { runGroups } from './group';
 import type { OrderKey } from './order';
 import type { SelectItem, SelectStmt } from './select-ast';
 import { dmlResolver } from './modify-where';
+import { exposedName, unqualifiedText } from './select-scope';
 import { compileWhereExpr } from './where';
 
 const aggregateText = (fn: string, distinct: boolean, arg: string): string => `${fn}(${distinct ? 'DISTINCT ' : ''}${arg})`;
@@ -22,11 +24,12 @@ const AGGREGATES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
 // Agrégat : COUNT SUM AVG MIN MAX ; MIN et MAX à plusieurs arguments sont des fonctions scalaires
 export const isAggregate = (e: SqlExpr): boolean => e.kind === 'call' && AGGREGATES.has(e.name) && !((e.name === 'MIN' || e.name === 'MAX') && e.args.length > 1);
 export const hasAggregate = (e: SqlExpr): boolean => isAggregate(e) || childrenOf(e).some(hasAggregate);
-// MIN / MAX scalaire (plusieurs arguments) : non évalué par ce chemin
-export const hasScalarMinMax = (e: SqlExpr): boolean => (e.kind === 'call' && (e.name === 'MIN' || e.name === 'MAX') && e.args.length > 1) || childrenOf(e).some(hasScalarMinMax);
+// MIN / MAX scalaire (plusieurs arguments) : le texte écrit de ses arguments s'il y en a un (fonction non supportée)
+export const scalarMinMax = (e: SqlExpr): string | undefined =>
+  e.kind === 'call' && (e.name === 'MIN' || e.name === 'MAX') && e.args.length > 1 ? e.argText ?? e.name : childrenOf(e).map(scalarMinMax).find(Boolean);
 
 // Spécification de l'agrégat d'un appel : COUNT(*), FN([DISTINCT] colonne) ou FN([DISTINCT] expression) ; `text` est sa clé (l'expression y est numérotée #n)
-function aggregateOf(call: Extract<SqlExpr, { kind: 'call' }>, argKeys: Map<string, string>): Aggregate {
+function aggregateOf(call: Extract<SqlExpr, { kind: 'call' }>, argKeys: Map<string, string>, shown: (text: string) => string): Aggregate {
   const fn = call.name as Aggregate['fn'];
   const distinct = call.distinct === true;
   if (call.star) {
@@ -36,12 +39,14 @@ function aggregateOf(call: Extract<SqlExpr, { kind: 'call' }>, argKeys: Map<stri
   if (call.args.length !== 1) throw new SqlError(`${fn} : argument non valide`, -104, '42601');
   const arg = call.args[0];
   if (arg.kind === 'column') return { fn, arg: arg.name, text: aggregateText(fn, distinct, arg.name), distinct };
-  if (hasAggregate(arg)) throw new SqlError(`${fn} : un agrégat ne peut pas contenir un autre agrégat`, -120, '42903');
-  if (hasSubquery(arg)) throw new SqlError(`Sous-requête dans l'argument de ${fn}`, -104, '42601');
+  const written = shown(call.argText ?? '');
+  if (hasAggregate(arg)) throw new SqlError(`${fn}(${written}) : un agrégat ne peut pas contenir un autre agrégat`, -120, '42903');
+  if (hasSubquery(arg)) throw new NotSupportedError(`Sous-requête dans l'argument de ${fn}`);
   const json = JSON.stringify(arg);   // avant l'annotation des types : deux écritures égales donnent le même agrégat
   if (!argKeys.has(json)) argKeys.set(json, `#${argKeys.size + 1}`);   // clé sans minuscules (les noms de colonnes de sortie sont comparés en majuscules)
   const key = argKeys.get(json)!;
-  return { fn, arg: key, text: aggregateText(fn, distinct, key), distinct, expr: arg };
+  const label = /'/.test(written) ? written.replace(/\s+/g, ' ') : written.replace(/\s+/g, ' ').toUpperCase();
+  return { fn, arg: key, text: aggregateText(fn, distinct, key), distinct, expr: arg, label };
 }
 
 export interface GroupedQuery { stmt: SelectStmt; list: SelectItem[]; table: TableDefinition; rows: any[]; known: Set<string>; hostVars: HostVariables; tables: { [name: string]: TableDefinition } }
@@ -52,13 +57,16 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   const typing = { table: q.table, hostVars };
   const groupColumns: string[] = [];
   const groupExprs: GroupExpr[] = [];
-  for (const term of stmt.groupBy ?? []) {
+  const exposed = stmt.from.kind === 'table' ? exposedName(stmt.from.name, stmt.from.alias) : undefined;
+  const shown = (text: string | undefined): string => exposed ? unqualifiedText(text ?? '', exposed) : text ?? '';   // texte écrit, sans le qualifieur de la table (une seule source)
+  for (const [at, term] of (stmt.groupBy ?? []).entries()) {
     if (term.kind === 'column') {
       if (known.size > 0 && !known.has(term.name)) throw new SqlError(`Colonne inconnue: ${term.name}`, -206, '42703');
       groupColumns.push(term.name);
     } else {
-      if (hasAggregate(term)) throw new SqlError("GROUP BY : un agrégat n'est pas permis dans GROUP BY", -120, '42903');
-      const g = groupExpressionOf(term, 'expression', `GRP${groupExprs.length}`, known, typing);
+      const text = shown(stmt.texts.groupBy?.[at]);
+      if (hasAggregate(term)) throw new SqlError(`GROUP BY '${text}' : un agrégat n'est pas permis dans GROUP BY`, -120, '42903');
+      const g = groupExpressionOf(term, text, `GRP${groupExprs.length}`, known, typing);
       groupExprs.push(g);
       groupColumns.push(g.key);
     }
@@ -69,7 +77,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   // Remplace sur place chaque agrégat par sa colonne AGGn
   const rewrite = (e: SqlExpr): void => {
     if (isAggregate(e)) {
-      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys);
+      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys, shown);
       specs.set(a.text, a);
       if (!placeholders.has(a.text)) placeholders.set(a.text, `AGG${placeholders.size}`);
       for (const k of Object.keys(e)) delete (e as any)[k];
@@ -80,9 +88,9 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   };
   const computed: { key: string; expr: SqlExpr }[] = [];
   const hiddenKeys: string[] = [];
-  const compile = (e: SqlExpr, key: string): void => {
+  const compile = (e: SqlExpr, key: string, text: string): void => {
     rewrite(e);
-    computed.push({ key, expr: checkGroupExpression(e, key, known, groupColumns, groupExprs, typing) });
+    computed.push({ key, expr: checkGroupExpression(e, shown(text), known, groupColumns, groupExprs, typing) });
   };
 
   // Liste : colonne de groupe, agrégat seul (clé = son texte), ou expression (clé = alias, sinon EXPRn)
@@ -90,7 +98,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
     if (item.kind !== 'expr') throw notGrouped("Liste du SELECT '*'");
     const e = item.expr;
     if (!item.alias && isAggregate(e)) {
-      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys);
+      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys, shown);
       specs.set(a.text, a);
       return a.text;
     }
@@ -99,7 +107,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
       return e.name;
     }
     const key = item.alias ?? `EXPR${i + 1}`;
-    compile(e, key);
+    compile(e, key, stmt.texts.items[i]);
     return key;
   });
 
@@ -112,7 +120,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   }
 
   // ORDER BY : numéro de colonne de la liste, agrégat, colonne de groupe, ou expression (clé cachée ORDERn, retirée après le tri)
-  const order: OrderKey[] | undefined = stmt.orderBy?.map(term => {
+  const order: OrderKey[] | undefined = stmt.orderBy?.map((term, at) => {
     const descending = term.descending;
     if (term.ordinal !== undefined) {
       const column = items[term.ordinal - 1];
@@ -121,7 +129,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
     }
     const e = term.expr;
     if (isAggregate(e)) {
-      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys);
+      const a = aggregateOf(e as Extract<SqlExpr, { kind: 'call' }>, argKeys, shown);
       specs.set(a.text, a);
       return { column: a.text, descending };
     }
@@ -132,7 +140,7 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
     }
     const key = `ORDER${hiddenKeys.length}`;
     hiddenKeys.push(key);
-    compile(e, key);
+    compile(e, key, stmt.texts.orderBy?.[at] ?? '');
     return { column: key, descending };
   });
 

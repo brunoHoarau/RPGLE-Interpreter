@@ -1,31 +1,35 @@
 // Clause FROM d'un SELECT : tables, alias, tables dérivées, jointures (chaînées, imbriquées, entre parenthèses).
 import type { FromItem, JoinType, SelectStmt } from './select-ast';
 import { parseExpressionAt } from './expression';
-import { CLAUSE_WORDS, Cursor, expectKind, isKind, isWord, refuse, syntaxError, takeName, wordAt } from './select-parse-cursor';
+import { CLAUSE_WORDS, Cursor, expectKind, isKind, isWord, refuse, restText, syntaxError, takeName, wordAt } from './select-parse-cursor';
 
 export type SelectParser = (c: Cursor) => SelectStmt;   // analyse un SELECT à partir du jeton courant (s'arrête avant ')' ou à la fin)
 
 export function parseFrom(c: Cursor, parseSelect: SelectParser): FromItem {
-  let left = parseJoined(c, parseSelect);
+  let left = parseJoined(c, parseSelect, c.fromStart ?? c.pos);
   while (isKind(c, 'comma')) {   // virgule : jointure croisée
-    c.pos++;
-    left = { kind: 'join', type: 'CROSS', left, right: parseJoined(c, parseSelect) };
+    const at = c.pos++;
+    left = { kind: 'join', type: 'CROSS', left, right: parseJoined(c, parseSelect, at) };
   }
   return left;
 }
 
 // tableRef { joinOp tableRef [condition] }
-function parseJoined(c: Cursor, parseSelect: SelectParser): FromItem {
-  let left = parseRef(c, parseSelect);
-  for (let type = joinType(c); type; type = joinType(c)) left = joinTail(c, parseSelect, left, type);
+// at : rang du jeton d'où part le texte cité par le refus d'une jointure entre parenthèses (début du FROM, ou opérateur de la jointure)
+function parseJoined(c: Cursor, parseSelect: SelectParser, at: number): FromItem {
+  let left = parseRef(c, parseSelect, at);
+  for (let opAt = c.pos, type = joinType(c); type; opAt = c.pos, type = joinType(c)) left = joinTail(c, parseSelect, left, type, opAt);
   return left;
 }
 
 // Après l'opérateur de jointure : table de droite (éventuellement elle-même jointe, a JOIN b JOIN c ON .. ON ..) puis ON / USING
-function joinTail(c: Cursor, parseSelect: SelectParser, left: FromItem, type: JoinType): FromItem {
-  let right = parseRef(c, parseSelect);
+function joinTail(c: Cursor, parseSelect: SelectParser, left: FromItem, type: JoinType, at: number): FromItem {
+  let right = parseRef(c, parseSelect, at);
   if (type === 'CROSS') return { kind: 'join', type, left, right };
-  for (let inner = joinType(c); inner; inner = joinType(c)) right = joinTail(c, parseSelect, right, inner);
+  for (let opAt = c.pos, inner = joinType(c); inner; opAt = c.pos, inner = joinType(c)) {
+    c.unsupported ??= 'JOIN sans condition ON ni USING';   // jointure imbriquée à droite : analysée, mais refusée à l'exécution
+    right = joinTail(c, parseSelect, right, inner, opAt);
+  }
   if (isWord(c, 'ON')) {
     c.pos++;
     const { expr, end } = parseExpressionAt(c.tokens, c.text, c.pos, c.columns);
@@ -51,6 +55,7 @@ function joinType(c: Cursor): JoinType | undefined {
   if (w === 'INNER' && isWord(c, 'JOIN', 1)) { c.pos += 2; return 'INNER'; }
   if (w === 'LEFT' || w === 'RIGHT' || w === 'FULL') {
     const outer = isWord(c, 'OUTER', 1) ? 1 : 0;
+    if (isWord(c, 'EXCEPTION', 1)) return refuse(`${w} EXCEPTION JOIN`);
     if (!isWord(c, 'JOIN', 1 + outer)) return refuse(`${w} JOIN`);
     c.pos += 2 + outer;
     return w;
@@ -60,7 +65,7 @@ function joinType(c: Cursor): JoinType | undefined {
 }
 
 // Table, table dérivée ou jointure entre parenthèses, suivie de son nom de corrélation
-function parseRef(c: Cursor, parseSelect: SelectParser): FromItem {
+function parseRef(c: Cursor, parseSelect: SelectParser, at: number): FromItem {
   const t = c.tokens[c.pos];
   if (isWord(c, 'LATERAL')) return refuse('LATERAL');
   if (isWord(c, 'TABLE') && isKind(c, 'lparen', 1)) return refuse('TABLE (fonction de table)');
@@ -79,7 +84,9 @@ function parseRef(c: Cursor, parseSelect: SelectParser): FromItem {
     const inner = parseFrom(c, parseSelect);
     expectKind(c, 'rparen');
     if (correlation(c)) return refuse('Nom de corrélation sur une jointure entre parenthèses');
-    return inner.kind === 'join' ? { ...inner, paren: true } : inner;
+    if (inner.kind !== 'join') return inner;
+    c.unsupported ??= `Clause FROM '${restText(c, at)}'`;   // jointure entre parenthèses : analysée, mais refusée à l'exécution
+    return { ...inner, paren: true };
   }
   if (t?.kind !== 'word' || CLAUSE_WORDS.test(t.value)) return syntaxError(c, 'nom de table');
   c.pos++;
