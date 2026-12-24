@@ -1,7 +1,6 @@
-// SELECT groupé (GROUP BY, HAVING, agrégats) exécuté depuis l'arbre de select-parse.ts : mêmes règles que group.ts (qui reçoit du texte),
-// mais les agrégats et les expressions sont déjà analysés. Chaque agrégat devient (sur l'arbre) une colonne cachée AGGn, chaque expression
-// du GROUP BY une colonne cachée GRPn ; aucun texte SQL n'est réécrit. Toute erreur est levée telle quelle : l'appelant (select-run.ts)
-// laisse alors le chemin texte, qui a le texte écrit, formuler le refus avec ses messages.
+// SELECT groupé (GROUP BY, HAVING, agrégats) exécuté depuis l'arbre de select-parse.ts : les règles de DB2 for i (SQL0122, SQL0119, -120) sont
+// contrôlées ici, le calcul des groupes est dans group.ts. Chaque agrégat devient (sur l'arbre) une colonne cachée AGGn, chaque expression
+// du GROUP BY une colonne cachée GRPn ; aucun texte SQL n'est réécrit. Les messages citent le texte écrit des éléments (stmt.texts, argText).
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { SqlError } from './types';
@@ -22,7 +21,7 @@ const aggregateText = (fn: string, distinct: boolean, arg: string): string => `$
 const AGGREGATES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
 
 // Agrégat : COUNT SUM AVG MIN MAX ; MIN et MAX à plusieurs arguments sont des fonctions scalaires
-export const isAggregate = (e: SqlExpr): boolean => e.kind === 'call' && AGGREGATES.has(e.name) && !((e.name === 'MIN' || e.name === 'MAX') && e.args.length > 1);
+const isAggregate = (e: SqlExpr): boolean => e.kind === 'call' && AGGREGATES.has(e.name) && !((e.name === 'MIN' || e.name === 'MAX') && e.args.length > 1);
 export const hasAggregate = (e: SqlExpr): boolean => isAggregate(e) || childrenOf(e).some(hasAggregate);
 // MIN / MAX scalaire (plusieurs arguments) : le texte écrit de ses arguments s'il y en a un (fonction non supportée)
 export const scalarMinMax = (e: SqlExpr): string | undefined =>
@@ -145,6 +144,6 @@ export function runGroupedSelect(q: GroupedQuery): { items: string[]; rows: any[
   });
 
   const rows = runGroups({ table: q.table, rows: q.rows, hostVars, groupColumns, groupExprs, specs, placeholders, computed, hiddenKeys, order,
-    having: having && (holder => compileWhereExpr(having!, stmt.havingText ?? '', holder, hostVars, q.tables, undefined, dmlResolver(q.tables, hostVars, ''))) });
+    having: having && (holder => compileWhereExpr(having!, stmt.havingText ?? '', holder, hostVars, dmlResolver(q.tables, hostVars, ''))) });
   return { items, rows };
 }

@@ -21,5 +21,5 @@ export function dmlResolver(tables: Tables, hostVars: HostVariables, exposed: st
 // sélectionner (et donc modifier ou supprimer) toutes les lignes.
 export function compileDmlWhere(clause: string, table: TableDefinition, hostVars: HostVariables, tables: Tables, exposed: string): (row: any) => boolean {
   const expr = parseExpression(clause, columnNames(table));
-  return compileWhereExpr(expr, clause, table, hostVars, tables, exposed, dmlResolver(tables, hostVars, exposed, table));
+  return compileWhereExpr(expr, clause, table, hostVars, dmlResolver(tables, hostVars, exposed, table));
 }

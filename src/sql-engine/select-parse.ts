@@ -1,5 +1,5 @@
 // Analyseur d'instruction SELECT : descente récursive sur les jetons de expression-tokens.ts, les expressions étant lues par
-// parseExpressionAt (même flux de jetons). Tout ce qui n'est pas géré est refusé (NotSupportedError), aux libellés du chemin texte.
+// parseExpressionAt (même flux de jetons). Tout ce qui n'est pas géré est refusé (NotSupportedError) avec un libellé en français.
 import { NotSupportedError } from '../errors';
 import { tokenize } from './expression-tokens';
 import { parseExpressionAt } from './expression';

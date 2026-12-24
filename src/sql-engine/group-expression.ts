@@ -1,7 +1,7 @@
 // Expressions d'un SELECT groupé (liste, ORDER BY) : agrégats et colonnes de GROUP BY combinés par des opérateurs ou des fonctions.
 // Chaque agrégat est remplacé par une colonne AGGn (voir group.ts) ; une autre colonne doit figurer dans GROUP BY (SQL0122).
 import { NotSupportedError } from '../errors';
-import { childrenOf, parseExpression } from './expression';
+import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
@@ -28,13 +28,7 @@ export interface GroupExpr { key: string; expr: SqlExpr; canon: string; columns:
 
 const columnsOf = (e: SqlExpr): string[] => e.kind === 'column' ? [e.name] : childrenOf(e).flatMap(columnsOf);
 
-// Terme de GROUP BY qui n'est pas un nom de colonne : un agrégat y est interdit (-120), un numéro ou une sous-requête refusés
-export function parseGroupExpression(text: string, key: string, known: Set<string>, hasAggregate: boolean, typing?: { table: TableDefinition; hostVars: HostVariables }): GroupExpr {
-  if (hasAggregate) throw new SqlError(`GROUP BY '${text}' : un agrégat n'est pas permis dans GROUP BY`, -120, '42903');
-  return groupExpressionOf(parseExpression(text, null), text, key, known, typing);
-}
-
-// Même contrôle sur une expression déjà analysée (text : son texte, pour les messages)
+// Expression du GROUP BY qui n'est pas un nom de colonne : un numéro, une sous-requête ou une variable hôte sont refusés (text : son texte, pour les messages)
 export function groupExpressionOf(expr: SqlExpr, text: string, key: string, known: Set<string>, typing?: { table: TableDefinition; hostVars: HostVariables }): GroupExpr {
   if (expr.kind === 'literal') throw new NotSupportedError(`GROUP BY '${text}' (seuls des noms de colonnes ou des expressions sont permis)`);
   if (hasSubquery(expr)) throw new NotSupportedError(`Sous-requête dans GROUP BY '${text}'`);
@@ -63,11 +57,6 @@ export function checkHavingColumns(e: SqlExpr, known: Set<string>, groupColumns:
     throw new SqlError(`HAVING ${e.name} : colonne absente du GROUP BY`, -119, '42803');
   }
   childrenOf(e).forEach(c => checkHavingColumns(c, known, groupColumns));
-}
-
-// `rewrite` remplace les agrégats du texte par leurs colonnes AGGn
-export function compileGroupExpression(text: string, rewrite: (t: string) => string, known: Set<string>, groupColumns: string[], groupExprs: GroupExpr[] = [], typing?: { table: TableDefinition; hostVars: HostVariables }): SqlExpr {
-  return checkGroupExpression(parseExpression(rewrite(text), null), text, known, groupColumns, groupExprs, typing);
 }
 
 // Expression déjà analysée, agrégats déjà remplacés par leurs colonnes AGGn : expressions du GROUP BY substituées, types posés, colonnes contrôlées

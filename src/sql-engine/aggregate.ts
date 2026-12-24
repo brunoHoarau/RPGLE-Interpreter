@@ -1,4 +1,4 @@
-// Fonctions d'agrégat de DB2 for i sans GROUP BY : COUNT, SUM, AVG, MIN, MAX sur une colonne.
+// Fonctions d'agrégat de DB2 for i : COUNT, SUM, AVG, MIN, MAX sur une colonne ou une expression (spécification Aggregate, calcul aggregateRow).
 // Sans GROUP BY, la liste ne contient que des agrégats et le résultat est toujours UNE ligne, même sur un ensemble vide :
 // COUNT vaut 0 ; SUM, AVG, MIN et MAX valent NULL (donc -305 dans SELECT INTO sans variable indicatrice).
 import { isDateTimeType } from '../datetime';
@@ -8,60 +8,16 @@ import { NotSupportedError } from '../errors';
 import { parseFieldType } from '../files';
 import { evaluateExpression } from './evaluate';
 import { annotateLengths } from './length';
-import { childrenOf, parseExpression } from './expression';
+import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import { compareValues } from './order';
 import { columnNames } from './support';
-import { findClosingParen } from './text';
 import { SqlError } from './types';
 import type { HostVariables } from './types';
 
 export interface Aggregate { fn: 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX'; arg: string; text: string; distinct?: boolean; expr?: SqlExpr; label?: string }   // label : argument écrit, pour les messages
 
-const AGGREGATE_HEAD = /^(COUNT|SUM|AVG|MIN|MAX)\s*\(/i;
-const COLUMN_NAME = /^[A-Za-z_$#@][\w$#@]*$/;
-const FUNCTION_NAMES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
-
-const hasNestedAggregate = (e: SqlExpr): boolean => (e.kind === 'call' && FUNCTION_NAMES.has(e.name.toUpperCase())) || childrenOf(e).some(hasNestedAggregate);
 const columnsOf = (e: SqlExpr): string[] => e.kind === 'column' ? [e.name] : childrenOf(e).flatMap(columnsOf);
-
-// Élément de liste de SELECT -> agrégat FN([DISTINCT|ALL] colonne | expression | *), undefined si ce n'est pas un agrégat.
-// `text` est la forme normalisée (clé de sortie) : un nom de colonne en majuscules, une expression à espaces réduits
-export function parseAggregate(item: string): Aggregate | undefined {
-  const source = item.trim();
-  const head = AGGREGATE_HEAD.exec(source);
-  if (!head || findClosingParen(source, head[0].length) !== source.length - 1) return undefined;
-  const fn = head[1].toUpperCase() as Aggregate['fn'];
-  let inner = source.slice(head[0].length, -1).trim();
-  const quantifier = /^(DISTINCT|ALL)\b\s*(.*)$/is.exec(inner);
-  if (quantifier) inner = quantifier[2].trim();
-  const distinct = quantifier?.[1].toUpperCase() === 'DISTINCT';
-  const prefix = distinct ? 'DISTINCT ' : '';
-  if (inner === '' || (inner === '*' && (fn !== 'COUNT' || distinct))) throw new SqlError(`${fn}(${prefix}${inner}) : argument non valide${fn === 'COUNT' ? '' : ' (seul COUNT accepte *)'}`, -104, '42601');
-  if (inner === '*') return { fn, arg: '*', text: `${fn}(*)` };
-  if (COLUMN_NAME.test(inner)) return { fn, arg: inner.toUpperCase(), text: `${fn}(${prefix}${inner.toUpperCase()})`, distinct };
-  if (/\bSELECT\b/i.test(inner)) throw new NotSupportedError(`Sous-requête dans l'argument de ${fn}`);
-  const expr = parseExpression(inner, null);
-  if (hasNestedAggregate(expr)) throw new SqlError(`${fn}(${inner}) : un agrégat ne peut pas contenir un autre agrégat`, -120, '42903');
-  const key = /'/.test(inner) ? inner.replace(/\s+/g, ' ') : inner.replace(/\s+/g, ' ').toUpperCase();
-  return { fn, arg: key, text: `${fn}(${prefix}${key})`, distinct, expr };
-}
-
-// Remplace chaque agrégat (parenthèses équilibrées) d'un texte par `fn(texte de l'agrégat)` ; sans `fn`, indique seulement s'il y en a un
-export function replaceAggregates(text: string, fn: (found: string) => string): string {
-  let out = '';
-  let from = 0;
-  const open = /\b(COUNT|SUM|AVG|MIN|MAX)\s*\(/gi;
-  let m: RegExpExecArray | null;
-  while ((m = open.exec(text)) !== null) {
-    if (m.index < from) continue;
-    const close = findClosingParen(text, m.index + m[0].length);
-    if (close < 0) break;
-    out += text.slice(from, m.index) + fn(text.slice(m.index, close + 1));
-    from = close + 1;
-  }
-  return out + text.slice(from);
-}
 
 const valueOf = (row: any, column: string): any => {
   const key = column in row ? column : Object.keys(row).find(k => k.toUpperCase() === column);

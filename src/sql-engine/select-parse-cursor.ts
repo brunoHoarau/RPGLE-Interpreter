@@ -17,7 +17,7 @@ export const wordAt = (c: Cursor, offset = 0): string | undefined => {
 export const isWord = (c: Cursor, word: string, offset = 0): boolean => wordAt(c, offset) === word;
 export const isKind = (c: Cursor, kind: Token['kind'], offset = 0): boolean => c.tokens[c.pos + offset]?.kind === kind;
 
-export const describeNext = (c: Cursor): string => {
+const describeNext = (c: Cursor): string => {
   const t = c.tokens[c.pos];
   return !t ? 'fin de la requête' : t.kind === 'lparen' ? "'('" : t.kind === 'rparen' ? "')'" : t.kind === 'comma' ? "','"
     : t.kind === 'host' ? `':${t.name}'` : t.kind === 'string' ? `'${t.value}'` : `'${t.kind === 'number' ? t.text : t.value}'`;

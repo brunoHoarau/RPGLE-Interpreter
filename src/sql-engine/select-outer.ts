@@ -14,7 +14,7 @@ export interface InnerSource { exposed: string; columns: Set<string> | string[] 
 export const QUALIFIED = /^([A-Za-z_][\w$#@]*)\.(.+)$/;
 
 // Valeur d'une colonne (nom en majuscules) dans une ligne de table, NULL si la ligne n'a pas la clé
-export function rowValue(row: any, column: string): any {
+function rowValue(row: any, column: string): any {
   const key = Object.keys(row).find(k => k.toUpperCase() === column);
   return key === undefined ? null : row[key];
 }

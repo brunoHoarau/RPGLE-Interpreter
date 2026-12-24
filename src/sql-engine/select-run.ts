@@ -1,13 +1,12 @@
 // Exécution d'un SELECT sur une seule source (table, ou table dérivée déjà matérialisée par select-derived.ts), groupé ou non, à partir de l'arbre de select-parse.ts.
-// Le résultat a la forme de l'ancien chemin (SelectPlan : lignes de la table complétées des colonnes calculées) ; ce qui n'est pas
-// couvert renvoie undefined et l'appelant retombe sur le chemin texte, qui décide alors du résultat ou du refus.
+// Le résultat est un SelectPlan : les lignes de la table, complétées des colonnes calculées.
 import type { TableDefinition } from '../context';
 import { isDataStructure } from '../datatypes';
 import { NotSupportedError } from '../errors';
 import { evaluateExpression } from './evaluate';
 import type { SqlExpr } from './expression';
 import { annotateLengths } from './length';
-import type { SelectItem, SelectStmt } from './select-ast';
+import type { SelectStmt } from './select-ast';
 import { hasAggregate, runGroupedSelect, scalarMinMax } from './group-tree';
 import { checkExpression, exposedName, expandList, orderKeys, stripItemQualifiers, stripQualifiers, unqualifiedText } from './select-scope';
 import { distinctRows, selectedColumns, sortWithExpressions } from './select';
@@ -27,7 +26,7 @@ type TableFrom = Extract<SelectStmt['from'], { kind: 'table' }>;
 // Noms de colonnes inconnus au premier passage : tout nom est une colonne (seul le FROM de l'arbre sert alors)
 export class AnyColumn extends Set<string> { has(): boolean { return true; } }
 
-export const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
+const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
   [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.groupBy ?? []), ...(stmt.having ? [stmt.having] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
 
 // 'groupé' : GROUP BY, HAVING ou agrégat dans la liste ; sinon 'simple'
@@ -76,7 +75,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   if (outer) bindOuter(stmt, [{ exposed, columns: known }], outer);
   const scope = new SimpleScope(exposed, known, outer);
   const resolve = treeResolver(tables, hostVars, scope);
-  // Qualifieurs, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
+  // Qualifieurs, dans l'ordre : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
   if (stmt.where) stripQualifiers(stmt.where, exposed);
   stmt.groupBy?.forEach(g => stripQualifiers(g, exposed));
   if (stmt.having) stripQualifiers(stmt.having, exposed);
@@ -87,7 +86,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   if (stmt.where) {
     // Texte de la condition pour les messages ; avec une requête externe, ses qualifieurs (déjà remplacés par leurs valeurs dans l'arbre) restent écrits
     const clause = ` ${outer ? stmt.whereText ?? '' : unqualifiedText(stmt.whereText ?? '', exposed)}`;
-    rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, tables, exposed, resolve));
+    rows = rows.filter(compileWhereExpr(stmt.where, clause, table, hostVars, resolve));
   }
   return { rows, targets, known, resolve };
 }

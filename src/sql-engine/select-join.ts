@@ -1,9 +1,8 @@
 // Exécution d'un SELECT à plusieurs sources (FROM a JOIN b ..., a, b) depuis l'arbre de select-parse.ts, groupé ou non.
 // Les lignes jointes sont construites ici (INNER / LEFT / RIGHT / FULL / CROSS, ON, USING) ; les noms sont résolus par select-join-scope.ts ;
 // le reste (liste, ORDER BY, groupes, DISTINCT, FETCH FIRST) est celui d'une table seule (select-run.ts) sur la table virtuelle des lignes jointes.
-// Hors périmètre, donc laissé au chemin texte : jointure imbriquée à droite ou entre parenthèses, sous-requête dans une condition ON.
+// Refusés : jointure imbriquée à droite ou entre parenthèses (stmt.unsupportedFrom), sous-requête dans une condition ON.
 // Les tables dérivées sont matérialisées avant (select-derived.ts) ; une sous-requête de WHERE ou de la liste voit la jointure comme portée.
-// Une erreur de résolution des noms sort telle quelle ; toute autre erreur renvoie undefined (le chemin texte les formule avec ses messages).
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import type { SqlExpr } from './expression';
@@ -14,7 +13,7 @@ import { bindOuterRefs } from './select-outer';
 import type { OuterBinding } from './select-outer';
 import { treeResolver } from './select-subquery';
 import type { Parse } from './select-derived';
-import { JoinScope, columnKey, isScopeError } from './select-join-scope';
+import { JoinScope, columnKey } from './select-join-scope';
 import { exposedName } from './select-scope';
 import { AnyColumn, classify, intoTargets, run, runGrouped } from './select-run';
 import type { SelectPlan } from './select';
@@ -114,7 +113,7 @@ function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType
     rows = joinRows(step.type, rows, right, leftNull, rightNull, predicate);
   }
   const table = scope.virtual(rows);
-  // Noms, dans l'ordre du chemin texte : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste ; ORDER BY : un nom nu est d'abord un alias de la liste
+  // Noms, dans l'ordre : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste ; ORDER BY : un nom nu est d'abord un alias de la liste
   const aliases = new Set(stmt.items.flatMap(i => i.kind === 'expr' && i.alias ? [i.alias] : []));
   if (stmt.where) scope.resolve(stmt.where);
   stmt.groupBy?.forEach(g => scope.resolve(g));
@@ -123,7 +122,7 @@ function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType
   stmt.items = scope.resolveItems(stmt.items);
   const known = columnNames(table);
   const resolve = treeResolver(tables, hostVars, scope);
-  const kept = stmt.where ? rows.filter(compileWhereExpr(stmt.where, stmt.whereText ?? '', table, hostVars, tables, undefined, resolve)) : rows;
+  const kept = stmt.where ? rows.filter(compileWhereExpr(stmt.where, stmt.whereText ?? '', table, hostVars, resolve)) : rows;
   const prepared = { rows: kept, targets: intoTargets(stmt, hostVars), known, resolve };
   return kind === 'simple' ? run(tables, stmt, table, prepared, hostVars, distinct) : runGrouped(tables, stmt, table, prepared, hostVars, distinct);
 }

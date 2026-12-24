@@ -16,7 +16,7 @@ import type { HostVariables } from './types';
 // Arbres déjà analysés, par texte puis par colonnes connues (bornés)
 const parsed = new Map<string, Map<string, any>>();
 
-export function parserOf(sql: string): Parse {
+function parserOf(sql: string): Parse {
   let byKnown = parsed.get(sql);
   if (!byKnown) {
     if (parsed.size >= 500) parsed.clear();
