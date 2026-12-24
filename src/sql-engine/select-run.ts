@@ -72,7 +72,7 @@ function prepare(tables: Tables, stmt: SelectStmt, table: TableDefinition, hostV
   const exposed = exposedName(from.name, from.alias);
   const known = columnNames(table);
   // Sous-requête corrélée : les références à la requête externe deviennent des valeurs, avant la résolution des qualifieurs
-  if (outer) bindOuter(stmt, [{ exposed, columns: known }], outer);
+  if (outer) bindStatementOuter(stmt, [{ exposed, columns: known }], outer);
   const scope = new SimpleScope(exposed, known, outer);
   const resolve = treeResolver(tables, hostVars, scope);
   // Qualifieurs, dans l'ordre : fin de l'instruction (WHERE, GROUP BY, HAVING, ORDER BY), puis liste
@@ -142,7 +142,7 @@ export function run(tables: Tables, stmt: SelectStmt, table: TableDefinition, pr
 }
 
 // Références externes de toutes les expressions du SELECT (un alias de la liste est prioritaire sur une colonne externe dans ORDER BY seulement)
-export function bindOuter(stmt: SelectStmt, inner: InnerSource[], outer: OuterBinding): void {
+export function bindStatementOuter(stmt: SelectStmt, inner: InnerSource[], outer: OuterBinding): void {
   const aliases = new Set(stmt.items.flatMap(i => i.kind === 'expr' && i.alias ? [i.alias] : []));
   const order = stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [];
   bindOuterRefs(exprsOf(stmt).filter(e => !order.includes(e)), inner, new Set(), outer);

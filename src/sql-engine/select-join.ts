@@ -8,7 +8,7 @@ import { NotSupportedError } from '../errors';
 import type { SqlExpr } from './expression';
 import { compileWhereExpr } from './where';
 import type { FromItem, JoinType, SelectStmt } from './select-ast';
-import { bindOuter } from './select-run';
+import { bindStatementOuter } from './select-run';
 import { bindOuterRefs } from './select-outer';
 import type { OuterBinding } from './select-outer';
 import { treeResolver } from './select-subquery';
@@ -91,7 +91,7 @@ function execute(tables: Tables, stmt: SelectStmt, shape: NonNullable<ReturnType
     // Sous-requête corrélée : références à la requête externe remplacées par leurs valeurs, avant la résolution des noms de la jointure
     const inner = [shape.first, ...shape.steps.map(s => s.ref)].map(ref => { const t = getTable(tables, ref.name); return { exposed: exposedName(ref.name, ref.alias), columns: tableColumnNames(t) }; });
     bindOuterRefs(shape.steps.flatMap(s => s.on ? [s.on] : []), inner, new Set(), outer);
-    bindOuter(stmt, inner, outer);
+    bindStatementOuter(stmt, inner, outer);
   }
   const addSource = (ref: TableRef): any[] => {
     const table = getTable(tables, ref.name);
