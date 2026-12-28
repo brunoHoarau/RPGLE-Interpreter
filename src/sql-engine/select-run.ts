@@ -36,6 +36,8 @@ export function classify(stmt: SelectStmt): 'simple' | 'groupé' {
   const scalar = exprsOf(stmt).map(scalarMinMax).find(Boolean);
   if (scalar) throw new NotSupportedError(`Expression SQL près de ',' : ${scalar}`);
   for (const item of stmt.items) {
+    // NULL nu dans la liste : typage et liaison INTO (indicateur) non spécifiés ici, donc refusé (jamais -1 ni -305)
+    if (item.kind === 'expr' && item.expr.kind === 'literal' && item.expr.value === null) throw new NotSupportedError("Liste de SELECT 'NULL'");
     if (item.kind === 'expr' && item.noAs && rightmost(item.expr).kind === 'literal' && typeof (rightmost(item.expr) as { value: unknown }).value === 'number') {
       throw new NotSupportedError(`Expression SQL près de '${item.noAs.split(/\s+/).pop()}' : ${item.noAs}`);
     }

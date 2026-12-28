@@ -1,6 +1,6 @@
 # SELECT sur un arbre (AST) au lieu du découpage de texte
 
-Date : 2026-12-20. Branche : `feat/sql-select-ast`. Statut : plan à valider, aucun code.
+Date : 2026-12-20. Branche : `feat/sql-select-ast`. Statut : étapes 0 à 6b faites (2026-12-28), à fusionner sur demande. L'étape 6 a été scindée : 6a = INSERT/UPDATE/DELETE/HAVING sur l'arbre (avec en plus UPDATE SET = sous-requête et INSERT … SELECT) ; 6b = suppression de l'ancien chemin texte. `SELECT NULL` seul reste refusé explicitement.
 
 ## Pourquoi
 

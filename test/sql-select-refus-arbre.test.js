@@ -70,3 +70,9 @@ test('jointures : formes refusées avec leur libellé, corr.* avec alias en erre
   refused('select a.cat from art a, (u b join u c on 1 = 1)', /^Clause FROM ', \(u b join u c on 1 = 1\)' : pas encore supporté/);
   sqlError('select a.* as x from art a join u b on 1 = 1', -104, /^A\.\* n'est pas valable ici/);
 });
+
+test('NULL seul dans la liste : refus explicite (ni -1 « colonne inconnue » ni -305), avec ou sans alias', () => {
+  refused('select null from art', /^Liste de SELECT 'NULL' : pas encore supporté/);
+  refused('select null as n from art', /^Liste de SELECT 'NULL' : pas encore supporté/);
+  refused('select qte, null from art', /^Liste de SELECT 'NULL' : pas encore supporté/);
+});
