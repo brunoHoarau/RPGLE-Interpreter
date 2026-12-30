@@ -354,7 +354,7 @@ export class Runtime {
 
   // Exécution SQL ; les curseurs sont déclarés à la compilation (declareCursor)
   executeSQL(sql: string): SQLResult { return (this.lastSQLResult = this.sqlEngine.execute(sql, hostVariables(this))); }
-  declareCursors(sqls: string[]): void { this.sqlEngine.declareCursors(sqls); }
+  declareCursors(sqls: string[], options: { commitNone?: true } = {}): void { this.sqlEngine.declareCursors(sqls, options); }
   cursorSelect(name: string): string | undefined { return this.sqlEngine.cursorSelect(name); }
 
   getContext(): ExecutionContext { return this.context; }

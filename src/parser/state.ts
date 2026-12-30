@@ -1,5 +1,6 @@
 import { Token, TokenType, FileDeclarationNode, ExpressionNode, DataTypeNode, DataAreaInfo } from '../types';
 import { TYPE_TOKENS, FILE_OPERATION_TOKENS } from './constants';
+import type { SqlOptions } from './statements/sql-options';
 
 // Sous-routines d'une portée (programme principal ou procédure)
 export interface SubScope {
@@ -37,6 +38,8 @@ export class ParserState {
   dsInfo = new Map<string, { fields: { name: string; dataType: DataTypeNode; start?: number }[]; fromFile?: boolean }>();
   // DECLARE CURSOR rencontrés (texte SQL), enregistrés au démarrage du programme
   cursors: string[] = [];
+  // Options SQL de EXEC SQL SET OPTION (module entier)
+  sqlOptions: SqlOptions = {};
   // Fichiers déclarés par DCL-F (noms en majuscules)
   fileNames = new Set<string>();
   // Fichiers déclarés TEMPLATE (noms en majuscules), modèles de LIKEFILE

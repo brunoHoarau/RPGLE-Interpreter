@@ -51,6 +51,7 @@ export function parseDsply(p: ParserState): ASTNode {
 }
 
 import { refuseSqlTransactionControl } from './commitment';
+import { isSetOption, parseSetOption } from './sql-options';
 
 export function parseSQL(p: ParserState): ASTNode {
   p.expect(TokenType.EXEC_SQL);
@@ -99,6 +100,12 @@ export function parseSQL(p: ParserState): ASTNode {
 
   refuseSqlTransactionControl(sql, p.peek());
 
+  // SET OPTION : non exécutable, options lues à la compilation
+  if (isSetOption(sql)) {
+    parseSetOption(sql, p.peek(), p.sqlOptions);
+    p.expect(TokenType.SEMICOLON);
+    return { type: 'SQL', sql, setOption: true } as ASTNode;
+  }
   // DECLARE CURSOR : non exécutable, lu à la compilation
   if (/^\s*declare\b/i.test(sql)) {
     p.expect(TokenType.SEMICOLON);

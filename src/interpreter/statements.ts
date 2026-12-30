@@ -109,7 +109,7 @@ export function executeDsply(s: InterpreterState, node: any): void {
 
 // 🆕 MÉTHODE SQL AJOUTÉE
 export function executeSQL(s: InterpreterState, node: any): void {
-  if (node.declare) return;   // DECLARE CURSOR : enregistré au démarrage du programme, sans effet à l'exécution
+  if (node.declare || node.setOption) return;   // DECLARE CURSOR : enregistré au démarrage du programme, sans effet à l'exécution
   // OPEN : les variables hôtes sont celles du SELECT du curseur, lues à l'ouverture
   const open = /^\s*open\s+(\w+)\s*$/i.exec(node.sql);
   const sql: string = (open && s.runtime.cursorSelect(open[1])) || node.sql;

@@ -64,6 +64,7 @@ export class Parser {
 
     const program: ProgramNode = files.length > 0 ? { type: 'Program', body, parameters, files } : { type: 'Program', body, parameters };
     if (p.cursors.length > 0) program.cursors = p.cursors;
+    if (Object.keys(p.sqlOptions).length > 0) program.sqlOptions = p.sqlOptions;
     return program;
   }
 }
