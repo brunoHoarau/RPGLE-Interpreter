@@ -6,6 +6,7 @@ import { valueFor } from './declarations';
 import { evaluate } from './evaluate/evaluate';
 import { executeForEach } from './foreach';
 import { InterpreterState } from './state';
+import { returnsDs, returnDataStructure } from './ds-return';
 import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 
 // Exécute une itération ; renvoie false si la boucle doit s'arrêter (LEAVE)
@@ -106,6 +107,7 @@ export function executeLoop(s: InterpreterState, node: any): void {
 
 export function executeReturn(s: InterpreterState, node: any): never {
   const returnType = s.returnTypes[s.returnTypes.length - 1];
+  if (returnsDs(returnType)) throw new ReturnSignal(returnDataStructure(s, node.value, returnType!));
   throw new ReturnSignal(node.value ? valueFor(s, node.value, returnType, 'valeur de retour') : undefined);
 }
 

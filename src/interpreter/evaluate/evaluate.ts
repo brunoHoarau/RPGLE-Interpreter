@@ -14,6 +14,7 @@ import { DURATION_BUILTINS, WHOLE_NUMBER_BUILTINS, DATE_AWARE_BUILTINS, NOT_YET_
 import { FILE_BUILTINS, fileBuiltin } from '../files/builtins';
 import { callProcedure, declaredType } from '../calls';
 import { dataStructureAsValue } from '../statements';
+import { refuseDsValue } from '../ds-return';
 import { textDsOf } from '../../ds-text';
 import { executeOperator } from './operators';
 import { elementIndex } from './element';
@@ -89,7 +90,7 @@ export function evaluate(s: InterpreterState, expr: ExpressionNode): any {
   }
 
   if (expr.valueType === 'call') {
-    return callProcedure(s, expr.value.name, expr.value.args);
+    return refuseDsValue(callProcedure(s, expr.value.name, expr.value.args), expr.value.name);
   }
 
   if (expr.valueType === 'builtin') {

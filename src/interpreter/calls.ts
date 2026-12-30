@@ -13,6 +13,7 @@ import { DEFAULT_MAX_CALL_DEPTH, InterpreterState } from './state';
 import { splitSubroutines } from './subroutines';
 import { checkAliasedArguments } from './alias-check';
 import { DsArgument, checkDsParameters, copyBackDs, declareDsParameter, dsArgument } from './ds-params';
+import { returnsDs, DsReturn } from './ds-return';
 import { LeaveSignal, IterSignal, ReturnSignal } from './signals';
 import { rememberParameter } from './reset';
 import { declareLocalFile, bindFileParameter } from './files/declare';
@@ -49,6 +50,7 @@ export function checkProcedureStubs(s: InterpreterState): void {
 // Il reçoit { PARAMÈTRE: valeur } ; ce qu'il modifie d'un paramètre par référence revient à l'appelant.
 function callStub(s: InterpreterState, proc: ProcedureNode, stub: ProcedureStub, argExprs: ExpressionNode[]): any {
   const params = proc.parameters;
+  if (returnsDs(proc.returnType)) throw new NotSupportedError(`Bouchon de ${proc.name} : procédure qui renvoie une structure de données non supporté`);
   const unsupported = params.find(p => p.dataType.typeName === 'ds' || p.likefile);
   if (unsupported) throw new NotSupportedError(`Bouchon de ${proc.name} : paramètre ${unsupported.name.toUpperCase()} ${unsupported.likefile ? 'fichier' : 'structure de données'} non supporté`);
   checkArgumentCount(s, proc.name, params, argExprs.length);
@@ -73,6 +75,8 @@ function callStub(s: InterpreterState, proc: ProcedureNode, stub: ProcedureStub,
   if (result === undefined) throw new Error(`Bouchon de ${proc.name} : la procédure renvoie une valeur, le bouchon doit en renvoyer une`);
   return coerce(result, proc.returnType, proc.name);
 }
+
+const coerceReturn = (value: any, proc: ProcedureNode): any => value instanceof DsReturn ? value : coerce(value, proc.returnType, proc.name);
 
 export function callProcedure(s: InterpreterState, name: string, argExprs: ExpressionNode[]): any {
   const proc = s.procedures.get(name.toLowerCase());
@@ -128,7 +132,7 @@ export function callProcedure(s: InterpreterState, name: string, argExprs: Expre
       if (e instanceof LeaveSignal) failure = { error: new Error(`LEAVE en dehors d'une boucle dans ${proc.name}`) };
       else if (e instanceof IterSignal) failure = { error: new Error(`ITER en dehors d'une boucle dans ${proc.name}`) };
       else if (!(e instanceof ReturnSignal)) failure = { error: e };
-      else returnValue = coerce(e.value, proc.returnType, proc.name);
+      else returnValue = coerceReturn(e.value, proc);
     }
     if (proc.onExit) returnValue = runOnExit(s, proc, failure, returnValue);
     else if (failure) throw failure.error;
@@ -330,7 +334,7 @@ function runOnExit(s: InterpreterState, proc: ProcedureNode, failure: { error: u
   } catch (e) {
     if (!failure) {
       if (!(e instanceof ReturnSignal)) throw e;
-      returnValue = coerce(e.value, proc.returnType, proc.name);
+      returnValue = coerceReturn(e.value, proc);
     }
   }
   if (failure) throw failure.error;
