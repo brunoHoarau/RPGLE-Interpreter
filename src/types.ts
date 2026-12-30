@@ -47,6 +47,7 @@ export interface ProgramNode {
   body: ASTNode[];
   parameters?: ParameterNode[];  // dcl-pi du programme principal : paramètres d'entrée
   files?: FileDeclarationNode[]; // DCL-F du programme principal
+  sqlOptions?: { commitNone?: true };   // EXEC SQL SET OPTION du module
   cursors?: string[];            // DECLARE CURSOR de tout le programme (procédures comprises), lus à la compilation
 }
 
@@ -242,6 +243,7 @@ export interface MonitorNode {
 export interface SQLNode {
   type: 'SQL';
   sql: string;
+  setOption?: true;   // SET OPTION : instruction de précompilation, sans effet à l'exécution (ProgramNode.sqlOptions)
   declare?: true;   // DECLARE CURSOR : non exécutable, enregistré au démarrage (ProgramNode.cursors)
 }
 

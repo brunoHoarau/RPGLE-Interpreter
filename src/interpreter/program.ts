@@ -31,7 +31,7 @@ export function initProgram(s: InterpreterState, ast: ProgramNode, args: any[]):
   s.initialized = false;
   s.psds = undefined;
   s.runtime.reset();
-  s.runtime.declareCursors(ast.cursors ?? []);
+  s.runtime.declareCursors(ast.cursors ?? [], ast.sqlOptions);
   s.runtime.clearOutput();
   s.iterations = 0;
   s.procedures.clear();
