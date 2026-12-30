@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { parseSelect } = require(path.join(__dirname, '..', 'out', 'sql-engine', 'select-parse'));
+const { parseFullselect } = require(path.join(__dirname, '..', 'out', 'sql-engine', 'select-parse-setop'));
 const { NotSupportedError } = require(path.join(__dirname, '..', 'out', 'errors'));
 const { SqlError } = require(path.join(__dirname, '..', 'out', 'sql-engine', 'types'));
 
@@ -41,6 +42,8 @@ test('corpus des SELECT des tests : arbre ou refus explicite, jamais une erreur 
   const refusals = [];
   for (const sql of queries) {
     try {
+      // Fullselect (UNION, INTERSECT, EXCEPT) : arbre de select-parse-setop.ts, dont chaque opérande passe par parseSelect
+      if (/^\(|\b(union|intersect|except)\b/i.test(sql) && parseFullselect(sql)) { trees.push(sql); continue; }
       const stmt = parseSelect(sql, SPECIAL_COLUMNS);
       assert.ok(stmt.items.length > 0 && stmt.from, sql);
       trees.push(sql);

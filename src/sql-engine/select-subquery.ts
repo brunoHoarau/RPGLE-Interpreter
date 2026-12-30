@@ -5,30 +5,10 @@ import { NotSupportedError } from '../errors';
 import { childrenOf } from './expression';
 import type { SqlExpr } from './expression';
 import type { OuterBinding, Scope } from './select-outer';
-import { parseSelect } from './select-parse';
-import { AnyColumn } from './select-run';
-import { planTreeSelect } from './select-tree';
-import type { Parse } from './select-tree';
+import { planStatement } from './select-query';
 import { shapeValues, subqueryOf } from './subquery';
 import type { TableDefinition } from '../context';
 import type { HostVariables } from './types';
-
-// Arbres déjà analysés, par texte puis par colonnes connues (bornés)
-const parsed = new Map<string, Map<string, any>>();
-
-function parserOf(sql: string): Parse {
-  let byKnown = parsed.get(sql);
-  if (!byKnown) {
-    if (parsed.size >= 500) parsed.clear();
-    parsed.set(sql, byKnown = new Map());
-  }
-  return known => {
-    const key = known === null ? 'null' : known instanceof AnyColumn ? '*' : [...known].sort().join(',');
-    let stmt = byKnown!.get(key);
-    if (!stmt) byKnown!.set(key, stmt = parseSelect(sql, known));
-    return structuredClone(stmt);
-  };
-}
 
 // Résolveur des sous-requêtes d'une expression du SELECT dont la portée est `scope`
 export function treeResolver(tables: { [name: string]: TableDefinition }, hostVars: HostVariables, scope: Scope): (expr: SqlExpr) => void {
@@ -38,10 +18,9 @@ export function treeResolver(tables: { [name: string]: TableDefinition }, hostVa
       const exists = expr.kind === 'exists';
       const scalar = expr.kind === 'subquery';
       const width = sub.wide === true ? (expr as { items: unknown[] }).items.length : 0;
-      const parse = parserOf(sub.sql);
       const instance = (row: any): { used: boolean; values: any[] } => {
         const binding: OuterBinding = { scope, row, used: false };
-        const values = shapeValues(planTreeSelect(tables, parse, hostVars, false, binding), exists, scalar, width);
+        const values = shapeValues(planStatement(tables, sub.sql, hostVars, false, binding), exists, scalar, width);
         return { used: binding.used, values };
       };
       // Essai avec une ligne externe vide : les erreurs sortent dès la compilation ; une sous-requête qui ne lit rien d'externe n'est exécutée qu'une fois

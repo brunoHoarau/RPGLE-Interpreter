@@ -10,8 +10,7 @@ import type { HostVariables, SQLResult } from './types';
 import { SqlError } from './types';
 import { annotateLengths } from './length';
 import { checkExpression } from './select-scope';
-import { planTreeSelect } from './select-tree';
-import { parseSelect } from './select-parse';
+import { planStatement } from './select-query';
 
 // Résultat de l'analyse d'un SELECT : lignes retenues (filtrées, triées, limitées) et liste demandée
 export interface SelectPlan { table: TableDefinition; items: string[]; targets: IntoTarget[]; hasInto: boolean; rows: any[] }
@@ -53,9 +52,9 @@ export function distinctRows(plan: SelectPlan): any[] {
   });
 }
 
-// Plan d'un SELECT : exécuté depuis son arbre (select-tree.ts), table seule, jointure, table dérivée, groupes et sous-requêtes compris
+// Plan d'un SELECT ou d'un fullselect (UNION, INTERSECT, EXCEPT : select-setop.ts) : exécuté depuis son arbre (select-tree.ts), table seule, jointure, table dérivée, groupes et sous-requêtes compris
 export function planSelect(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables, distinct = false): SelectPlan {
-  return planTreeSelect(tables, known => parseSelect(sql, known), hostVars, distinct);
+  return planStatement(tables, sql, hostVars, distinct);
 }
 
 // === SELECT ===

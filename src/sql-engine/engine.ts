@@ -37,7 +37,7 @@ export class SQLEngine {
       throw new NotSupportedError('Commentaire dans une instruction SQL');
     }
     const normalized = normalizeWhitespace(sql);
-    const verb = (normalized.match(/^\w+/)?.[0] ?? '').toUpperCase();
+    const verb = normalized.startsWith('(') ? 'SELECT' : (normalized.match(/^\w+/)?.[0] ?? '').toUpperCase();   // « (select …) union … » est un SELECT
 
     try {
       switch (verb) {
