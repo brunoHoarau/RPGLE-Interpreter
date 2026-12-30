@@ -71,15 +71,17 @@ function parseRef(c: Cursor, parseSelect: SelectParser, at: number): FromItem {
   if (isWord(c, 'TABLE') && isKind(c, 'lparen', 1)) return refuse('TABLE (fonction de table)');
   if (t?.kind === 'lparen') {
     c.pos++;
+    if (isWord(c, 'WITH')) return refuse('WITH dans une table dérivée (WITH n\'est permis qu\'en tête du SELECT)');
     if (isWord(c, 'SELECT')) {
       const textStart = c.tokens[c.pos].start ?? 0;
-      const select = parseSelect(c);
+      const select = setOperatorAhead(c) ? undefined : parseSelect(c);   // fullselect (UNION...) : analysé et exécuté par planSelect depuis le texte
+      if (!select) c.pos = closingAt(c);
       const textEnd = c.tokens[c.pos]?.start ?? c.text.length;
       expectKind(c, 'rparen');
       const corr = correlation(c);
       if (!corr) return refuse('Table dérivée sans nom de corrélation (obligatoire dans Db2 for i)');
       const columns = isKind(c, 'lparen') ? columnList(c) : undefined;
-      return { kind: 'derived', select, alias: corr, ...(columns && { columns }), sql: c.text.slice(textStart, textEnd).trim() };
+      return { kind: 'derived', ...(select && { select }), alias: corr, ...(columns && { columns }), sql: c.text.slice(textStart, textEnd).trim() };
     }
     const inner = parseFrom(c, parseSelect);
     expectKind(c, 'rparen');
@@ -98,6 +100,27 @@ function parseRef(c: Cursor, parseSelect: SelectParser, at: number): FromItem {
   }
   const alias = correlation(c);
   return { kind: 'table', name, ...(alias && { alias }) };
+}
+
+// Rang de la parenthèse fermante de la parenthèse ouverte juste avant le jeton courant (fin des jetons si elle manque)
+function closingAt(c: Cursor): number {
+  let depth = 0;
+  for (let i = c.pos; i < c.tokens.length; i++) {
+    if (c.tokens[i].kind === 'lparen') depth++;
+    else if (c.tokens[i].kind === 'rparen' && depth-- === 0) return i;
+  }
+  return c.tokens.length;
+}
+
+// UNION / INTERSECT / EXCEPT à profondeur 0 avant la parenthèse fermante
+function setOperatorAhead(c: Cursor): boolean {
+  for (let i = c.pos, depth = 0; i < closingAt(c); i++) {
+    const t = c.tokens[i];
+    if (t.kind === 'lparen') depth++;
+    else if (t.kind === 'rparen') depth--;
+    else if (depth === 0 && t.kind === 'word' && /^(UNION|INTERSECT|EXCEPT)$/i.test(t.value)) return true;
+  }
+  return false;
 }
 
 // [AS] nom : jamais un mot de clause

@@ -37,11 +37,11 @@ export class SQLEngine {
       throw new NotSupportedError('Commentaire dans une instruction SQL');
     }
     const normalized = normalizeWhitespace(sql);
-    const verb = (normalized.match(/^\w+/)?.[0] ?? '').toUpperCase();
+    const verb = normalized.startsWith('(') ? 'SELECT' : (normalized.match(/^\w+/)?.[0] ?? '').toUpperCase();   // « (select …) union … » est un SELECT
 
     try {
       switch (verb) {
-        case 'SELECT': return executeSelect(this.tables, normalized, hostVariables);
+        case 'SELECT': case 'WITH': return executeSelect(this.tables, normalized, hostVariables);
         case 'INSERT': recordSqlTarget(this.context, normalized); return executeInsert(this.tables, normalized, hostVariables);
         case 'UPDATE': recordSqlTarget(this.context, normalized); return executeUpdate(this.tables, normalized, hostVariables);
         case 'DELETE': recordSqlTarget(this.context, normalized); return executeDelete(this.tables, normalized, hostVariables);

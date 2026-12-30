@@ -158,7 +158,7 @@ function groupBy(c: Cursor, texts: string[]): SqlExpr[] {
   return list;
 }
 
-function orderBy(c: Cursor, texts: string[]): OrderItem[] {
+export function orderBy(c: Cursor, texts: string[]): OrderItem[] {
   if (!isWord(c, 'BY')) refuse(`Clause '${restText(c, c.pos - 1)}'`);
   c.pos++;
   const items: OrderItem[] = [];
@@ -183,7 +183,7 @@ function orderBy(c: Cursor, texts: string[]): OrderItem[] {
 }
 
 // FETCH FIRST [n] ROW|ROWS ONLY
-function fetchFirst(c: Cursor): number {
+export function fetchFirst(c: Cursor): number {
   const start = c.pos;
   const bad = (): never => refuse(`Clause '${restText(c, start)}'`);
   c.pos++;
@@ -205,7 +205,7 @@ function fetchFirst(c: Cursor): number {
 }
 
 // Fin sans effet : FOR READ|FETCH ONLY, OPTIMIZE FOR n ROW[S], WITH NC|UR|CS|RS|RR (dans n'importe quel ordre)
-function trailer(c: Cursor): string[] {
+export function trailer(c: Cursor): string[] {
   const options: string[] = [];
   for (;;) {
     const start = c.pos;

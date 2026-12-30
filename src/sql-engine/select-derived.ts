@@ -5,12 +5,27 @@ import type { TableDefinition } from '../context';
 import type { FromItem, SelectStmt } from './select-ast';
 import { AnyColumn } from './select-run';
 import { planSelect, selectedColumns } from './select';
+import type { SelectPlan } from './select';
 import type { HostVariables } from './types';
 import { SqlError } from './types';
 
 type Tables = { [name: string]: TableDefinition };
 type Derived = Extract<FromItem, { kind: 'derived' }>;
 export type Parse = (known: Set<string> | null) => SelectStmt;
+
+// Résultat d'un SELECT en table temporaire (colonnes renommées par `names` s'il y en a : SQLCOD -158 si leur nombre diffère)
+export function resultTable(plan: SelectPlan, names: string[] | undefined, what: string): TableDefinition {
+  const columns = selectedColumns(plan);
+  const outputs = names ?? columns;
+  if (outputs.length !== columns.length) throw new SqlError(`Nombre de noms de colonnes différent de celui ${what}`, -158, '42811');
+  return {
+    columns: outputs.map(column => ({ name: column, type: 'AUTO' })),
+    data: plan.rows.map(row => Object.fromEntries(outputs.map((column, k) => {
+      const key = Object.keys(row).find(c => c.toUpperCase() === columns[k].toUpperCase());
+      return [column, key === undefined ? null : row[key]];
+    }))),
+  } as TableDefinition;
+}
 
 const derivedOf = (from: FromItem): Derived[] => from.kind === 'derived' ? [from] : from.kind === 'join' ? [...derivedOf(from.left), ...derivedOf(from.right)] : [];
 
@@ -25,18 +40,8 @@ export function materializeDerivedTree(tables: Tables, parse: Parse, hostVars: H
   const all: Tables = { ...tables };
   // Nom hors de portée du SQL (« # » : jamais un nom de table écrit)
   const names = nodes.map((node, rank) => {
-    const plan = planSelect(tables, node.sql, hostVars);
-    const columns = selectedColumns(plan);
-    const outputs = node.columns ?? columns;
-    if (outputs.length !== columns.length) throw new SqlError('Nombre de noms de colonnes différent de celui de la table dérivée', -158, '42811');
     const name = `#DERIVED${rank}`;
-    all[name] = {
-      columns: outputs.map(column => ({ name: column, type: 'AUTO' })),
-      data: plan.rows.map(row => Object.fromEntries(outputs.map((column, k) => {
-        const key = Object.keys(row).find(c => c.toUpperCase() === columns[k].toUpperCase());
-        return [column, key === undefined ? null : row[key]];
-      }))),
-    } as TableDefinition;
+    all[name] = resultTable(planSelect(tables, node.sql, hostVars), node.columns, 'de la table dérivée');
     return name;
   });
   return {

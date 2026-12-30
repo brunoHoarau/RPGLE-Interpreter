@@ -18,7 +18,7 @@ export const SQL_DEFAULTS: { [typeName: string]: any } = {
 
 // === INSERT ===
 export function executeInsert(tables: { [name: string]: TableDefinition }, sql: string, hostVars: HostVariables): SQLResult {
-  const fromSelect = sql.match(/^INSERT\s+INTO\s+(\w+(?:\s*[./]\s*\w+)?)\s*\(([^)]+)\)\s*(SELECT\b[\s\S]*)$/i);
+  const fromSelect = sql.match(/^INSERT\s+INTO\s+(\w+(?:\s*[./]\s*\w+)?)\s*\(([^)]+)\)\s*(\(?\s*(?:SELECT|WITH)\b[\s\S]*)$/i);
   if (fromSelect) return insertSelect(tables, fromSelect, hostVars);
   const match = sql.match(/^INSERT\s+INTO\s+(\w+(?:\s*[./]\s*\w+)?)\s*\(([^)]+)\)\s*VALUES\s*\(/i);
   if (!match) throw new NotSupportedError(`INSERT '${sql}'`);
