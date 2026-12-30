@@ -71,6 +71,7 @@ function parseRef(c: Cursor, parseSelect: SelectParser, at: number): FromItem {
   if (isWord(c, 'TABLE') && isKind(c, 'lparen', 1)) return refuse('TABLE (fonction de table)');
   if (t?.kind === 'lparen') {
     c.pos++;
+    if (isWord(c, 'WITH')) return refuse('WITH dans une table dérivée (WITH n\'est permis qu\'en tête du SELECT)');
     if (isWord(c, 'SELECT')) {
       const textStart = c.tokens[c.pos].start ?? 0;
       const select = setOperatorAhead(c) ? undefined : parseSelect(c);   // fullselect (UNION...) : analysé et exécuté par planSelect depuis le texte

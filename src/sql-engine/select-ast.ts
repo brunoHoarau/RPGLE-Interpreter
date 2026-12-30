@@ -41,3 +41,6 @@ export type SetOrderItem = { descending: boolean; ordinal?: number; name?: strin
 export type Query =
   | { kind: 'select'; sql: string; stmt: SelectStmt }
   | { kind: 'setop'; op: 'UNION' | 'INTERSECT' | 'EXCEPT'; all: boolean; left: Query; right: Query; orderBy?: SetOrderItem[]; fetchFirst?: number };
+
+// WITH nom [(colonnes)] AS (fullselect) [, ...] fullselect : texte de chaque CTE (noms en majuscules) et du fullselect qui les suit (select-parse-with.ts)
+export interface WithQuery { ctes: { name: string; columns?: string[]; sql: string }[]; body: string }

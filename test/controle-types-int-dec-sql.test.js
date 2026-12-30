@@ -90,7 +90,7 @@ test('SQL : instructions non supportées arrêtent le programme (curseurs, ORDER
     'set :n = 1',
     'values 1 into :n',
     'call proc(1)',
-    'with t as (select id from customers) select id from t',
+    'with recursive t (n) as (select id from customers) select n from t',
     'merge into customers using x on 1 = 1',
     'select cast(name as date) into :s from customers',
     'select name from customers group by name having name like (select 1)',

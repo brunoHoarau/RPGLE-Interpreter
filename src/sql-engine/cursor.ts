@@ -28,7 +28,7 @@ export class Cursors {
     if (before !== '') throw new NotSupportedError(`DECLARE ${name} ${before.toUpperCase()} CURSOR (curseur défilable ou sensible)`);
     let rest = head[2].slice(cursorAt + 6).trim();
     rest = rest.replace(/^WITH\s+HOLD\s+/i, '');
-    const select = /^FOR\s+(SELECT\s.*|\(.*)$/i.exec(rest)?.[1];
+    const select = /^FOR\s+((?:SELECT|WITH)\s.*|\(.*)$/i.exec(rest)?.[1];
     if (select === undefined) throw new NotSupportedError(`DECLARE ${name} CURSOR '${rest}' (seul FOR SELECT est géré)`);
     // OPTIMIZE FOR n ROWS et WITH isolation (fin du SELECT) n'ont pas d'effet : on contrôle ce qui précède (FOR READ ONLY / FOR UPDATE)
     const probe = select.replace(/\s+WITH\s+(NC|UR|CS|RS|RR)\s*$/i, '').replace(/\s+OPTIMIZE\s+FOR\s+\d+\s+ROWS?\s*$/i, '');

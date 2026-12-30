@@ -41,7 +41,7 @@ export class SQLEngine {
 
     try {
       switch (verb) {
-        case 'SELECT': return executeSelect(this.tables, normalized, hostVariables);
+        case 'SELECT': case 'WITH': return executeSelect(this.tables, normalized, hostVariables);
         case 'INSERT': recordSqlTarget(this.context, normalized); return executeInsert(this.tables, normalized, hostVariables);
         case 'UPDATE': recordSqlTarget(this.context, normalized); return executeUpdate(this.tables, normalized, hostVariables);
         case 'DELETE': recordSqlTarget(this.context, normalized); return executeDelete(this.tables, normalized, hostVariables);

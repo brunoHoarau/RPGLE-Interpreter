@@ -26,7 +26,7 @@ type TableFrom = Extract<SelectStmt['from'], { kind: 'table' }>;
 // Noms de colonnes inconnus au premier passage : tout nom est une colonne (seul le FROM de l'arbre sert alors)
 export class AnyColumn extends Set<string> { has(): boolean { return true; } }
 
-const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
+export const exprsOf = (stmt: SelectStmt): SqlExpr[] =>
   [...stmt.items.flatMap(i => i.kind === 'expr' ? [i.expr] : []), ...(stmt.where ? [stmt.where] : []), ...(stmt.groupBy ?? []), ...(stmt.having ? [stmt.having] : []), ...(stmt.orderBy?.flatMap(o => o.expr ? [o.expr] : []) ?? [])];
 
 // 'groupé' : GROUP BY, HAVING ou agrégat dans la liste ; sinon 'simple'
