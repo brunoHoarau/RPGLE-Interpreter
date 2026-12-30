@@ -77,6 +77,15 @@ export function parseProcedure(p: ParserState): ASTNode {
 }
 
 // dcl-pi nom|*n [type-retour] [mots-clés]; paramètres... end-pi;
+// Type de la valeur de retour : LIKEDS(modèle) renvoie une structure de données (sans DIM) ; LIKEREC et LIKE restent refusés
+function parseReturnType(p: ParserState): DataTypeNode {
+  if (!isDsLikeParameter(p) || p.peek().value.toLowerCase() !== 'likeds') return parseDataType(p);
+  const dataType = parseDsLikeParameter(p);
+  const next = p.peek();
+  if (next.type === TokenType.IDENTIFIER && /^dim$/i.test(next.value)) throw unsupported('DIM sur la valeur de retour LIKEDS (tableau de structures de données renvoyé)', next);
+  return dataType;
+}
+
 export function parseProcedureInterface(p: ParserState): { returnType?: DataTypeNode; parameters: ParameterNode[] } {
   p.expect(TokenType.DCL_PI);
   if (!p.isName() && !p.check(TokenType.SPECIAL_VALUE)) {
@@ -86,7 +95,7 @@ export function parseProcedureInterface(p: ParserState): { returnType?: DataType
 
   const next = p.peek();
   const isLikeKeyword = next.type === TokenType.IDENTIFIER && /^like(ds|rec)?$/i.test(next.value);
-  const returnType = p.isTypeToken() || isLikeKeyword ? parseDataType(p) : undefined;
+  const returnType = p.isTypeToken() || isLikeKeyword ? parseReturnType(p) : undefined;
   // Autres mots-clés de l'interface (EXTPGM, EXTPROC...) : sans effet ici
   while (!p.check(TokenType.SEMICOLON) && !p.check(TokenType.END_PI) && !p.isAtEnd()) {
     if (p.advance().type === TokenType.IDENTIFIER && p.check(TokenType.LPAREN)) p.skipParenthesized();
@@ -177,7 +186,7 @@ export function parsePrototype(p: ParserState): ASTNode {
 
   const next = p.peek();
   const isLikeKeyword = next.type === TokenType.IDENTIFIER && /^like(ds|rec)?$/i.test(next.value);
-  const returnType = p.isTypeToken() || isLikeKeyword ? parseDataType(p) : undefined;
+  const returnType = p.isTypeToken() || isLikeKeyword ? parseReturnType(p) : undefined;
 
   let kind: 'program' | 'procedure' = 'procedure';
   let externalName = name;

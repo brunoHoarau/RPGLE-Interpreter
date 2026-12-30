@@ -5,15 +5,23 @@ import { NotSupportedError } from '../errors';
 import { elementIndex, elementTarget } from './evaluate/element';
 import { InterpreterState } from './state';
 import { evaluate } from './evaluate/evaluate';
+import { callProcedure } from './calls';
+import { DsReturn } from './ds-return';
 import { textDsOf } from '../ds-text';
 
 // Source d'une affectation de DS : une DS, ou un élément entier d'une DS tableau
 interface DsSource {
   name: string;
+  shape?: DsShape;   // disposition propre à la source (retour de procédure)
   read: (field: string) => any;
 }
 
 function dsSource(s: InterpreterState, expr: ExpressionNode): DsSource | undefined {
+  if (expr.valueType === 'call') {   // x = f(...) : DS renvoyée par la procédure
+    const result = callProcedure(s, expr.value.name, expr.value.args);
+    if (!(result instanceof DsReturn)) return undefined;
+    return { name: expr.value.name, shape: result.shape, read: field => result.values[field.toLowerCase()] };
+  }
   if (expr.valueType === 'identifier') {
     const name = String(expr.value);
     if (name.includes('.') || !s.runtime.isStructure(name)) return undefined;
@@ -30,6 +38,7 @@ function dsSource(s: InterpreterState, expr: ExpressionNode): DsSource | undefin
 // Texte à copier dans une DS texte : celui d'une autre DS texte, ou une valeur caractère ; undefined si la source est
 // une autre DS (chemin champ par champ, ou refus) ; une valeur non caractère est refusée
 function textSource(s: InterpreterState, expr: ExpressionNode, target: string): string | undefined {
+  if (expr.valueType === 'call') return undefined;   // x = f(...) : DS renvoyée, copiée champ par champ
   if (expr.valueType === 'identifier' && !String(expr.value).includes('.') && s.runtime.isStructure(String(expr.value))) {
     return textDsOf(s.runtime.getVariable(String(expr.value)))?.text();
   }
@@ -55,7 +64,7 @@ export function assignDataStructure(s: InterpreterState, node: any): void {
   const source = dsSource(s, node.value);
   if (!source) throw refuse("la valeur n'est pas une structure de données");
   const to = s.runtime.getShape(target);
-  const from = s.runtime.getShape(source.name);
+  const from = source.shape ?? s.runtime.getShape(source.name);
   if (!to || !from) throw refuse(`disposition de ${(to ? source.name : target).toUpperCase()} inconnue`);
   if (!sameLayout(to, from)) throw refuse(`${source.name.toUpperCase()} n'a pas la même disposition (types des sous-zones)`);
   // Valeurs lues avant toute écriture, puis passage par la coercition normale de chaque sous-zone

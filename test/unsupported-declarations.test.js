@@ -80,10 +80,9 @@ test('TIMESTAMP(n) autre que 6 est refusé', () => {
   assert.throws(() => parse(`dcl-s z timestamp(12);`), NOT_SUPPORTED);
 });
 
-test('valeur de retour LIKEDS / LIKEREC et OPTIONS(*OMIT) sont refusés', () => {
-  assert.throws(() => parse(`dcl-ds m; a char(5); end-ds; dcl-proc p; dcl-pi *n likeds(m); end-pi; end-proc;`), NOT_SUPPORTED);
+test('valeur de retour LIKEREC et OPTIONS(*OMIT) sont refusés', () => {
   assert.throws(() => parse(`dcl-proc p; dcl-pi *n likerec(f); end-pi; end-proc;`), NOT_SUPPORTED);
-  assert.throws(() => parse(`dcl-pr q likeds(m); end-pr;`), NOT_SUPPORTED);
+  assert.throws(() => parse(`dcl-pr q likerec(f); end-pr;`), NOT_SUPPORTED);
   assert.throws(() => parse(`dcl-proc p; dcl-pi *n; c int(5) options(*omit); end-pi; end-proc;`), /\*OMIT/i);
 });
 
