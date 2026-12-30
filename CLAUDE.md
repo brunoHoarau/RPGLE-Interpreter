@@ -35,7 +35,13 @@ source → src/lexer.ts → src/parser/ (AST, types dans src/types.ts) → src/i
 | `src/datatypes.ts`, `src/datetime.ts` | Sémantique des types RPG (packed, zoned, char…) et des dates |
 | `src/runtime.ts` | Variables, portée, appel des BIF |
 | `src/files/` | Fichier natif simulé (`NativeFile`) : clés, lecture, écriture, verrous |
-| `src/sql-engine/` | Émulation DB2 pour le SQL embarqué |
+| `src/sql-engine/engine.ts`, `cursor.ts`, `into.ts`, `modify.ts` | Émulation DB2 pour le SQL embarqué : instruction, curseurs, INTO, INSERT / UPDATE / DELETE (leur texte est découpé par `text.ts`) |
+| `src/sql-engine/select-ast.ts`, `select-parse*.ts` | SELECT : arbre (`SelectStmt`, `FromItem`) et analyseur sur les jetons de `expression-tokens.ts` ; les expressions sont des `SqlExpr` (`expression*.ts`) ; l'arbre porte le texte écrit des éléments pour les messages |
+| `src/sql-engine/select.ts`, `select-tree.ts`, `select-run.ts` | `planSelect` = exécution depuis l'arbre : table seule (`select-run`), jointure (`select-join*`), dérivée (`select-derived`) ; DISTINCT, ORDER BY, FETCH FIRST, INTO |
+| `src/sql-engine/select-scope.ts`, `select-join-scope.ts`, `select-outer.ts` | Résolution des noms (qualifieurs, colonnes, USING, requête externe) sur l'arbre, une portée par SELECT |
+| `src/sql-engine/group-tree.ts`, `group.ts`, `group-expression.ts`, `aggregate.ts` | SELECT groupé : règles (SQL0122, SQL0119), agrégats, calcul des groupes |
+| `src/sql-engine/select-subquery.ts`, `subquery.ts`, `modify-where.ts`, `where.ts` | Sous-requêtes (scalaire, IN, EXISTS, ANY, ligne ; corrélées par la portée externe) ; conditions de INSERT / UPDATE / DELETE / HAVING ; prédicat WHERE ternaire |
+| `src/sql-engine/` (reste) | Types, valeurs, dates (`datetime-*`), fonctions scalaires, comparaison, CAST |
 | `src/copybooks.ts` | Directives /COPY, /INCLUDE, /EOF (appelées par le lexer) et recherche des membres sur disque |
 | `src/dds/` | Analyseur DDS (`*.dspf`) et conversion vers le modèle `displays.json` ; découverte dans le contexte (`load.ts`) |
 | `src/context.ts`, `src/sources.ts` | Données de test (tables, fichiers) et sources de programmes appelés |
@@ -50,6 +56,8 @@ Le parser et l'interpréteur sont des **fonctions libres** prenant l'état en pr
 **Ajouter une instruction / un opcode** : mot-clé dans `src/lexer.ts` → nœud dans `src/types.ts` → analyse dans `src/parser/statements/` (+ branche dans `statement.ts`) → exécution dans `src/interpreter/` (+ `case` dans `program.ts`). Retirer l'opcode de la liste des refus de `constants.ts` s'il y figure.
 
 **Ajouter un mot-clé de déclaration** : `src/parser/declarations/keywords.ts` → prise en compte à l'exécution dans `src/interpreter/declarations.ts`.
+
+**Étendre le SELECT** : test dans `test/sql-select-*.test.js` → analyse dans `src/sql-engine/select-parse*.ts` (champ de `select-ast.ts` ; texte écrit conservé si un message le cite) → exécution dans `select-run.ts` / `select-join.ts` / `group-tree.ts`. Une construction hors périmètre est refusée par `NotSupportedError` dans l'analyseur ou l'exécution, jamais approximée ; il n'y a plus de chemin texte de repli.
 
 **Refuser une construction non supportée** : `unsupported(...)` (`src/parser/constants.ts`) avec un message en français ; test dans `test/unsupported-*.test.js`.
 

@@ -41,7 +41,7 @@ test('DELETE et UPDATE avec sous-requête corrélée', () => {
   assert.deepEqual(context.tables.CUST.data.map(r => r.NAME), ['Gros', 'Martin']);
 });
 
-test('colonne inconnue partout : -206 ; requête externe à plusieurs tables : refus explicite', () => {
+test('colonne inconnue partout : -206 ; requête externe à plusieurs tables : acceptée (trois lignes jointes : -811 de INTO)', () => {
   assert.deepEqual(run(HEAD + 'exec sql select name into :c from cust c where exists (select 1 from ord o where o.custid = c.zzz);\ndsply %char(sqlcod);', ctx()), ['-206']);
-  assert.throws(() => run(HEAD + 'exec sql select c.name into :c from cust c join ord o on o.custid = c.id where exists (select 1 from ord x where x.custid = c.id);', ctx()), /pas encore support/i);
+  assert.deepEqual(run(HEAD + 'exec sql select c.name into :c from cust c join ord o on o.custid = c.id where exists (select 1 from ord x where x.custid = c.id);\ndsply %char(sqlcod);', ctx()), ['-811']);
 });

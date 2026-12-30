@@ -2,7 +2,7 @@
 import type { TableDefinition } from '../context';
 import { NotSupportedError } from '../errors';
 import { planSelect, selectedColumns } from './select';
-import { findTopLevelWord, splitTopLevel } from './text';
+import { findTopLevelWord } from './text';
 import { assignRow, parseIntoTargets } from './into';
 import type { IntoTarget } from './into';
 import type { HostVariables, SQLResult } from './types';

@@ -1,43 +1,16 @@
 // Analyseur unique d'expressions SQL : texte → arbre (AST) pur, sans évaluation ni accès aux lignes.
 // Précédence (du plus prioritaire) : primaire, signe unaire, * /, + - ||, comparaisons et prédicats, NOT, AND, OR.
 import { NotSupportedError } from '../errors';
-import type { DataTypeNode } from '../types';
-import type { DateTimeKind } from '../datetime';
+import { SqlError } from './types';
 import { durationUnit } from './datetime-arithmetic';
-import type { DurationUnit } from './datetime-arithmetic';
 import { currentRegister, isReservedSqlWord } from './reserved';
 import type { SqlType } from './expr-type';
 import { parseTargetType } from './cast-type';
 import { tokenize } from './expression-tokens';
 import type { Token } from './expression-tokens';
 
-export type SqlExpr =
-  | { kind: 'literal'; value: string | number | null; numText?: string }   // numText : texte d'un littéral numérique (précision et échelle)
-  | { kind: 'column'; name: string; sqlType?: SqlType; dateKind?: DateTimeKind }   // dateKind : colonne DATE/TIME/TIMESTAMP, lue comme valeur date/heure
-  | { kind: 'host'; name: string; sqlType?: SqlType }   // sqlType : type posé avant l'évaluation (length.ts)
-  | { kind: 'unary'; op: '+' | '-'; operand: SqlExpr }
-  | { kind: 'binary'; op: string; left: SqlExpr; right: SqlExpr }   // + - * / || = <> != < > <= >= and or
-  | { kind: 'not'; operand: SqlExpr }
-  | CallExpr
-  | { kind: 'isNull'; operand: SqlExpr; negated: boolean }
-  | { kind: 'truthTest'; operand: SqlExpr; value: boolean; negated: boolean }   // IS [NOT] TRUE|FALSE (ON|OFF) : jamais inconnu, NULL compte comme « ni vrai ni faux »
-  | { kind: 'labeled'; operand: SqlExpr; unit: DurationUnit }   // durée étiquetée : 2 MONTHS, seulement à droite ou à gauche d'un + ou -
-  | { kind: 'row'; items: SqlExpr[] }   // valeur de ligne (a, b) : seulement comme opérande d'un prédicat (rowCompare, rowIn)
-  | { kind: 'rowCompare'; op: string; left: SqlExpr[]; right: SqlExpr[] }
-  | { kind: 'rowIn'; items: SqlExpr[]; rows: SqlExpr[][]; negated: boolean; sub?: Subquery }   // rows vide quand sub est présent
-  | { kind: 'distinct'; left: SqlExpr; right: SqlExpr; negated: boolean }   // IS [NOT] DISTINCT FROM : jamais inconnu, deux nuls sont égaux
-  | { kind: 'like'; operand: SqlExpr; pattern: SqlExpr; escape?: SqlExpr; negated: boolean }
-  | { kind: 'in'; operand: SqlExpr; list: SqlExpr[]; negated: boolean; sub?: Subquery }   // list vide quand sub est présent
-  | { kind: 'subquery'; sub: Subquery }                                                      // sous-requête scalaire
-  | { kind: 'exists'; sub: Subquery }
-  | { kind: 'quantified'; op: string; quant: 'ANY' | 'ALL'; left: SqlExpr; sub: Subquery }
-  | { kind: 'between'; operand: SqlExpr; low: SqlExpr; high: SqlExpr; negated: boolean }
-  | { kind: 'case'; operand?: SqlExpr; whens: { when: SqlExpr; then: SqlExpr }[]; else?: SqlExpr };   // CASE recherché (sans operand) ou simple
-
-// Sous-requête non corrélée : texte conservé tel quel, exécuté une fois par subquery.ts qui remplit `values` (première colonne, ou une valeur par ligne pour EXISTS)
-export type Subquery = { sql: string; wide?: boolean; values?: any[]; bind?: (row: any) => (string | number | boolean | null)[] };   // bind : sous-requête corrélée, recalculée pour chaque ligne externe
-
-export type CallExpr = { kind: 'call'; name: string; args: SqlExpr[]; trimMode?: 'BOTH' | 'LEADING' | 'TRAILING'; trimChar?: SqlExpr; hexType?: DataTypeNode; castType?: SqlType };
+export type { SqlExpr, Subquery, CallExpr } from './expression-types';
+import type { SqlExpr, Subquery, CallExpr } from './expression-types';
 
 const COMPARISONS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
 const NOT_COLUMN = new Set(['AND', 'OR', 'NOT', 'IS', 'LIKE', 'IN', 'BETWEEN', 'ESCAPE', 'WHEN', 'THEN', 'ELSE', 'END']);
@@ -46,7 +19,20 @@ const TRIM_MODES = ['BOTH', 'LEADING', 'TRAILING'] as const;
 // `columns` (noms en majuscules) distingue une colonne nommée DATE ou USER d'un registre spécial
 export function parseExpression(text: string, columns?: Set<string> | null): SqlExpr {
   const tokens = tokenize(text);
-  let pos = 0;
+  const { expr, end } = parseExpressionAt(tokens, text, 0, columns);
+  if (end < tokens.length) throw new NotSupportedError(`Expression SQL près de ${describe(tokens[end])} : ${text}`);
+  return expr;
+}
+
+const AGGREGATE_NAMES = new Set(['COUNT', 'SUM', 'AVG', 'MIN', 'MAX']);
+const describe = (t: Token | undefined): string => !t ? 'fin' : t.kind === 'lparen' ? "'('" : t.kind === 'rparen' ? "')'" : t.kind === 'comma' ? "','"
+  : t.kind === 'host' ? `':${t.name}'` : `'${t.value}'`;
+
+// Analyse une expression à partir du jeton `start` ; renvoie l'arbre et la position du premier jeton non consommé
+// (pour l'analyseur d'instructions, qui avance sur le même flux de jetons). `text` sert aux messages et aux sous-requêtes.
+// shown : texte cité par les messages à la place du texte entier (celui de l'élément de la clause analysé)
+export function parseExpressionAt(tokens: Token[], text: string, start: number, columns?: Set<string> | null, shown?: string): { expr: SqlExpr; end: number } {
+  let pos = start;
 
   const peek = () => tokens[pos];
   const isWord = (w: string) => {
@@ -58,10 +44,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
     return t?.kind === 'op' && t.value === v;
   };
   const unsupported = (): never => {
-    const t = peek();
-    const near = !t ? 'fin' : t.kind === 'lparen' ? "'('" : t.kind === 'rparen' ? "')'" : t.kind === 'comma' ? "','"
-      : t.kind === 'host' ? `':${t.name}'` : `'${t.value}'`;
-    throw new NotSupportedError(`Expression SQL près de ${near} : ${text}`);
+    throw new NotSupportedError(`Expression SQL près de ${describe(peek())} : ${shown ?? text}`);
   };
   const expect = (kind: 'lparen' | 'rparen') => {
     if (peek()?.kind !== kind) unsupported();
@@ -281,6 +264,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   }
 
   function parseCall(name: string): SqlExpr {
+    const argStart = pos + 2;
     pos += 2;
     let call: CallExpr;
     if (name === 'TRIM') {
@@ -331,14 +315,30 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
       call = { kind: 'call', name, args: [arg], castType: parseTargetType(peek, () => { pos++; }, unsupported) };
     } else {
       const args: SqlExpr[] = [];
-      if (peek()?.kind !== 'rparen') {
+      call = { kind: 'call', name, args };
+      // Agrégat : COUNT(*) (star) ou FN(DISTINCT expr) ; ALL est le défaut
+      if (AGGREGATE_NAMES.has(name) && name === 'COUNT' && peek()?.kind === 'op' && (peek() as { value: string }).value === '*') { pos++; call.star = true; }
+      else if (AGGREGATE_NAMES.has(name) && (isWord('DISTINCT') || isWord('ALL'))) { call.distinct = isWord('DISTINCT') || undefined; pos++; }
+      // SUM(*), COUNT(DISTINCT *), AVG() : argument non valide (SQLCOD -104)
+      const star = peek()?.kind === 'op' && (peek() as { value: string }).value === '*';
+      if (AGGREGATE_NAMES.has(name) && !call.star && (star || peek()?.kind === 'rparen')) {
+        throw new SqlError(`${name}(${call.distinct ? 'DISTINCT ' : ''}${star ? '*' : ''}) : argument non valide${name === 'COUNT' ? '' : ' (seul COUNT accepte *)'}`, -104, '42601');
+      }
+      if (!call.star && peek()?.kind !== 'rparen') {
         args.push(parseOr());
         while (peek()?.kind === 'comma') {
           pos++;
           args.push(parseOr());
         }
       }
-      call = { kind: 'call', name, args };
+    }
+    // COUNT, SUM, AVG n'ont qu'un argument ; plusieurs : refusé comme une expression non reconnue (MIN et MAX à plusieurs arguments sont des fonctions scalaires)
+    if (AGGREGATE_NAMES.has(name) && name !== 'MIN' && name !== 'MAX' && call.args.length > 1 && tokens[argStart]?.start !== undefined) {
+      throw new NotSupportedError(`Expression SQL près de ',' : ${text.slice(tokens[argStart].start, peek()?.start ?? text.length).trim()}`);
+    }
+    // Texte écrit des arguments d'un agrégat qui n'est pas une colonne seule (pour les messages)
+    if (AGGREGATE_NAMES.has(name) && (call.args.length > 1 || (call.args.length === 1 && call.args[0].kind !== 'column')) && tokens[argStart]?.start !== undefined && peek()?.start !== undefined) {
+      call.argText = text.slice(tokens[argStart].start, peek()!.start).trim();
     }
     expect('rparen');
     return call;
@@ -391,8 +391,7 @@ export function parseExpression(text: string, columns?: Set<string> | null): Sql
   }
 
   const expr = parseOr();
-  if (pos < tokens.length) unsupported();
-  return expr;
+  return { expr, end: pos };
 }
 
 export { childrenOf } from './expression-children';
